@@ -7,7 +7,7 @@ updates:
     target-branch: "dev"
     schedule:
       interval: "weekly"
-    # The repository's commit types; scripts/check-commits.py lets these through.
+    # A type of the shared commit rules (.pre-commit-config.yaml).
     commit-message:
       prefix: "build"
     groups:
