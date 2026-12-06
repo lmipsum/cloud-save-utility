@@ -1,9 +1,9 @@
 name: label-sync
 
-# The shared labels (lmipsum/.github labels.yml), synced on each push to main.
+# The shared labels (lmipsum/.github labels.yml), synced on each push to master.
 on:
   push:
-    branches: [main]
+    branches: [master]
   workflow_dispatch:
 
 permissions: {}
