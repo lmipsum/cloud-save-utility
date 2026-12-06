@@ -3,7 +3,7 @@ name: workflow-lint
 # The workflows and dependabot.yml through the shared lint (lmipsum/.github).
 on:
   push:
-    branches: [main, dev]
+    branches: [master, dev]
   pull_request:
 
 permissions: {}
