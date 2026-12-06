@@ -31,17 +31,61 @@ jobs:
       contents: read
     uses: ./.github/workflows/package.yml
 
-  actionlint:
+  tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: actionlint
-        # The install script and the binary are pinned to one release.
+      - name: Sync tests on the PC
         run: |
-          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
-          ./actionlint -color
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libjson-c-dev libmbedtls-dev
+          make -C tests test
+
+  big-endian-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # json-c and mbedTLS for the big-endian build, pinned by hash.
+      JSON_C_URL: https://github.com/json-c/json-c/archive/refs/tags/json-c-0.18-20240915.tar.gz
+      JSON_C_SHA256: 3112c1f25d39eca661fe3fc663431e130cc6e2f900c081738317fba49d29e298
+      MBEDTLS_URL: https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.6/mbedtls-3.6.6.tar.bz2
+      MBEDTLS_SHA256: 8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Big-endian compiler and qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-powerpc64-linux-gnu qemu-user
+      - name: json-c for big-endian
+        run: |
+          curl -fsSL "$JSON_C_URL" -o /tmp/json-c.tar.gz
+          echo "$JSON_C_SHA256  /tmp/json-c.tar.gz" | sha256sum -c -
+          mkdir /tmp/json-c && tar xzf /tmp/json-c.tar.gz -C /tmp/json-c --strip-components=1
+          cmake -S /tmp/json-c -B /tmp/json-c/build -DCMAKE_C_COMPILER=powerpc64-linux-gnu-gcc \
+            -DCMAKE_SYSTEM_NAME=Linux -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
+            -DDISABLE_EXTRA_LIBS=ON -DDISABLE_WERROR=ON -DBUILD_APPS=OFF \
+            -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/json-c-ppc64
+          cmake --build /tmp/json-c/build --target install
+      - name: mbedTLS for big-endian
+        run: |
+          curl -fsSL "$MBEDTLS_URL" -o /tmp/mbedtls.tar.bz2
+          echo "$MBEDTLS_SHA256  /tmp/mbedtls.tar.bz2" | sha256sum -c -
+          mkdir /tmp/mbedtls && tar xjf /tmp/mbedtls.tar.bz2 -C /tmp/mbedtls --strip-components=1
+          cmake -S /tmp/mbedtls -B /tmp/mbedtls/build -DCMAKE_C_COMPILER=powerpc64-linux-gnu-gcc \
+            -DCMAKE_SYSTEM_NAME=Linux -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF -DGEN_FILES=OFF \
+            -DMBEDTLS_FATAL_WARNINGS=OFF \
+            -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/mbedtls-ppc64
+          cmake --build /tmp/mbedtls/build --parallel --target install
+      - name: Sync tests on a big-endian CPU (the PS3's byte order)
+        run: |
+          make -C tests test CROSS=powerpc64-linux-gnu- RUN=qemu-ppc64 JSON_C=/tmp/json-c-ppc64 \
+            MBEDTLS=/tmp/mbedtls-ppc64

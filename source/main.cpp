@@ -18,7 +18,7 @@
 */
 
 #include <iostream>
-#include <sstream>
+#include <cstdio>
 #include <string.h>
 
 #include <stdio.h>
@@ -27,80 +27,104 @@
 #include <malloc.h>
 
 #include <lv2/syscalls.h>
+#include <lv2/thread.h>
 #include <sys/systime.h>
 #include <sys/file.h>
-#include <io/pad.h>
+#include <sys/thread.h>
 
-#include <sysutil/msg.h>
 #include <sysutil/sysutil.h>
-#include <sysutil/video.h>
 #include <sysutil/save.h>
 
 #include <net/net.h>
 #include <net/netctl.h>
 #include <netinet/in.h>
-#include <algorithm>
+#include <atomic>
+#include <optional>
+#include <sstream>
 
-#include <SDL/SDL.h>
-#include <SDL/SDL_image.h>
-#include <SDL/SDL_ttf.h>
-#include <SDL/SDL_thread.h>
-
-#include <mbedtls/md.h>
-
-#include "auth/AuthorizedSend.h"
 #include "auth/ClientCredentials.h"
+#include "drive/GoogleDrive.h"
+#include "app/Files.h"
+#include "app/Config.h"
 #include "auth/GoogleDeviceAuth.h"
 #include "net/HttpClient.h"
+#include "app/CloudSaveText.h"
+#include "app/Cobra.h"
+#include "app/ConsoleStorage.h"
+#include "app/ConsoleIdentity.h"
+#include "app/ConsoleSettings.h"
+#include "app/NetworkStart.h"
+#include "app/Profile.h"
+#include "app/LauncherSetup.h"
+#include "app/Notice.h"
+#include "app/XmbInstall.h"
+#include "app/XmbPick.h"
+#include "sync/Clock.h"
+#include "sync/SaveBrowser.h"
+#include "sync/SaveImport.h"
+#include "sync/SaveScanner.h"
+#include "sync/Sync.h"
+#include "sync/SyncState.h"
 #include "json/Json.h"
 #include "app/DebugLog.h"
 #include "app/Paths.h"
+#include "ui/BlankScreen.h"
+#include "ui/SyncDialog.h"
+#include "ui/TransferBar.h"
 
-const std::string jsonMime = "application/json";
-const std::string folderMime = "application/vnd.google-apps.folder";
-const std::string octetMime = "application/octet-stream";
 const std::string appPath = APP_DIR;
-const std::string appFile = APP_DIR "config.json";
-const std::string appFileBackup = APP_DIR "config.backup";
-const std::string localResourceFile = APP_DIR "local.json";
-const std::string remoteResourceFile = APP_DIR "remote.json";
-const std::string remoteBackup = APP_DIR "remote.backup";
 // A Google client of the user's own, which takes the place of the published one.
 const std::string userClientFile = APP_DIR "client.json";
-const std::string queryFields =
-    "items(fileSize,id,md5Checksum,mimeType,modifiedDate,parents/id,title)";
-// The folder in the user's Drive that holds every backup.
-const std::string driveFolderName = "Own Storage";
+// Uploads that run at once; Drive takes about a second to answer each, and these waits
+// overlap. Eight went 1.5 times as fast as four, with no request refused.
+const unsigned int parallelUploads = 8;
+const unsigned int microsecondsPerSecond = 1000000;
+// How often a wait checks whether the user has closed the sign-in message.
+const unsigned int backPollMicroseconds = 100000;
 
 HttpClient http;
 GoogleDeviceAuth googleAuth(http);
+GoogleDrive drive(http, googleAuth, parallelUploads, MakeTransferBar());
 
-std::string rootFolderId = "root";
-std::string remoteJsonId = "root";
-std::string last_sync = "0";
+// The app thread and the main thread both use this flag.
+std::atomic<int> exitapp(0);
 
-Json localResourceRoot;
-Json remoteResourceRoot;
+SyncDialog syncDialog(exitapp);
+const SystemClock systemClock;
+NetworkStart networkStart(exitapp);
 
-SDL_Event event;
-SDL_Surface *screen = NULL;
-SDL_Surface *image = NULL;
-TTF_Font *Sans;
-SDL_Color GREY = {57, 57, 57};
+const char targetUnknownMessage[] = "This PS3's or the user's ids cannot be read, so saves of "
+                                    "other users are downloaded as they are.";
 
-msgType dialog_type;
-static int dialog_action = 0;
+// Where the XMB's lists go, beside webMAN MOD's own, and how their rows start the app: the launch
+// request is the file plugin/launcher waits for.
+const XmbPlace xmbPlace{"/dev_hdd0/xmlhost/game_plugin/", APP_DIR "xmb/", APP_DIR "xmb_action.txt",
+                        "/dev_hdd0/tmp/owns_launch"};
+// webMAN MOD's proxy, which runs what the XMB's rows ask for.
+const char webmanProxy[] = "/dev_hdd0/tmp/wm_res/wm_proxy.sprx";
+// The plugin the rows start the app through, which Cobra loads as the console starts.
+const LauncherPlace launcherPlace{APP_DIR "plugins/owns_launcher.sprx",
+                                  "/dev_hdd0/plugins/owns_launcher.sprx",
+                                  "/dev_hdd0/boot_plugins.txt", APP_DIR "boot_plugins.bak"};
+// Kept once the user has been told the console lacks Cobra, so it is told once.
+const char cobraMissingTold[] = APP_DIR "cobra_missing.txt";
+// The file the launcher plugin shows notifications from, a line each, as plugin/launcher reads it.
+const char notificationRequest[] = "/dev_hdd0/tmp/owns_notify";
+// Whether the launcher plugin runs, and so can show notifications: it is set up unchanged since
+// the console started, and has taken every notification so far.
+bool launcherRuns = false;
+// How long the launcher plugin takes at most to take a notification: two of its polls.
+const unsigned int notificationWaitMicroseconds = 700000;
 
-int exitapp = 0;
-int xmbopen = 0;
-int syncing = 0;
-
-double progFuncLastProgress = 0.0;
-
-int appWidth = 1280;
-int appHeight = 720;
-
-std::string userType = "one";
+const char driveFullMessage[] = "Your Google storage is full, so some saves were not backed up. "
+                                "Free up space in Google Drive, then sync again.";
+const char driveUnreachableMessage[] = "Cannot reach Google Drive. Check the network.";
+const char driveRefusedMessage[] = "Google Drive refused a request. Try again later.";
+const char signInExpiredMessage[] =
+    "The Google sign-in is no longer valid. Sign out, then sign in again.";
+const char localFileMessage[] =
+    "Own Storage cannot write to the PS3 hard disk. Check the free space.";
+const char unknownUserMessage[] = "Own Storage cannot tell which user is logged in.";
 
 typedef struct
 {
@@ -114,1341 +138,461 @@ void get_free_memory()
     lv2syscall1(SYSCALL_MEMORY_GET_USER_MEMORY_SIZE, (uint64_t)&meminfo);
 }
 
-bool pathExists(std::string pathToCheck)
-{
-    sysFSStat entry;
-    return sysFsStat(pathToCheck.c_str(), &entry) == 0;
-}
-
 void sysevent_callback(u64 status, u64 param, void *userdata)
 {
+    networkStart.OnSystemEvent(status);
     switch (status)
     {
     case SYSUTIL_EXIT_GAME:
         exitapp = 1;
         break;
-    case SYSUTIL_MENU_OPEN:
-        xmbopen = 1;
-        break;
-    case SYSUTIL_MENU_CLOSE:
-        xmbopen = 0;
-        break;
     }
 }
 
-static void dialog_handler(msgButton button, void *usrData)
+/** The likely cause of the last failed Drive request, as the user reads it. */
+const char *driveFailureMessage()
 {
-    switch (button)
+    switch (drive.LastFailure())
     {
-    case MSG_DIALOG_BTN_OK:
-        dialog_action = 1;
-        break;
-    case MSG_DIALOG_BTN_NO:
-    case MSG_DIALOG_BTN_ESCAPE:
-        dialog_action = 2;
-        break;
-    case MSG_DIALOG_BTN_NONE:
-        dialog_action = -1;
-        break;
+    case Failure::LocalFile:
+        return localFileMessage;
+    case Failure::Unreachable:
+        return driveUnreachableMessage;
     default:
-        break;
+        return googleAuth.SignInRefused() ? signInExpiredMessage : driveRefusedMessage;
     }
 }
 
-SDL_Surface *Load_Image(std::string filePath)
+/** Where a user's sync state is kept. */
+std::string stateFile(const std::string &profile)
 {
-    SDL_Surface *loadedImage = NULL;
-    SDL_Surface *optimizedImage = NULL;
-    loadedImage = IMG_Load(filePath.c_str());
-    if (loadedImage != NULL)
-    {
-        optimizedImage = SDL_DisplayFormatAlpha(loadedImage);
-        SDL_FreeSurface(loadedImage);
-    }
-    return optimizedImage;
+    return profile + "/state.json";
 }
 
-void draw_surface(SDL_Surface *destination, SDL_Surface *source, int x, int y)
+/** Where the backup of a user's sync state is kept. */
+std::string stateBackup(const std::string &profile)
 {
-    SDL_Rect offset;
-    offset.x = x;
-    offset.y = y;
-    SDL_BlitSurface(source, NULL, destination, &offset);
+    return profile + "/state.backup";
 }
 
-/**
- * Retrieves a Resource tree of the resources under a folder in google drive
- * @param parentId the parentid for whomm the resources are to be listed
- * @return the resource array containing all children
- */
-Json::Array getResourcesUnderFolder(std::string parentId)
+/** Shows why the app cannot go on, and closes it once the user has read that. */
+void stopWith(const std::string &message)
 {
-    long ret;
-    Json::Array parsedArray;
-
-    HttpClient::Headers hdr;
-
-    std::string query = parentId + "' in parents";
-    std::string resp;
-
-    ret = SendAuthorized(googleAuth, hdr,
-                         [&](const HttpClient::Headers &headers)
-                         {
-                             return http.Get("https://www.googleapis.com/drive/v2/files?q=" + query,
-                                             headers, resp);
-                         });
-
-    if (!HttpClient::Succeeded(ret))
-    {
-        debugPrintf("getResourcesUnderFolder: HTTP Server Error...%l\n", ret);
-        // This could mean the internet disconnected, or the server crashed or whatever
-        // Possibly exit the application?
-    }
-    else
-    {
-        Json parsedResp = Json::Parse(resp);
-        parsedArray = parsedResp["items"].AsArray();
-    }
-    return parsedArray;
+    syncDialog.ShowError(message);
+    syncDialog.Close();
+    exitapp = 1;
 }
 
 /**
- * The function checks if a resource exists on google drive and returns the item
- * @param resourceTitle the title of the resource to find
- * @param mimeType the mimetype of the resource
- * @param parentId the parentid of the resource's parent (if you don't know this, this function is
- * useless, unless you're searching under root)
- * @return the resource object, otherwise null
+ * Signs the user in with a code to enter on another device, and keeps the sign-in for the next
+ * runs. The user may close the code's message to stop.
+ * @param profile the user's directory of the app
+ * @param config receives the sign-in
+ * @return what came of it, as the user is told it
  */
-Json checkIfRemoteResourceExists(std::string resourceTitle, std::string mimeType,
-                                 std::string parentId)
+Notice signIn(const std::string &profile, Config &config)
 {
-    long ret;
-    Json resourceObject;
-
-    HttpClient::Headers hdr;
-
-    std::string query = "mimeType='" + mimeType + "' and trashed=false and title='" +
-                        resourceTitle + "' and '" + parentId + "' in parents";
-    std::string resp;
-
-    std::string url = "https://www.googleapis.com/drive/v2/files?q=" + http.Escape(query) +
-                      "&fields=" + http.Escape(queryFields);
-
-    ret = SendAuthorized(googleAuth, hdr, [&](const HttpClient::Headers &headers)
-                         { return http.Get(url, headers, resp); });
-
-    if (!HttpClient::Succeeded(ret))
+    syncDialog.ShowWaiting("Asking Google for a sign-in code...");
+    const std::string code = googleAuth.Start();
+    if (code.empty())
     {
-        debugPrintf("checkIfRemoteResourceExists: HTTP Server Error...%l\n", ret);
-        // This could mean the internet disconnected, or the server crashed or whatever
-        // Possibly exit the application?
+        return Problem("Cannot reach Google. Check the network.");
     }
-    else
+    if (syncDialog.WaitingClosed())
     {
-        Json parsedResp = Json::Parse(resp);
-        Json::Array parsedArray = parsedResp["items"].AsArray();
-        if (parsedArray.size() > 0)
+        return Result("Sign-in cancelled.");
+    }
+    if (!syncDialog.ShowWaiting("On a phone or computer, open " + googleAuth.VerificationUrl() +
+                                " and enter this code:\n\n" + code))
+    {
+        return Result("Sign-in cancelled.");
+    }
+    GoogleDeviceAuth::Status status = GoogleDeviceAuth::Pending;
+    while (status == GoogleDeviceAuth::Pending)
+    {
+        // Google asks for seconds between polls; the user should not wait that long to go back.
+        for (unsigned int waited = 0;
+             waited < googleAuth.PollIntervalSeconds() * microsecondsPerSecond;
+             waited += backPollMicroseconds)
         {
-            resourceObject = parsedArray.at(0);
+            if (exitapp != 0 || syncDialog.WaitingClosed())
+            {
+                syncDialog.Close();
+                return Result("Sign-in cancelled.");
+            }
+            sysUsleep(backPollMicroseconds);
         }
+        status = googleAuth.Poll();
     }
-
-    return resourceObject;
+    syncDialog.Close();
+    if (status != GoogleDeviceAuth::Approved)
+    {
+        return Problem("The sign-in did not go through. Try again.");
+    }
+    config.refreshToken = googleAuth.RefreshToken();
+    SaveConfig(profile, config);
+    return Result("Signed in.", "{system_plugin:msg_sigined_in}");
 }
 
 /**
- * Stores the current application configuration in the application config json
+ * Forgets the user's sign-in, so that the user may sign in again, with another account too.
+ * @return what came of it, as the user is told it
  */
-void storeConfig()
+Notice signOut(const std::string &profile, Config &config)
 {
-    Json appConfig;
-    appConfig.Add("refresh_token", Json(googleAuth.RefreshToken()));
-    appConfig.Add("root_id", Json(rootFolderId));
-    appConfig.Add("last_sync", Json(last_sync));
-    appConfig.Add("remote_fid", Json(remoteJsonId));
-
-    appConfig.Save(appFile);
-    appConfig.Save(appFileBackup);
-
-    sysFsChmod(appFile.c_str(), 0644);
-    sysFsChmod(appFileBackup.c_str(), 0644);
+    config = Config();
+    SaveConfig(profile, config);
+    googleAuth.SetRefreshToken(std::string());
+    return Result("Signed out.", "{system_plugin:msg_signed_out}");
 }
 
 /**
- * Utility function that reads the config file for refresh token etc
- * @return "not_found" if file not found or corrupt else the refresh_token
+ * Finds the Own Storage folder in the user's Drive.
+ * @param create whether to create it when it is not there
+ * @param folderId receives its id; empty when it is not there and was not to be created
+ * @return false when Drive could not be asked
  */
-std::string isUserAuthenticated()
+bool findBackupFolder(bool create, std::string &folderId)
 {
-    std::string result = "not_found";
-    sysFSStat entry;
-
-    if (sysFsStat(appFile.c_str(), &entry) == 0)
-    {
-        debugPrintf("Config file found, parsing...\n");
-
-        Json config = Json::Load(appFile);
-
-        if (!config.IsEmpty())
-        {
-            debugPrintf("Config file not empty, returning refresh token...\n");
-            result = config["refresh_token"].Str();
-            rootFolderId = config.Has("root_id") ? config["root_id"].Str() : "root";
-            last_sync = config.Has("last_sync") ? config["last_sync"].Str() : "0";
-            remoteJsonId = config.Has("remote_fid") ? config["remote_fid"].Str() : "root";
-        }
-    }
-    else
-    {
-        debugPrintf("Config file not found, returning empty handed...\n");
-    }
-
-    return result;
-}
-
-/**
- * Utility function to create meta data when a resource needs to be created on google drive
- * @param title the title of the resource
- * @param mimeType the mimetype. folder, octet etc
- * @param parentid the parentid of the resource, default is root
- * @return the json metadata in string notation
- */
-std::string constructMetaData(std::string title, std::string mimeType, std::string parentid)
-{
-    Json parent;
-    parent.Add("id", Json(parentid));
-
-    std::vector<Json> array;
-    array.push_back(parent);
-
-    Json meta;
-    meta.Add("title", Json(title));
-    meta.Add("parents", Json(array));
-    meta.Add("mimeType", Json(mimeType));
-
-    return meta.Str();
-}
-
-int transferProgress(void *clientp, double dltotal, double dlnow, double ultotal, double ulnow)
-{
-    if (dltotal > 0.0)
-    {
-        double curProg = (dlnow / dltotal) * 100;
-        if (curProg - progFuncLastProgress > 1)
-        {
-            msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX1, curProg - progFuncLastProgress);
-
-            debugPrintf("DOWN: %f of %f P: %f C: %f\r\n", dlnow, dltotal, progFuncLastProgress,
-                        curProg);
-
-            progFuncLastProgress = curProg;
-        }
-    }
-
-    if (ultotal > 0.0)
-    {
-        double curProg = (ulnow / ultotal) * 100;
-        if (curProg - progFuncLastProgress > 1)
-        {
-            msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX1, curProg - progFuncLastProgress);
-
-            debugPrintf("UP: %f of %f P: %f C: %f\r\n", ulnow, ultotal, progFuncLastProgress,
-                        curProg);
-
-            progFuncLastProgress = curProg;
-        }
-    }
-
-    return 0;
-}
-
-/**
- * Creates a directory locally
- * @param path the path of the directory to create
- */
-void downloadDirectory(std::string path)
-{
-    sysFsMkdir(path.c_str(), 0755);
-}
-
-/**
- * Downloads a file from Google drive to local folder
- * @param localPath the local path to save the file to
- * @param fileId the id of the file in google drive to download
- */
-bool downloadFile(std::string localPath, std::string fileId)
-{
-    long ret;
-
-    HttpClient::Headers hdr;
-
-    std::string resp;
-
-    ret = SendAuthorized(googleAuth, hdr,
-                         [&](const HttpClient::Headers &headers)
-                         {
-                             return http.Get("https://www.googleapis.com/drive/v2/files/" + fileId +
-                                                 "?fields=downloadUrl",
-                                             headers, resp);
-                         });
-
-    if (!HttpClient::Succeeded(ret))
-    {
-        debugPrintf("downloadFile: Could not get downloadUrl...%l\n", ret);
-        // This could mean the internet disconnected, or the server crashed or whatever
-        // Possibly exit the application?
-        return false;
-    }
-
-    // the content upload URL is in the "Location" HTTP header
-    Json fileRes = Json::Parse(resp);
-    std::string downloadLink;
-
-    if (fileRes.Has("downloadUrl"))
-    {
-        downloadLink = fileRes["downloadUrl"].Str();
-    }
-    else
+    Json folder;
+    if (!drive.FindFolder(driveFolderName, "root", folder))
     {
         return false;
     }
-
-    debugPrintf("Downlink is %s\n", downloadLink.c_str());
-
-    progFuncLastProgress = 0.0;
-
-    msgDialogProgressBarReset(MSG_PROGRESSBAR_INDEX1);
-    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX1, localPath.c_str());
-
-    ret = SendAuthorized(
-        googleAuth, hdr, [&](const HttpClient::Headers &headers)
-        { return http.Download(downloadLink, headers, localPath, transferProgress); });
-
-    debugPrintf("Return Code for file download is %d\n", ret);
-
-    if (!HttpClient::Succeeded(ret))
+    if (!folder.Has("id") && create)
     {
-        debugPrintf("downloadFile: Could not download File..%l\n", ret);
-        // This could mean the internet disconnected, or the server crashed or whatever
-        // Possibly exit the application?
-        return false;
+        folder = drive.CreateFolder(driveFolderName, "root");
+        if (!folder.Has("id"))
+        {
+            return false;
+        }
     }
-
+    folderId = folder["id"].Str();
     return true;
 }
 
-void downloadChanges()
+/** What a run's action found in the cloud already, which the XMB's lists need not ask again. */
+struct RunListing
 {
-    u32 remSize = remoteResourceRoot["data"].AsArray().size();
-    u32 i = 0;
-    u32 progressCounter = 0;
-    u32 totalProgress = 0;
-    u32 prevProgress = 0;
-    // u32 globProgress = 0;
+    /** Whether the backup folder is known: its id, or that there is none. */
+    bool folderKnown = false;
+    /** The backup folder's id; empty when there is none. */
+    std::string folderId;
+    /** Whether games holds the saves in the cloud as they are after the action. */
+    bool gamesKnown = false;
+    std::vector<XmbGame> games;
+};
 
-    std::string result;
-
-    for (i = 0; i < remSize; i++)
+/**
+ * Brings the user's saves and their backup in line.
+ * @param listing receives the backup folder
+ * @return what came of it, as the user is told it
+ */
+Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::string &savedata,
+               const SaveTarget *target, RunListing &listing)
+{
+    syncDialog.Open();
+    std::string folderId;
+    std::size_t notResigned = 0;
+    bool done = findBackupFolder(true, folderId);
+    listing.folderKnown = done;
+    listing.folderId = folderId;
+    if (done)
     {
-        Json resource = remoteResourceRoot["data"][i];
-        if (resource["status"].Str() == "synced")
-        {
-            sysFSStat entry;
+        // Without a state of its own every save starts without a base; the sync works it out.
+        SyncState state(stateFile(profile), stateBackup(profile));
+        state.Load();
+        Sync sync(drive, state, storage, syncDialog, systemClock, folderId, savedata,
+                  profileMarkerSave, profile, target);
+        done = sync.Run();
+        notResigned = sync.NotResigned().size();
+    }
+    const bool full = done && drive.IsFull();
+    if (full)
+    {
+        syncDialog.ShowError(driveFullMessage);
+    }
+    syncDialog.Close();
+    if (!done)
+    {
+        return Problem(driveFailureMessage());
+    }
+    if (full)
+    {
+        return Result("The sync stopped: the Google storage is full.");
+    }
+    if (syncDialog.Cancelled())
+    {
+        return Result("The sync was stopped.");
+    }
+    if (notResigned == 1)
+    {
+        return Result("The sync is done; a save of another user was downloaded as it was, and "
+                      "the game may refuse it.");
+    }
+    if (notResigned > 1)
+    {
+        std::ostringstream text;
+        text << "The sync is done; " << notResigned
+             << " saves of other users were downloaded as they were, and the games may refuse "
+                "them.";
+        return Result(text.str());
+    }
+    return Result("The sync is done.",
+                  "{explore_plugin:msg_sync_with_server}: {explore_plugin:msg_completed_count}");
+}
 
-            if (sysFsStat(resource["path"].Str().c_str(), &entry) != 0)
-            {
-                totalProgress++;
-            }
+// The USB drives the console can have: /dev_usb000 to /dev_usb007.
+const char lastUsbDrive = '7';
+
+/**
+ * Uploads the saves on USB drives into the backup, marked as kept in the cloud only.
+ * @param storage the console's disks
+ * @param state the user's bases
+ * @param profile the user's directory of the app, which holds the archives while they move
+ * @param folderId the cloud id of the Own Storage folder
+ * @return what came of it, as the user is told it
+ */
+Notice importUsbSaves(ConsoleStorage &storage, SyncState &state, const std::string &profile,
+                      const std::string &folderId)
+{
+    std::vector<std::string> folders;
+    for (char number = '0'; number <= lastUsbDrive; ++number)
+    {
+        const std::string folder = std::string("/dev_usb00") + number + usbSavedataDirectory;
+        if (!storage.List(folder).empty())
+        {
+            folders.push_back(folder);
         }
     }
-
-    debugPrintf("downloadChanges Step 1: Creating directories first on HDD\n");
-
-    msgDialogProgressBarReset(MSG_PROGRESSBAR_INDEX0);
-    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, "Downloading Parent Entries...");
-    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, 0);
-
-    for (i = 0; i < remSize; i++)
+    if (folders.empty())
     {
-        if (dialog_action != 0)
-            break;
-
-        Json resource = remoteResourceRoot["data"][i];
-
-        if (resource["status"].Str() == "synced")
-        {
-            if (resource["mimeType"].Str() == folderMime)
-            {
-                sysFSStat entry;
-                result = resource["path"].Str();
-
-                if (sysFsStat(result.c_str(), &entry) != 0)
-                {
-                    progressCounter++;
-                    debugPrintf("downloadChanges: Creating Directory with path %s\n",
-                                result.c_str());
-
-                    msgDialogProgressBarReset(MSG_PROGRESSBAR_INDEX1);
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX1, 0);
-                    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX1,
-                                               resource["path"].Str().c_str());
-
-                    downloadDirectory(result);
-
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX1, 100);
-
-                    std::stringstream ss;
-                    ss << "Downloading Parent Entries: " << progressCounter << " of "
-                       << totalProgress;
-
-                    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, ss.str().c_str());
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0,
-                                            ((progressCounter * 100) / totalProgress) -
-                                                prevProgress);
-
-                    /*if(userType == "three")
-                    {
-                        msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 100) /
-                    totalProgress) - prevProgress);
-                    }
-                    if(userType == "two")
-                    {
-                        msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 40) /
-                    totalProgress) - globProgress);
-                    }
-                    globProgress = (progressCounter * 40) / totalProgress;*/
-                    prevProgress = (progressCounter * 100) / totalProgress;
-                }
-            }
-        }
+        return Result("No USB drive with saves in PS3/SAVEDATA was found.",
+                      "{explore_plugin:msg_usb}: {explore_plugin:msg_error_no_savedata}");
     }
-
-    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, "Downloading Child Entries...");
-
-    debugPrintf("downloadChanges Step 2: Creating files on HDD\n");
-
-    for (i = 0; i < remSize; i++)
+    syncDialog.Open();
+    SaveImport import(drive, state, storage, syncDialog, systemClock, folderId, profileMarkerSave,
+                      profile);
+    ImportResult result;
+    if (!import.Run(folders, result))
     {
-        if (dialog_action != 0)
-            break;
-
-        Json resource = remoteResourceRoot["data"][i];
-
-        if (resource["status"].Str() == "synced")
-        {
-            if (resource["mimeType"].Str() != folderMime)
-            {
-                sysFSStat entry;
-                result = resource["path"].Str();
-
-                if (sysFsStat(result.c_str(), &entry) != 0)
-                {
-                    progressCounter++;
-                    debugPrintf("downloadChanges: Creating file with path %s\n", result.c_str());
-
-                    if (!downloadFile(result, resource["id"].Str()))
-                    {
-                        continue;
-                    }
-
-                    std::stringstream ss;
-                    ss << "Downloading Child Entries: " << progressCounter << " of "
-                       << totalProgress;
-
-                    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, ss.str().c_str());
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0,
-                                            ((progressCounter * 100) / totalProgress) -
-                                                prevProgress);
-
-                    /*if(userType == "three")
-                    {
-                        msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 100) /
-                    totalProgress) - prevProgress);
-                    }
-                    if(userType == "two")
-                    {
-                        msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 40) /
-                    totalProgress) - globProgress);
-                    }
-                    globProgress = (progressCounter * 40) / totalProgress;*/
-                    prevProgress = (progressCounter * 100) / totalProgress;
-                }
-            }
-        }
+        return Problem(driveFailureMessage());
     }
-
-    debugPrintf("downloadChanges finished, All synced files Downloaded\n");
+    if (drive.IsFull())
+    {
+        syncDialog.ShowError(driveFullMessage);
+    }
+    std::ostringstream text;
+    text << result.imported << (result.imported == 1 ? " save" : " saves") << " imported, "
+         << result.skipped << " already in the cloud left as they are";
+    if (result.duplicates > 0)
+    {
+        text << ", " << result.duplicates << " on two drives uploaded once";
+    }
+    if (result.failed > 0)
+    {
+        text << ", " << result.failed << " not uploaded";
+    }
+    const bool whole = !drive.IsFull() && !syncDialog.Cancelled() && result.failed == 0;
+    text << (drive.IsFull()           ? ": the Google storage is full."
+             : syncDialog.Cancelled() ? ": the import was stopped."
+                                      : ".");
+    // The system's words leave the counts out, so they tell only an import that went through.
+    return Result(text.str(), whole ? "{explore_plugin:msg_imported}" : std::string());
 }
 
 /**
- * Uploads a file to Google Drive
- * @param path the local file path
- * @param filename the name of the file with extension
- * @param mimeType the mimetype of the file, default is octet
- * @param parentId the parent id in drive of the file
- * @return the created resource in Json format
+ * Lists the saves in the cloud for the XMB anew. When they cannot be listed the XMB keeps the
+ * lists it has, which are better than none.
+ * @param signedIn whether the user is signed in, without which only the sign-in row is listed
+ * @param listing what the run's action found in the cloud already
  */
-Json uploadFile(std::string path, std::string filename, std::string mimeType, std::string parentId,
-                std::string fileId = "")
+void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::string &savedata,
+                const SaveTarget *target, bool signedIn, const RunListing &listing)
 {
-    long ret;
-    Json obj;
-    sysFSStat entry;
-
-    if (sysFsStat(path.c_str(), &entry) != 0)
+    // How long it takes is logged, to tell what keeps the user waiting.
+    const std::time_t started = systemClock.Seconds();
+    std::vector<XmbGame> games = listing.games;
+    if (signedIn && !listing.gamesKnown)
     {
-        debugPrintf("uploadFile: Could not open file, another ps3?\n");
-        return obj;
+        std::string folderId = listing.folderId;
+        if (!listing.folderKnown && !findBackupFolder(false, folderId))
+        {
+            return;
+        }
+        SyncState state(stateFile(profile), stateBackup(profile));
+        state.Load();
+        SaveBrowser browser(drive, state, storage, syncDialog, folderId, savedata,
+                            profileMarkerSave, profile, target);
+        // A user who has never synced has no backup folder, and so no saves to list.
+        if (!folderId.empty() && !browser.Refresh())
+        {
+            return;
+        }
+        games = XmbGames(browser, storage, savedata, ReadDateStyle());
     }
-
-    std::ostringstream xcontent_len;
-    xcontent_len << "X-Upload-Content-Length: " << entry.st_size;
-
-    HttpClient::Headers hdr;
-    hdr.push_back("Content-Type: application/json");
-    hdr.push_back("X-Upload-Content-Type: " + mimeType);
-    hdr.push_back(xcontent_len.str());
-    // hdr.push_back( "If-Match: " + m_etag ) ;
-    hdr.push_back("Expect:");
-
-    std::string meta = constructMetaData(filename, mimeType, parentId);
-
-    std::string resp;
-
-    std::string postUrl;
-
-    if (fileId == "")
+    // A row needs webMAN to run its script, and Cobra to load the plugin that starts the app.
+    FileStatus proxy;
+    const bool rowsRun = storage.Status(webmanProxy, proxy) && CobraRuns();
+    // Not known, the storage's use is left out rather than kept from a run long gone.
+    std::string storageUse;
+    unsigned long long used = 0;
+    unsigned long long total = 0;
+    if (signedIn && drive.StorageUse(used, total))
     {
-        postUrl = "https://www.googleapis.com/upload/drive/v2/files?uploadType=resumable&fields=" +
-                  http.Escape("fileSize,id,md5Checksum,modifiedDate,parents/id");
-        ret = SendAuthorized(googleAuth, hdr, [&](const HttpClient::Headers &headers)
-                             { return http.Post(postUrl, meta, headers, resp); });
+        storageUse = ShownStorageUse(used, total);
     }
-    else
-    {
-        postUrl = "https://www.googleapis.com/upload/drive/v2/files/" + fileId +
-                  "?uploadType=resumable&fields=" +
-                  http.Escape("fileSize,id,md5Checksum,modifiedDate,parents/id");
-        ret = SendAuthorized(googleAuth, hdr, [&](const HttpClient::Headers &headers)
-                             { return http.Put(postUrl, meta, headers, resp); });
-    }
-
-    if (!HttpClient::Succeeded(ret))
-    {
-        debugPrintf("uploadFile: Could not pose meta data..%l\n", ret);
-        // This could mean the internet disconnected, or the server crashed or whatever
-        // Possibly exit the application?
-        return obj;
-    }
-
-    std::ostringstream content_len;
-    content_len << "Content-Length: " << entry.st_size;
-
-    HttpClient::Headers uphdr;
-    uphdr.push_back("Content-Type: " + mimeType);
-    uphdr.push_back(content_len.str());
-    uphdr.push_back("Expect:");
-    uphdr.push_back("Accept:");
-    uphdr.push_back("Accept-Encoding: gzip");
-
-    // the content upload URL is in the "Location" HTTP header
-    const std::string uploadUrl = http.Location();
-    std::string resp2;
-
-    progFuncLastProgress = 0.0;
-
-    msgDialogProgressBarReset(MSG_PROGRESSBAR_INDEX1);
-    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX1, path.c_str());
-
-    ret =
-        SendAuthorized(googleAuth, uphdr, [&](const HttpClient::Headers &headers)
-                       { return http.Upload(uploadUrl, headers, path, transferProgress, resp2); });
-
-    if (!HttpClient::Succeeded(ret))
-    {
-        debugPrintf("uploadFile: Could not upload file..%l\n", ret);
-        // This could mean the internet disconnected, or the server crashed or whatever
-        // Possibly exit the application?
-        return obj;
-    }
-
-    obj = Json::Parse(resp2);
-    if (obj.Has("id"))
-    {
-        debugPrintf("Resource id is %s\n", obj["id"].Str().c_str());
-    }
-    else
-    {
-        debugPrintf("Resource id not found");
-    }
-
-    return obj;
+    WriteXmbLists(storage, xmbPlace, MakeXmbLists(xmbPlace, signedIn, rowsRun, storageUse, games));
+    debugPrintf("refreshXmb: the lists took %ld s\n",
+                static_cast<long>(systemClock.Seconds() - started));
 }
 
 /**
- * Creates a directory on the google drive
- * @param dirName the name to give the directory
- * @param parentId the parentid of this directory, default is root
- * @return the created folder resource in Json format
+ * Does what a row of the XMB asked for.
+ * @param action the action the row left
+ * @param listing receives what the action found in the cloud
+ * @return what came of it, as the user is told it; empty for an action this app does not know
  */
-Json uploadDirectory(std::string dirName, std::string parentId)
+Notice runXmbAction(ConsoleStorage &storage, const std::string &profile,
+                    const std::string &savedata, const SaveTarget *target, Config &config,
+                    const std::string &action, RunListing &listing)
 {
-    long ret = -1;
-    Json obj;
-
-    // Step 1 - Creating SaveData Directory Online
-    HttpClient::Headers hdr;
-    hdr.push_back("Content-Type: application/json");
-    hdr.push_back("Expect:");
-
-    std::string meta = constructMetaData(dirName, folderMime, parentId);
-
-    std::string resp;
-
-    debugPrintf("Attempting folder creation on GDrive...\n");
-
-    ret = SendAuthorized(googleAuth, hdr,
-                         [&](const HttpClient::Headers &headers)
-                         {
-                             return http.Post("https://www.googleapis.com/drive/v2/files?fields=" +
-                                                  http.Escape("id,modifiedDate,parents/id"),
-                                              meta, headers, resp);
-                         });
-
-    if (!HttpClient::Succeeded(ret))
+    if (action == xmbSignIn)
     {
-        debugPrintf("uploadDirectory: Could not upload directory..%l\n", ret);
-        // This could mean the internet disconnected, or the server crashed or whatever
-        // Possibly exit the application?
-        return obj;
+        return signIn(profile, config);
     }
-
-    obj = Json::Parse(resp);
-    if (obj.Has("id"))
+    if (config.refreshToken.empty())
     {
-        debugPrintf("Folder id is %d, %s\n", ret, obj["id"].Str().c_str());
+        return Result("Sign in to Google Drive first.",
+                      "{explore_plugin:msg_error_cannot_operate_signin_pls}");
     }
-    else
+    if (action == xmbSignOut)
     {
-        debugPrintf("Folder creation failed with status %d\n", ret);
+        return signOut(profile, config);
     }
-
-    return obj;
-}
-
-std::string getParentIdByFolderName(std::string folderName)
-{
-    std::string result = "not_found";
-    if (folderName == driveFolderName)
+    if (action == xmbSync)
     {
-        result = rootFolderId;
+        return runSync(storage, profile, savedata, target, listing);
     }
-    else
+    std::string folderId;
+    const bool isSave = action.compare(0, sizeof xmbSave - 1, xmbSave) == 0;
+    if (action != xmbUsbImport && !isSave)
     {
-        int remSize = remoteResourceRoot["data"].AsArray().size();
-        for (int i = 0; i < remSize; i++)
-        {
-            Json resource = remoteResourceRoot["data"][i];
-            if (resource["mimeType"].Str() == folderMime)
-            {
-                if (resource["title"].Str() == folderName)
-                {
-                    result = resource["id"].Str();
-                }
-            }
-        }
+        return Result(std::string());
     }
-
-    debugPrintf("getParentIdByFolderName: Returning Parent id %s for folder %s\n", result.c_str(),
-                folderName.c_str());
-
-    return result;
-}
-
-void writeChangesToFile()
-{
-    // Backup remote.json before a write to save from any catastrophies
-    remoteResourceRoot.Save(remoteBackup);
-    sysFsChmod(remoteBackup.c_str(), 0644);
-
-    remoteResourceRoot.Save(remoteResourceFile);
-    sysFsChmod(remoteResourceFile.c_str(), 0644);
-
-    debugPrintf("writeChangesToFile: Changes to remote.json written successfully\n");
+    // An import creates the folder when it is missing, so that saves can go into it.
+    if (!findBackupFolder(!isSave, folderId))
+    {
+        return Problem(driveFailureMessage());
+    }
+    listing.folderKnown = true;
+    listing.folderId = folderId;
+    SyncState state(stateFile(profile), stateBackup(profile));
+    state.Load();
+    if (!isSave)
+    {
+        return importUsbSaves(storage, state, profile, folderId);
+    }
+    SaveBrowser browser(drive, state, storage, syncDialog, folderId, savedata, profileMarkerSave,
+                        profile, target);
+    if (folderId.empty())
+    {
+        return Result("There are no saves in the cloud.", "{explore_plugin:msg_error_no_savedata}");
+    }
+    if (!browser.Refresh())
+    {
+        return Problem(driveFailureMessage());
+    }
+    const Notice picked = PickXmbSave(browser, syncDialog, action.substr(sizeof xmbSave - 1));
+    // A download leaves the cloud as it was, and the browser knows of a save it moved to the trash.
+    // Telling how each save is on the console reads them, which takes a while.
+    syncDialog.ShowWaiting("Updating the list...");
+    listing.games = XmbGames(browser, storage, savedata, ReadDateStyle());
+    listing.gamesKnown = true;
+    return picked;
 }
 
 /**
- * Uploads everything marked in remote resource Tree
+ * Tells the user what came of something: a notification for a result, while the launcher plugin
+ * runs to show it; a dialog for a problem, which should not be missed, or without the plugin.
+ * @param storage the console's hard disk
+ * @param notice what to tell
  */
-void uploadChanges()
+void tell(ConsoleStorage &storage, const Notice &notice)
 {
-    // First make sure that all folders are uploaded, we need this because file
-    // resources in Google Drive don't have paths, instead they rely on
-    // parent ids
-    u32 remSize = remoteResourceRoot["data"].AsArray().size();
-    u32 i = 0;
-    u32 syncJson = 0;
-    u32 progressCounter = 0;
-    u32 totalProgress = 0;
-    u32 prevProgress = 0;
-    // u32 globProgress = 0;
-    std::string result;
-
-    for (i = 0; i < remSize; i++)
+    if (notice.text.empty())
     {
-        Json resource = remoteResourceRoot["data"][i];
-        if (resource["status"].Str() == "upload" || resource["status"].Str() == "update")
-        {
-            totalProgress++;
-        }
+        return;
     }
-
-    debugPrintf("uploadChanges Step 1: Creating directories first on Google Drive,%d\n",
-                totalProgress);
-
-    msgDialogProgressBarReset(MSG_PROGRESSBAR_INDEX0);
-
-    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, "Uploading Parent Entries...");
-
-    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, 0);
-
-    for (i = 0; i < remSize; i++)
+    if (!notice.problem && launcherRuns &&
+        storage.Append(notificationRequest, NotificationLine(notice) + "\n"))
     {
-        if (dialog_action != 0)
+        // The plugin takes it at once, unless the user put off the restart that loads it; then
+        // the rest of the run tells in dialogs.
+        FileStatus left;
+        for (unsigned int waited = 0; waited < notificationWaitMicroseconds;
+             waited += backPollMicroseconds)
         {
-            syncJson = 0;
-            break;
-        }
-
-        Json resource = remoteResourceRoot["data"][i];
-
-        if (resource["status"].Str() == "upload")
-        {
-            if (resource["mimeType"].Str() == folderMime)
+            sysUsleep(backPollMicroseconds);
+            if (!storage.Status(notificationRequest, left))
             {
-                result = getParentIdByFolderName(resource["parentFolder"].Str());
-
-                if (result != "not_found")
-                {
-                    debugPrintf("uploadChanges: Creating Directory with name %s under %s\n",
-                                resource["title"].Str().c_str(), result.c_str());
-
-                    msgDialogProgressBarReset(MSG_PROGRESSBAR_INDEX1);
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX1, 0);
-                    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX1,
-                                               resource["path"].Str().c_str());
-
-                    Json obj = uploadDirectory(resource["title"].Str(), result);
-
-                    if (!obj.Has("id"))
-                    {
-                        continue;
-                    }
-
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX1, 100);
-
-                    remoteResourceRoot["data"][i].Add("id", Json(obj["id"].Str()));
-                    remoteResourceRoot["data"][i].Add("parentid", Json(result));
-                    remoteResourceRoot["data"][i].Add("modifiedDate",
-                                                      Json(obj["modifiedDate"].Str()));
-                    remoteResourceRoot["data"][i].Add("status", Json("synced"));
-                    writeChangesToFile();
-
-                    syncJson = 1;
-                    progressCounter++;
-
-                    std::stringstream ss;
-                    ss << "Uploading Parent Entries: " << progressCounter << " of "
-                       << totalProgress;
-
-                    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, ss.str().c_str());
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0,
-                                            ((progressCounter * 100) / totalProgress) -
-                                                prevProgress);
-
-                    /*if(userType == "one")
-                    {
-                            msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 100)
-                    / totalProgress) - prevProgress);
-                    }
-                    if(userType == "two")
-                    {
-                            msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 40)
-                    / totalProgress) - globProgress);
-                    }
-                    globProgress = (progressCounter * 40) / totalProgress;*/
-                    prevProgress = (progressCounter * 100) / totalProgress;
-                }
+                return;
             }
         }
+        storage.Remove(notificationRequest);
+        launcherRuns = false;
     }
+    syncDialog.ShowInfo(notice.text);
+}
 
-    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, "Uploading Child Entries...");
-
-    debugPrintf("uploadChanges Step 2: Creating files on Google Drive\n");
-
-    for (i = 0; i < remSize; i++)
+/**
+ * Puts the plugin the XMB's rows start the app through in place, and offers to restart the console
+ * when it changed, as only a start loads it. Without Cobra nothing loads it, which the user is told
+ * once.
+ * @param storage the console's hard disk
+ */
+void setUpLauncher(ConsoleStorage &storage)
+{
+    if (!CobraRuns())
     {
-        if (dialog_action != 0)
+        FileStatus told;
+        if (!storage.Status(cobraMissingTold, told))
         {
-            break;
+            syncDialog.ShowInfo("The XMB rows of Own Storage need a CFW with Cobra.");
+            storage.Write(cobraMissingTold, "");
         }
-
-        Json resource = remoteResourceRoot["data"][i];
-
-        if (resource["status"].Str() == "upload")
-        {
-            if (resource["mimeType"].Str() != folderMime)
-            {
-                result = getParentIdByFolderName(resource["parentFolder"].Str());
-
-                if (result != "not_found")
-                {
-                    debugPrintf("uploadChanges: Creating file with name %s under %s\n",
-                                resource["title"].Str().c_str(), result.c_str());
-
-                    Json obj = uploadFile(resource["path"].Str(), resource["title"].Str(),
-                                          octetMime, result);
-
-                    if (!obj.Has("id"))
-                    {
-                        continue;
-                    }
-
-                    remoteResourceRoot["data"][i].Add("id", Json(obj["id"].Str()));
-                    remoteResourceRoot["data"][i].Add("parentid", Json(result));
-                    remoteResourceRoot["data"][i].Add("modifiedDate",
-                                                      Json(obj["modifiedDate"].Str()));
-                    remoteResourceRoot["data"][i].Add("fileSize", Json(obj["fileSize"].Str()));
-                    remoteResourceRoot["data"][i].Add("md5Checksum",
-                                                      Json(obj["md5Checksum"].Str()));
-                    remoteResourceRoot["data"][i].Add("status", Json("synced"));
-
-                    writeChangesToFile();
-                    syncJson = 1;
-                    progressCounter++;
-
-                    std::stringstream ss;
-                    ss << "Uploading Child Entries: " << progressCounter << " of " << totalProgress;
-
-                    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, ss.str().c_str());
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0,
-                                            ((progressCounter * 100) / totalProgress) -
-                                                prevProgress);
-
-                    /*if(userType == "one")
-                    {
-                            msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 100)
-                    / totalProgress) - prevProgress);
-                    }
-                    if(userType == "two")
-                    {
-                            msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 40)
-                    / totalProgress) - globProgress);
-                    }
-                    globProgress = (progressCounter * 40) / totalProgress;*/
-                    prevProgress = (progressCounter * 100) / totalProgress;
-
-                    // get_free_memory();
-                    // debugPrintf("System Memory: %u, %u\n",meminfo.avail,meminfo.total);
-                }
-                // else mark this file to be deleted, if this feature is ever required
-            }
-        }
-        else if (resource["status"].Str() == "update")
-        {
-            if (resource["mimeType"].Str() != folderMime)
-            {
-                result = getParentIdByFolderName(resource["parentFolder"].Str());
-
-                if (result != "not_found")
-                {
-                    debugPrintf("uploadChanges: Re-visioning file with name %s under %s\n",
-                                resource["title"].Str().c_str(), result.c_str());
-
-                    Json obj = uploadFile(resource["path"].Str(), resource["title"].Str(),
-                                          octetMime, result, resource["id"].Str());
-
-                    if (!obj.Has("id"))
-                    {
-                        continue;
-                    }
-
-                    remoteResourceRoot["data"][i].Add("modifiedDate",
-                                                      Json(obj["modifiedDate"].Str()));
-                    remoteResourceRoot["data"][i].Add("fileSize", Json(obj["fileSize"].Str()));
-                    remoteResourceRoot["data"][i].Add("md5Checksum",
-                                                      Json(obj["md5Checksum"].Str()));
-                    remoteResourceRoot["data"][i].Add("status", Json("synced"));
-
-                    writeChangesToFile();
-                    syncJson = 1;
-                    progressCounter++;
-
-                    std::stringstream ss;
-                    ss << "Uploading Child Entries: " << progressCounter << " of " << totalProgress;
-
-                    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, ss.str().c_str());
-                    msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0,
-                                            ((progressCounter * 100) / totalProgress) -
-                                                prevProgress);
-
-                    /*if(userType == "one")
-                    {
-                            msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 100)
-                    / totalProgress) - prevProgress);
-                    }
-                    if(userType == "two")
-                    {
-                            msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((progressCounter * 40)
-                    / totalProgress) - globProgress);
-                    }
-                    globProgress = (progressCounter * 40) / totalProgress;*/
-                    prevProgress = (progressCounter * 100) / totalProgress;
-
-                    // get_free_memory();
-                    // debugPrintf("System Memory: %u, %u\n",meminfo.avail,meminfo.total);
-                }
-            }
-        }
+        return;
     }
-
-    debugPrintf("uploadChanges Step 3: Uploading remote.json to google drive\n");
-
-    if (remoteJsonId == "root")
+    const LauncherSetup setup = SetUpLauncher(storage, launcherPlace);
+    // Unchanged, the plugin has run since the console started; changed, only from the next start.
+    launcherRuns = setup == LauncherSetup::Unchanged;
+    if (setup == LauncherSetup::Changed &&
+        syncDialog.Ask("Own Storage has set up its XMB helper. Restart the PS3 now?") ==
+            Answer::Yes)
     {
-        Json remJson;
-        remJson = uploadFile(remoteResourceFile, "remote.json", jsonMime, rootFolderId);
-        if (remJson.Has("id"))
-        {
-            remoteJsonId = remJson["id"].Str();
-            storeConfig();
-        }
-    }
-    else if (syncJson == 1)
-    {
-        debugPrintf("Updating remote.json on the server...\n");
-        uploadFile(remoteResourceFile, "remote.json", jsonMime, rootFolderId, remoteJsonId);
+        RestartConsole();
     }
 }
 
 /**
- * Hashes a file the way Drive reports md5Checksum.
- *
- * @param path File to hash.
- * @return The MD5 digest as lowercase hex, or an empty string when the file cannot be read.
+ * The app on its own thread: sees that the rows' launcher plugin is in place, finds the logged-in
+ * user, does what the XMB's row asked for, lists the saves in the cloud for the XMB anew and goes
+ * back to the XMB. Started from its own icon, it only lists them, or signs the user in first.
  */
-std::string calculateMD5Checksum(const std::string &path)
+void runApp()
 {
-    unsigned char digest[16];
-    if (mbedtls_md_file(mbedtls_md_info_from_type(MBEDTLS_MD_MD5), path.c_str(), digest) != 0)
+    // It needs no network or user, so a run that stops early does it too.
+    ConsoleStorage consoleStorage;
+    setUpLauncher(consoleStorage);
+    if (exitapp != 0)
     {
-        return "";
+        return;
     }
-    std::string hex;
-    char digits[3];
-    for (unsigned char byte : digest)
+    if (!networkStart.Connect())
     {
-        snprintf(digits, sizeof digits, "%02x", byte);
-        hex += digits;
+        stopWith("Own Storage needs a network connection.");
+        return;
     }
-    return hex;
-}
-
-void detectChanges()
-{
-    // Upload Mode only for now
-    // 1 - If an entry exists in local but not in remote, add it and mark for upload
-    // 2 - If an entry exists in local and in remote, check if it's changed by size (folder can be
-    // ignored)
-
-    u32 lrtSize = localResourceRoot["data"].AsArray().size();
-    u32 rrtSize = remoteResourceRoot.Has("data") ? remoteResourceRoot["data"].AsArray().size() : 0;
-    u32 i = 0;
-    u32 j = 0;
-    u32 prevProgress = 0;
-    bool found;
-
-    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX0, "Detecting Changes...");
-    msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX1, "Finding file differences...");
-
-    for (i = 0; i < lrtSize; i++)
-    {
-        found = false;
-
-        if (dialog_action != 0)
-        {
-            break;
-        }
-
-        Json lres = localResourceRoot["data"][i];
-
-        for (j = 0; j < rrtSize; j++)
-        {
-            Json rres = remoteResourceRoot["data"][j];
-
-            if (lres["path"].Str() == rres["path"].Str())
-            {
-                found = true;
-                if (lres["mimeType"].Str() != folderMime)
-                {
-                    if (rres["status"].Str() == "synced")
-                    {
-                        sysFSStat lstat;
-                        sysFsStat(lres["path"].Str().c_str(), &lstat);
-
-                        time_t fileModTime = lstat.st_mtime;
-
-                        std::string remoteTime = rres["modifiedDate"].Str().substr(0, 18);
-
-                        struct tm remoteModTime = {0};
-                        strptime(remoteTime.c_str(), "%Y-%m-%dT%H:%M:%S", &remoteModTime);
-
-                        time_t remoteEpoch = mktime(&remoteModTime);
-
-                        // debugPrintf("Times are %lld, %lld\n", (long long int)fileModTime, (long
-                        // long int)remoteEpoch);
-
-                        double seconds = difftime(fileModTime, remoteEpoch);
-                        if (seconds > 0)
-                        {
-                            debugPrintf("Local file has been modified %s\n",
-                                        rres["path"].Str().c_str());
-
-                            std::string md5c = calculateMD5Checksum(lres["path"].Str());
-
-                            if (!md5c.empty())
-                            {
-                                if (md5c != rres["md5Checksum"].Str())
-                                {
-                                    debugPrintf("Local file MD5 has been changed %s,%s,%s\n",
-                                                rres["path"].Str().c_str(), md5c.c_str(),
-                                                rres["md5Checksum"].Str().c_str());
-                                    remoteResourceRoot["data"][j].Add("status", Json("update"));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!found)
-        {
-            debugPrintf("Found New Entry in Local Resource, Adding for sync %s",
-                        lres["path"].Str().c_str());
-            remoteResourceRoot["data"].Append(lres);
-        }
-
-        std::stringstream ss;
-        ss << "Finding File Differences: " << i << " of " << lrtSize;
-
-        msgDialogProgressBarSetMsg(MSG_PROGRESSBAR_INDEX1, ss.str().c_str());
-        msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((i * 100) / lrtSize) - prevProgress);
-        msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX1, ((i * 100) / lrtSize) - prevProgress);
-
-        /*if(userType=="two")
-        {
-                msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX0, ((i * 20) / lrtSize) -
-        globProgress);
-        }*/
-
-        // globProgress = (i * 20) / lrtSize;
-        prevProgress = (i * 100) / lrtSize;
-    }
-    // get_free_memory();
-    // debugPrintf("System Memory: %u, %u\n",meminfo.avail,meminfo.total);
-}
-
-/**
- * Initiates the user authentication and is also responsible for getting device id
- * @return "authorization_complete" if authenticated and "not_found" if it fails
- */
-std::string authenticateUser()
-{
-    std::string authStatus = "not_found";
-    std::string usercode;
-
-    debugPrintf("Device Authentication Function Called...\n");
-    usercode = googleAuth.Start();
-
-    debugPrintf("Your User Code is:  %s \n", usercode.c_str());
-
-    std::string userCodePrint = "Your User Code is: " + usercode + "\n\n Please visit " +
-                                googleAuth.VerificationUrl() + " for approval";
-
-    SDL_Surface *codeAuthText = NULL;
-    codeAuthText = TTF_RenderText_Blended(Sans, userCodePrint.c_str(), GREY);
-    draw_surface(screen, codeAuthText, (appWidth - codeAuthText->w) / 2, (72 * appHeight) / 100);
-
-    u64 epochTime;
-    u64 nsec;
-    u64 previousCallTime;
-
-    sysGetCurrentTime(&epochTime, &nsec);
-    previousCallTime = epochTime;
-
-    GoogleDeviceAuth::Status status =
-        usercode.empty() ? GoogleDeviceAuth::Failed : GoogleDeviceAuth::Pending;
-    while (status == GoogleDeviceAuth::Pending)
-    {
-        sysGetCurrentTime(&epochTime, &nsec);
-        if (epochTime - previousCallTime > 10)
-        {
-            debugPrintf("Polling for user authentication....\n");
-            status = googleAuth.Poll();
-            previousCallTime = epochTime;
-        }
-    }
-    if (status == GoogleDeviceAuth::Approved)
-    {
-        authStatus = "authorization_complete";
-    }
-    SDL_FreeSurface(codeAuthText);
-    return authStatus;
-}
-
-/**
- * Builds a remote Resource Tree from root folder to every file there is
- */
-void buildRemoteResourceTree()
-{
-    std::vector<Json> resourceTree;
-    std::vector<std::string> foldersToTraverse;
-    Json resourceObject = checkIfRemoteResourceExists(driveFolderName, folderMime, rootFolderId);
-    if (resourceObject.Has("id"))
-    {
-        resourceTree.push_back(Json(resourceObject));
-        foldersToTraverse.push_back(resourceObject["id"].Str());
-        while (foldersToTraverse.size() > 0)
-        {
-            Json::Array tempArray = getResourcesUnderFolder(foldersToTraverse.back());
-            if (!tempArray.empty())
-            {
-                for (Json::Array::iterator i = tempArray.begin(); i != tempArray.end(); ++i)
-                {
-                    if ((*i)["mimeType"].Str() == folderMime)
-                        foldersToTraverse.push_back((*i)["id"].Str());
-                    resourceTree.push_back(*i);
-                }
-            }
-            foldersToTraverse.pop_back();
-        }
-    }
-
-    debugPrintf("Remote Resource Tree built, writing to Remote Resource Json\n");
-
-    remoteResourceRoot.Add("data", Json(resourceTree));
-
-    writeChangesToFile();
-}
-
-/**
- * Builds a local resource tree given the path of a local profile folder
- */
-void buildLocalResourceTree()
-{
-    std::vector<Json> resourceTree;
-
-    debugPrintf("Building Resource Tree....\n");
-
-    sysFSDirent entry;
-    s32 fd;
-    u64 read;
-    std::vector<std::string> profileList;
-    std::vector<std::string> profilePaths;
-
-    std::string entryName = "";
-    std::string path = "/dev_hdd0/home";
-
-    // Check how many profiles exists in user's HDD 0000001 etc
-    if (sysFsOpendir(path.c_str(), &fd) == 0)
-    {
-        while (!sysFsReaddir(fd, &entry, &read) && strlen(entry.d_name) > 0)
-        {
-            if (strcmp(entry.d_name, ".") == 0 || strcmp(entry.d_name, "..") == 0)
-            {
-                continue;
-            }
-            else
-            {
-                entryName.clear();
-                entryName.assign(entry.d_name, strlen(entry.d_name));
-
-                profileList.push_back(entryName);
-                profilePaths.push_back(path + "/" + entryName + "/savedata");
-
-                Json resource;
-                resource.Add("id", Json("nill"));
-                resource.Add("title", Json(entryName));
-                resource.Add("path", Json(path + "/" + entryName + "/savedata"));
-                resource.Add("mimeType", Json(folderMime));
-                resource.Add("parentid", Json(rootFolderId));
-                resource.Add("parentFolder", Json(driveFolderName));
-                resource.Add("modifiedDate", Json("0"));
-                resource.Add("status", Json("upload"));
-
-                resourceTree.push_back(Json(resource));
-            }
-        }
-        sysFsClosedir(fd);
-        fd = -1;
-    }
-
-    std::vector<std::string>::const_iterator k = profileList.begin();
-    std::vector<std::string>::const_iterator l = profilePaths.begin();
-    std::vector<std::string> folderList;
-    std::vector<std::string> pathList;
-
-    // Recursively list all saves under every profile
-    while (k != profileList.end())
-    {
-        debugPrintf("Entering Save Path...%s\n", l->c_str());
-
-        if (sysFsOpendir(l->c_str(), &fd) == 0)
-        {
-            while (!sysFsReaddir(fd, &entry, &read) && strlen(entry.d_name) > 0)
-            {
-                if (strcmp(entry.d_name, ".") == 0 || strcmp(entry.d_name, "..") == 0)
-                {
-                    continue;
-                }
-                else
-                {
-                    folderList.push_back(entry.d_name);
-
-                    entryName.clear();
-                    entryName.assign(entry.d_name, strlen(entry.d_name));
-
-                    std::stringstream fPath;
-                    fPath << *l << "/" << entryName;
-
-                    pathList.push_back(fPath.str());
-
-                    // debugPrintf("Save Path Entry...%s\n",entryName.c_str());
-
-                    Json resource;
-                    resource.Add("id", Json("nill"));
-                    resource.Add("title", Json(entryName));
-                    resource.Add("path", Json(fPath.str()));
-                    resource.Add("mimeType", Json(folderMime));
-                    resource.Add("parentid", Json("nill"));
-                    resource.Add("parentFolder", Json(k->c_str()));
-                    resource.Add("modifiedDate", Json("0"));
-                    resource.Add("status", Json("upload"));
-
-                    resourceTree.push_back(Json(resource));
-                }
-            }
-            sysFsClosedir(fd);
-            fd = -1;
-        }
-        ++k, ++l;
-    }
-
-    debugPrintf("Directory enumeration complete...listing files inside them...\n");
-
-    std::vector<std::string>::const_iterator i = pathList.begin();
-    std::vector<std::string>::const_iterator j = folderList.begin();
-
-    // Recursively list all files under every save directory
-    while (i != pathList.end())
-    {
-        if (sysFsOpendir(i->c_str(), &fd) == 0)
-        {
-            while (!sysFsReaddir(fd, &entry, &read) && strlen(entry.d_name) > 0)
-            {
-                if (strcmp(entry.d_name, ".") == 0 || strcmp(entry.d_name, "..") == 0)
-                {
-                    continue;
-                }
-                else
-                {
-                    entryName.clear();
-                    entryName.assign(entry.d_name, strlen(entry.d_name));
-
-                    std::stringstream fPath;
-                    fPath << *i << "/" << entryName;
-
-                    // debugPrintf("Entry Path...%s\n",fPath.str().c_str());
-
-                    Json resource;
-                    resource.Add("id", Json("nill"));
-                    resource.Add("title", Json(entryName));
-                    resource.Add("path", Json(fPath.str()));
-                    resource.Add("mimeType", Json(octetMime));
-                    resource.Add("parentFolder", Json(j->c_str()));
-                    resource.Add("parentid", Json("nill"));
-                    resource.Add("modifiedDate", Json("0"));
-                    resource.Add("fileSize", Json("0"));
-                    resource.Add("md5Checksum", Json("0"));
-                    resource.Add("status", Json("upload"));
-
-                    resourceTree.push_back(Json(resource));
-                }
-            }
-            sysFsClosedir(fd);
-            fd = -1;
-        }
-        ++i;
-        ++j;
-    }
-
-    // Check for Existence of PS1 and PS2 memory cards
-    if (pathExists("/dev_hdd0/savedata"))
-    {
-        if (pathExists("/dev_hdd0/savedata/vmc"))
-        {
-            if (sysFsOpendir("/dev_hdd0/savedata/vmc", &fd) == 0)
-            {
-                while (!sysFsReaddir(fd, &entry, &read) && strlen(entry.d_name) > 0)
-                {
-                    if (strcmp(entry.d_name, ".") == 0 || strcmp(entry.d_name, "..") == 0)
-                    {
-                        continue;
-                    }
-                    else
-                    {
-                        entryName.clear();
-                        entryName.assign(entry.d_name, strlen(entry.d_name));
-
-                        debugPrintf("Memcard%s\n", entryName.c_str());
-
-                        Json resource;
-                        resource.Add("id", Json("nill"));
-                        resource.Add("title", Json(entryName));
-                        resource.Add("path", Json("/dev_hdd0/savedata/vmc/" + entryName));
-                        resource.Add("mimeType", Json(octetMime));
-                        resource.Add("parentid", Json(rootFolderId));
-                        resource.Add("parentFolder", Json(driveFolderName));
-                        resource.Add("modifiedDate", Json("0"));
-                        resource.Add("status", Json("upload"));
-
-                        resourceTree.push_back(Json(resource));
-                    }
-                }
-                sysFsClosedir(fd);
-                fd = -1;
-            }
-        }
-    }
-
-    debugPrintf("Resource Tree built, writing to Resource Json\n");
-
-    // Overwrite local.json every time
-    localResourceRoot.Add("data", Json(resourceTree));
-    localResourceRoot.Save(localResourceFile);
-    sysFsChmod(localResourceFile.c_str(), 0644);
-
-    debugPrintf("Resource file has been written successfully...\n");
-}
-
-/**
- * Starts the authentication and sync process, should be the Drive class
- */
-int initCloudDrive(void *arg)
-{
     ClientCredentials client = LoadUserCredentials(userClientFile, "google");
     if (!client.IsComplete())
     {
@@ -1456,281 +600,139 @@ int initCloudDrive(void *arg)
     }
     if (!client.IsComplete())
     {
-        // Without a client there is no sign-in; the user reads this and quits with X.
-        SDL_Surface *noClientText = TTF_RenderText_Blended(
-            Sans, "Cannot reach the Own Storage configuration. Check the network.", GREY);
-        draw_surface(screen, image, 0, 0);
-        draw_surface(screen, noClientText, (appWidth - noClientText->w) / 2,
-                     (70 * appHeight) / 100);
-        SDL_FreeSurface(noClientText);
-        return 0;
+        stopWith("Cannot reach the Own Storage configuration. Check the network.");
+        return;
     }
     googleAuth.SetClient(client);
 
-    debugPrintf("Checking if User is Authenticated...\n");
-    std::string authStatus = isUserAuthenticated();
-
-    SDL_Surface *checkingAuthText = NULL;
-    checkingAuthText = TTF_RenderText_Blended(Sans, "Checking if User is authenticated...", GREY);
-    draw_surface(screen, image, 0, 0);
-    draw_surface(screen, checkingAuthText, (appWidth - checkingAuthText->w) / 2,
-                 (70 * appHeight) / 100);
-
-    if (authStatus == "not_found")
+    const std::optional<std::string> user = FindLoggedInUser(consoleStorage);
+    if (!user)
     {
-        debugPrintf("User is not authenticated, starting Authentication...\n");
-        authenticateUser();
+        stopWith(unknownUserMessage);
+        return;
     }
-    else
-    {
-        userType = "two";
-        debugPrintf("Refresh token read from the config file\n");
+    const std::string profile = MakeProfileDirectory(consoleStorage, *user);
+    const std::string savedata = SavedataDirectory(*user);
+    // Saves of another user or console are made this user's as they are downloaded.
+    const std::optional<SaveTarget> target = ReadSaveTarget(*user);
+    const SaveTarget *saveTarget = target ? &*target : nullptr;
+    Config config;
+    LoadConfig(profile, config);
+    // The first request finds the access token missing and gets one with this.
+    googleAuth.SetRefreshToken(config.refreshToken);
 
-        googleAuth.SetRefreshToken(authStatus);
-        if (!googleAuth.Refresh())
+    if (!InstallXmbFolder(consoleStorage, xmbPlace))
+    {
+        syncDialog.ShowError("Own Storage cannot put its folder in the XMB.");
+    }
+    // Signed out, the lists need nothing from the cloud; written now, they are this app's even
+    // when the user quits at the sign-in, as after an update.
+    const bool startedSignedOut = config.refreshToken.empty();
+    if (startedSignedOut)
+    {
+        refreshXmb(consoleStorage, profile, savedata, saveTarget, false, RunListing());
+    }
+    std::string action = TakeXmbAction(consoleStorage, xmbPlace);
+    if (action.empty() && config.refreshToken.empty())
+    {
+        // Without a sign-in the XMB has nothing to list.
+        action = xmbSignIn;
+    }
+    RunListing listing;
+    if (!action.empty())
+    {
+        tell(consoleStorage,
+             runXmbAction(consoleStorage, profile, savedata, saveTarget, config, action, listing));
+    }
+    // A quit from the XMB leaves the lists as they are: the system may end the app any time.
+    if (exitapp != 0)
+    {
+        return;
+    }
+    // Still signed out, the lists written at the start are the ones.
+    if (!startedSignedOut || !config.refreshToken.empty())
+    {
+        // The back button takes the message away; the lists are written all the same. A save's
+        // row has shown it already.
+        if (!listing.gamesKnown)
         {
-            debugPrintf("Token Read from file was invalid, need to Re-Authenticate");
-            authenticateUser();
+            syncDialog.ShowWaiting("Updating the list...");
         }
+        refreshXmb(consoleStorage, profile, savedata, saveTarget, !config.refreshToken.empty(),
+                   listing);
+        syncDialog.Close();
     }
-
-    storeConfig();
-    debugPrintf("Authentication Phase Complete, checking remote root folder existence\n");
-
-    syncing = 1;
-
-    SDL_FreeSurface(checkingAuthText);
-
-    SDL_Surface *userAuthedText = NULL;
-    userAuthedText =
-        TTF_RenderText_Blended(Sans, "Syncing...Please DO NOT Quit or Shutdown the PS3!", GREY);
-    draw_surface(screen, image, 0, 0);
-    draw_surface(screen, userAuthedText, (appWidth - userAuthedText->w) / 2,
-                 (70 * appHeight) / 100);
-
-    msgDialogOpen2(dialog_type, "Performing Sync...", dialog_handler, NULL, NULL);
-
-    // If user new but remote data exists
-    Json rootResource = checkIfRemoteResourceExists(driveFolderName, folderMime, "root");
-    if (rootResource.Has("id"))
+    if (saveTarget == nullptr)
     {
-        rootFolderId = rootResource["id"].Str();
-        debugPrintf("User has previous data on Google Drive with id %s\n", rootFolderId.c_str());
-        if (userType == "one")
-            userType = "three";
+        tell(consoleStorage, Result(targetUnknownMessage));
     }
-    else
-    {
-        debugPrintf("User has no previous data on Google Drive\n");
-        Json rtId;
-        rtId = uploadDirectory(driveFolderName, "root");
-
-        if (rtId.Has("id"))
-        {
-            rootFolderId = rtId["id"].Str();
-            debugPrintf("Created root directory on Google Drive with id %s\n",
-                        rootFolderId.c_str());
-            storeConfig();
-        }
-        else
-        {
-            debugPrintf("Error creating root folder on Google Drive\n");
-        }
-    }
-
-    buildLocalResourceTree();
-
-    // NOTE: LRT = Local Resource Tree and RRT= Remote Resource Tree
-
-    // First Time: App never run AND no data on Google Drive
-    // DONE: Build Local Resource Tree and write to local.json
-    // DONE: Copy Local Resource Tree to Remote Resource Tree
-    // DONE: Write remote.json
-    // DONE: Upload all entries in remote.json to Google Drive
-    // DONE: Update remote.json with all changes during uploading
-    // DONE: Write remote.json to hard drive during changes
-    // DONE: Upload remote.json to Google Drive
-    if (userType == "one")
-    {
-        remoteResourceRoot = Json::Load(localResourceFile);
-        remoteResourceRoot.Save(remoteResourceFile);
-
-        uploadChanges();
-    }
-
-    // Second Time: App ran before AND data possibly exists on Google Drive
-    // DONE: Build Local Resource Tree and write to local.json
-    // DONE: Read Remote Resource Tree
-    // TODO: Go through all entries in LRT and search for them in RRT
-    // TODO: If any entry does not exist in RRT, insert it into RRT
-    // TODO: If any entry exists in RRT, match size, if size different mark as dirty
-    // TODO: Upload all changes marked as dirty in RRT to Google Drive
-    // TODO: Write all changes or uploads back to RRT and save to HDD
-    // TODO: Write RRT to HDD
-    // TODO: Upload RRT to Google Drive
-    if (userType == "two")
-    {
-        remoteResourceRoot = Json::Load(remoteResourceFile);
-
-        detectChanges();
-
-        uploadChanges();
-        downloadChanges();
-    }
-
-    // First Time: App is installed on a new system but Data exists on Google Drive
-    // TODO: Build LRT and write to local.json
-    // TODO: Download Remote Resource Tree and write to remote.json
-    // TODO: Revert to Second Time scenario
-    if (userType == "three")
-    {
-        Json remoteJson = checkIfRemoteResourceExists("remote.json", jsonMime, rootFolderId);
-
-        if (remoteJson.Has("id"))
-        {
-            remoteJsonId = remoteJson["id"].Str();
-            debugPrintf("Downloading remote.json from Google Drive with id %s\n",
-                        remoteJsonId.c_str());
-            downloadFile(remoteResourceFile, remoteJsonId);
-
-            remoteResourceRoot = Json::Load(remoteResourceFile);
-
-            downloadChanges();
-            debugPrintf(
-                "Data from Google Drive downloaded, Please restart app to upload changes\n");
-        }
-        else
-        {
-            debugPrintf("Wow, there's no remote.json on Google Drive!\n");
-            // buildRemoteResourceTree();
-            // downloadChanges();
-        }
-    }
-
-    // TODO: After every scenario completion, write last sync date to config
-    /*u64 epochTime;
-    u64 nsec;
-
-    sysGetCurrentTime(&epochTime, &nsec);
-
-    last_sync = new std::string(epochTime);*/
-
-    syncing = 0;
-
-    msgDialogAbort();
-
-    SDL_FreeSurface(userAuthedText);
-
+    syncDialog.Close();
     exitapp = 1;
+}
 
-    return 0;
+// The app's work needs more than a small thread's stack.
+const u64 appThreadStackSize = 256 * 1024;
+// Below the main thread's, which keeps the frames and the system's dialogs going.
+const s32 appThreadPriority = 1500;
+// How long the main thread waits between the system's callbacks when it has no frames to flip.
+const unsigned int frameMicroseconds = 16667;
+
+/** Runs the app on a thread of its own; see runApp. */
+void runAppThread(void *)
+{
+    runApp();
+    sysThreadExit(0);
 }
 
 int main(int argc, char **argv)
 {
-    padInfo padinfo;
-    padData paddata;
-    SDL_Thread *thread = NULL;
-
-    std::string imagePath;
-    char FontPath[] = APP_DIR "font.ttf";
-
     netInitialize();
     debugInit();
-
-    SDL_Init(SDL_INIT_EVERYTHING);
-    IMG_Init(IMG_INIT_PNG);
-    TTF_Init();
-
-    videoState state;
-    videoGetState(0, 0, &state);
-    videoResolution res;
-    videoGetResolution(state.displayMode.resolution, &res);
-
-    debugPrintf("Resolution %u,%u\n", res.width, res.height);
-
-    appWidth = res.width;
-    appHeight = res.height;
-
-    switch (appHeight)
-    {
-    case 1080:
-        imagePath = APP_DIR "bg.png";
-        break;
-    case 720:
-        imagePath = APP_DIR "bg-720.png";
-        break;
-    case 480:
-        imagePath = APP_DIR "bg-480.png";
-        break;
-    case 576:
-        imagePath = APP_DIR "bg-576.png";
-        break;
-    default:
-        imagePath = APP_DIR "bg.png";
-        break;
-    }
-
-    screen =
-        SDL_SetVideoMode(appWidth, appHeight, 32, SDL_SWSURFACE | SDL_DOUBLEBUF | SDL_FULLSCREEN);
-
-    image = Load_Image(imagePath);
-    draw_surface(screen, image, 0, 0);
-
-    Sans = TTF_OpenFont(FontPath, 20.0);
-
-    thread = SDL_CreateThread(initCloudDrive, NULL);
+    networkStart.Start();
 
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sysevent_callback, NULL);
-
-    ioPadInit(7);
-
-    dialog_action = 0;
-    dialog_type = static_cast<msgType>(MSG_DIALOG_MUTE_ON | MSG_DIALOG_DOUBLE_PROGRESSBAR);
-
-    while (exitapp == 0)
     {
-        sysUtilCheckCallback();
-
-        if (xmbopen != 1)
+        // Without frames the system's dialogs do not show, but the app still does its work.
+        BlankScreen blankScreen;
+        const bool shown = blankScreen.Open();
+        sys_ppu_thread_t appThread;
+        const s32 created =
+            sysThreadCreate(&appThread, runAppThread, nullptr, appThreadPriority,
+                            appThreadStackSize, THREAD_JOINABLE, const_cast<char *>("app"));
+        if (created != 0)
         {
-            ioPadGetInfo(&padinfo);
-            for (int i = 0; i < MAX_PADS; i++)
+            debugPrintf("The app thread cannot start: %08x\n", static_cast<unsigned int>(created));
+            exitapp = 1;
+        }
+
+        while (exitapp == 0)
+        {
+            sysUtilCheckCallback();
+            if (shown)
             {
-                if (padinfo.status[i])
-                {
-                    ioPadGetData(i, &paddata);
-                    if (paddata.BTN_CROSS)
-                    {
-                        debugPrintf("Quit Called...%d\n", exitapp);
-                        if (syncing == 0)
-                        {
-                            dialog_action = 2;
-                            exitapp = 1; // Quit application
-                        }
-                    }
-                }
+                blankScreen.Flip();
+            }
+            else
+            {
+                sysUsleep(frameMicroseconds);
             }
         }
-        SDL_Flip(screen);
+
+        debugPrintf("The application exited...%d\n", exitapp.load());
+
+        // Joined before the screen goes and the dialog is closed, so the app's thread cannot open
+        // one after; its waits for the user end once the app is closing.
+        if (created == 0)
+        {
+            u64 status;
+            sysThreadJoin(appThread, &status);
+        }
+        syncDialog.Close();
     }
 
-    debugPrintf("The application exited...%d\n", exitapp);
-
-    msgDialogAbort();
-
-    SDL_KillThread(thread);
-    SDL_FreeSurface(image);
-    SDL_FreeSurface(screen);
-    TTF_CloseFont(Sans);
-
-    IMG_Quit();
-    TTF_Quit();
-    SDL_Quit();
-
+    networkStart.Stop();
     debugClose();
     netDeinitialize();
-    ioPadEnd();
 
     return 0;
 }

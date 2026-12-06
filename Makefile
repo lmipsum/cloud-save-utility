@@ -34,14 +34,13 @@ include $(PSL1GHT)/ppu_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	own-storage
 BUILD		:=	build
-SOURCES		:=	source source/app source/auth source/json source/net
+SOURCES		:=	source source/app source/auth source/drive source/json source/net source/sync source/ui
 DATA		:=	data
 INCLUDES	:=	source
 
 SFOXML		:=	$(CURDIR)/sfo.xml
 PKGFILES	:=	$(CURDIR)/package
 ICON0		:=	$(CURDIR)/package/ICON0.PNG
-PIC1		:=	$(CURDIR)/package/PIC1.PNG
 
 TITLE		:=	Own Storage
 APPID		:=	OWNS00001
@@ -69,10 +68,8 @@ LIBDIRS	:= $(PORTLIBS)
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
-LIBS	:=	-lSDLmain -lSDL_gfx -lSDL_image -lSDL_mixer -lSDL_ttf -lSDL \
-			-lpngdec -ljpgdec -ltiff -lpng -ljpeg -lvorbisfile -lvorbis -logg -lmikmod -lfreetype -lpixman-1 \
-			-lcurl -lmbedtls -lmbedx509 -lmbedcrypto -ljson-c -lz \
-			-lrsx -lgcm_sys -lio -laudio -lsysutil -lsysfs -lssl -lnet -lsysmodule -lrt -llv2 -lm
+LIBS	:=	-lcurl -lmbedtls -lmbedx509 -lmbedcrypto -ljson-c -lz \
+			-lrsx -lgcm_sys -lsysutil -lsysfs -lssl -lnetctl -lnet -lsysmodule -lrt -llv2 -lm
 
 #---------------------------------------------------------------------------------
 # no real need to edit anything past this point unless you need to add additional

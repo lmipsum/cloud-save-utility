@@ -10,12 +10,11 @@
 namespace
 {
 const char kUserAgent[] = "Own Storage";
-
-size_t AppendTo(char *data, size_t size, size_t count, void *body)
-{
-    static_cast<std::string *>(body)->append(data, size * count);
-    return size * count;
-}
+const long kConnectTimeoutSeconds = 30;
+// A transfer that moves less than this many bytes a second for this long has stalled, and fails
+// instead of holding up the sync; Drive's own pauses, such as checking an upload, are shorter.
+const long kStalledBytesPerSecond = 1;
+const long kStalledSeconds = 60;
 
 size_t WriteTo(char *data, size_t size, size_t count, void *file)
 {
@@ -55,19 +54,40 @@ HttpClient::~HttpClient()
     curl_easy_cleanup(m_curl);
 }
 
+void HttpClient::ApplyDefaults(CURL *curl, const std::string &url)
+{
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(curl, CURLOPT_CAINFO, APP_DIR "cacert.pem");
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, kConnectTimeoutSeconds);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, kStalledBytesPerSecond);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, kStalledSeconds);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+}
+
+long HttpClient::FailedStatus(CURLcode result)
+{
+    // These fail before the request is sent: no name, no connection, or no TLS session.
+    const bool notSent = result == CURLE_COULDNT_RESOLVE_HOST || result == CURLE_COULDNT_CONNECT ||
+                         result == CURLE_SSL_CONNECT_ERROR;
+    return notSent ? kNotSent : kNoAnswer;
+}
+
+size_t HttpClient::AppendToString(char *data, size_t size, size_t count, void *body)
+{
+    static_cast<std::string *>(body)->append(data, size * count);
+    return size * count;
+}
+
 void HttpClient::Prepare(const std::string &url)
 {
     // A reset keeps the open connections, so the next request can reuse them.
     curl_easy_reset(m_curl);
     m_location.clear();
-    curl_easy_setopt(m_curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(m_curl, CURLOPT_USERAGENT, kUserAgent);
-    curl_easy_setopt(m_curl, CURLOPT_CAINFO, APP_DIR "cacert.pem");
-    curl_easy_setopt(m_curl, CURLOPT_SSL_VERIFYPEER, 1L);
-    curl_easy_setopt(m_curl, CURLOPT_SSL_VERIFYHOST, 2L);
-    curl_easy_setopt(m_curl, CURLOPT_CONNECTTIMEOUT, 30L);
-    curl_easy_setopt(m_curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(m_curl, CURLOPT_ACCEPT_ENCODING, "");
+    ApplyDefaults(m_curl, url);
     curl_easy_setopt(m_curl, CURLOPT_HEADERFUNCTION, &HttpClient::KeepHeader);
     curl_easy_setopt(m_curl, CURLOPT_HEADERDATA, this);
 }
@@ -84,9 +104,9 @@ long HttpClient::Perform(const Headers &headers)
     if (result != CURLE_OK)
     {
         debugPrintf("HTTP request failed: %s\n", error[0] ? error : curl_easy_strerror(result));
-        return -1;
+        return FailedStatus(result);
     }
-    long status = -1;
+    long status = kNoAnswer;
     curl_easy_getinfo(m_curl, CURLINFO_RESPONSE_CODE, &status);
     return status;
 }
@@ -95,7 +115,7 @@ long HttpClient::Get(const std::string &url, const Headers &headers, std::string
 {
     Prepare(url);
     body.clear();
-    curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &AppendTo);
+    curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &HttpClient::AppendToString);
     curl_easy_setopt(m_curl, CURLOPT_WRITEDATA, &body);
     return Perform(headers);
 }
@@ -107,7 +127,7 @@ long HttpClient::Post(const std::string &url, const std::string &data, const Hea
     body.clear();
     curl_easy_setopt(m_curl, CURLOPT_POSTFIELDS, data.c_str());
     curl_easy_setopt(m_curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(data.size()));
-    curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &AppendTo);
+    curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &HttpClient::AppendToString);
     curl_easy_setopt(m_curl, CURLOPT_WRITEDATA, &body);
     return Perform(headers);
 }
@@ -120,7 +140,7 @@ long HttpClient::Put(const std::string &url, const std::string &data, const Head
     curl_easy_setopt(m_curl, CURLOPT_CUSTOMREQUEST, "PUT");
     curl_easy_setopt(m_curl, CURLOPT_POSTFIELDS, data.c_str());
     curl_easy_setopt(m_curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(data.size()));
-    curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &AppendTo);
+    curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &HttpClient::AppendToString);
     curl_easy_setopt(m_curl, CURLOPT_WRITEDATA, &body);
     return Perform(headers);
 }
@@ -132,7 +152,7 @@ long HttpClient::Download(const std::string &url, const Headers &headers, const 
     if (file == NULL)
     {
         debugPrintf("Cannot write %s\n", path.c_str());
-        return -1;
+        return kLocalError;
     }
     Prepare(url);
     curl_easy_setopt(m_curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -141,6 +161,11 @@ long HttpClient::Download(const std::string &url, const Headers &headers, const 
     ReportProgress(m_curl, progress);
     const long status = Perform(headers);
     std::fclose(file);
+    // The file holds an error page or a part of the content, which must not pass for the file.
+    if (!Succeeded(status))
+    {
+        std::remove(path.c_str());
+    }
     return status;
 }
 
@@ -151,7 +176,7 @@ long HttpClient::Upload(const std::string &url, const Headers &headers, const st
     if (file == NULL)
     {
         debugPrintf("Cannot read %s\n", path.c_str());
-        return -1;
+        return kLocalError;
     }
     std::fseek(file, 0, SEEK_END);
     const long size = std::ftell(file);
@@ -163,7 +188,7 @@ long HttpClient::Upload(const std::string &url, const Headers &headers, const st
     curl_easy_setopt(m_curl, CURLOPT_INFILESIZE, size);
     curl_easy_setopt(m_curl, CURLOPT_READFUNCTION, &ReadFrom);
     curl_easy_setopt(m_curl, CURLOPT_READDATA, file);
-    curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &AppendTo);
+    curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &HttpClient::AppendToString);
     curl_easy_setopt(m_curl, CURLOPT_WRITEDATA, &body);
     ReportProgress(m_curl, progress);
     const long status = Perform(headers);

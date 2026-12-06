@@ -3,19 +3,37 @@
 
 #include "auth/GoogleDeviceAuth.h"
 #include "app/DebugLog.h"
+#include "json/Json.h"
+
+#include <cstdlib>
 
 #include <sys/systime.h>
 
-namespace
+std::string ReadErrorReason(const std::string &reply)
 {
-const int kAttempts = 5;
-const unsigned long long kFirstWaitMicroseconds = 1000000;
+    return Json::Parse(reply)["error"]["errors"][0u]["reason"].Str();
+}
 
-/** True for a status that may pass on a later attempt. */
-bool IsTransient(long status)
+bool IsRetryable(long status, const std::string &reply, Retry retry)
 {
-    // Google asks clients to retry rate limits and server errors with exponential backoff.
-    return status == -1 || status == 429 || status >= 500;
+    // Google asks clients to retry rate limits and server errors with exponential backoff. A
+    // rate limit comes as 429, or as 403 with one of these reasons; a server error or a lost
+    // answer may come after the request was done, though, while one that never left was not.
+    if (status == HttpClient::kNotSent || status == 429)
+    {
+        return true;
+    }
+    if (status == 403)
+    {
+        const std::string reason = ReadErrorReason(reply);
+        return reason == "rateLimitExceeded" || reason == "userRateLimitExceeded";
+    }
+    return retry == Retry::AnyTransient && (status == HttpClient::kNoAnswer || status >= 500);
+}
+
+unsigned long long AddJitter(unsigned long long wait)
+{
+    return wait + static_cast<unsigned long long>(std::rand()) % kMaxRetryJitterMicroseconds;
 }
 
 HttpClient::Headers AddToken(const HttpClient::Headers &headers, const std::string &token)
@@ -24,17 +42,23 @@ HttpClient::Headers AddToken(const HttpClient::Headers &headers, const std::stri
     all.push_back("Authorization: Bearer " + token);
     return all;
 }
-} // namespace
 
 long SendAuthorized(GoogleDeviceAuth &auth, const HttpClient::Headers &headers,
-                    const Request &request)
+                    const Request &request, std::string &reply, Retry retry)
 {
     bool refreshed = false;
-    unsigned long long wait = kFirstWaitMicroseconds;
-    long status = -1;
-    for (int attempt = 1; attempt <= kAttempts; ++attempt)
+    // Google answers a request without a token with 403, not 401, so a token is got first.
+    // Should that fail, the request fails too and tells why.
+    if (auth.AccessToken().empty())
     {
-        status = request(AddToken(headers, auth.AccessToken()));
+        auth.Refresh();
+        refreshed = true;
+    }
+    unsigned long long wait = kFirstRetryWaitMicroseconds;
+    long status = HttpClient::kNoAnswer;
+    for (int attempt = 1; attempt <= kSendAttempts; ++attempt)
+    {
+        status = request(AddToken(headers, auth.AccessToken()), reply);
         if (status == 401 && !refreshed)
         {
             refreshed = true;
@@ -44,12 +68,13 @@ long SendAuthorized(GoogleDeviceAuth &auth, const HttpClient::Headers &headers,
             }
             continue;
         }
-        if (!IsTransient(status) || attempt == kAttempts)
+        if (!IsRetryable(status, reply, retry) || attempt == kSendAttempts)
         {
             return status;
         }
-        debugPrintf("Request failed with %ld, retrying in %llu ms\n", status, wait / 1000);
-        sysUsleep(wait);
+        const unsigned long long jittered = AddJitter(wait);
+        debugPrintf("SendAuthorized: status %ld, retrying in %llu ms\n", status, jittered / 1000);
+        sysUsleep(jittered);
         wait *= 2;
     }
     return status;
