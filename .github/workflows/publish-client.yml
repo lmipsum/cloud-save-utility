@@ -18,7 +18,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Its credentials push gh-pages.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: # zizmor: ignore[artipacked]
+          persist-credentials: true
       - name: Write clients.json
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
