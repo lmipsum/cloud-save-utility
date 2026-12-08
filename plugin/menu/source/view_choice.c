@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "view_choice.h"
 
-#include "owns_log.h"
+#include "csu_log.h"
 #include "xmb_view.h"
 
 /** A section's letters, in its submenu's row order; NULL for no section. */
@@ -64,7 +64,7 @@ int view_choice_take(enum menu_section section, const menu_head *head, uint32_t 
     }
     if (!xmb_view_write(view))
     {
-        owns_log("view not kept");
+        csu_log("view not kept");
         return 0;
     }
     return 1;

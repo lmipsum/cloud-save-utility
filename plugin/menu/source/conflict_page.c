@@ -12,12 +12,17 @@
 // "Overwrite and Save" only while it shows (0x181d0).
 // Its "Apply to All" box is check_box_add_to_button's; the buttons glow while focused. The flow's
 // tick places the column once its labels are measured (conflict_tick.h).
+// "Overwrite and Save" (0x18304) hides the buttons' column and takes the save's thumbnail and texts
+// away (0x234a0), labels O's hint Back and asks whether to overwrite (overwrite_dialog.h); its
+// message stays under the question. On No or O (0x18bdc) it shows the page for the save again
+// (0x12024), the thumbnail and texts made anew (0x1275c, 0x127a0).
 #include "conflict_page.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
 #include "batch_menu.h"
+#include "batch_question.h"
 #include "button_hints.h"
 #include "check_box.h"
 #include "cloud_storage_name.h"
@@ -25,8 +30,8 @@
 #include "layout_metric.h"
 #include "list_page.h"
 #include "menu_text.h"
-#include "owns_log.h"
-#include "owns_paths.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
 #include "paf.h"
 #include "question_dialog.h"
 #include "utf8.h"
@@ -34,16 +39,11 @@
 #include "widget_look.h"
 #include "widget_text.h"
 
-#define OVERWRITE_BUTTON "cmdbtn_overwrite"
-#define OK_BUTTON "cmdbtn_nosave"
-#define APPLY_BUTTON "cmdbtn_chk_applyall"
-#define BUTTON_PLANE "plane_cnf_cmdbtn"
 // The buttons' rows: Overwrite and Save, Do Not Save (OK for a refusal), Apply to All.
 #define OVERWRITE_ROW 0
 #define OK_ROW 1
 #define APPLY_ROW 2
 #define TEXT_PART 0
-#define FOCUS_MODE 2
 // The mode ps3_savedata_plugin moves the focus up or down to a shown button with.
 #define FOCUS_MOVE_MODE 1
 #define GLOW_ANIMATED 1
@@ -93,20 +93,13 @@ static void place_button(void *button, int index)
  */
 static void *open_message(const batch_flow *flow)
 {
-    void *page = View_FindWidget(flow->view, OWNS_CONFLICT_PAGE);
+    void *page = View_FindWidget(flow->view, CSU_CONFLICT_PAGE);
     unsigned short units[MESSAGE_UNITS];
     if (overwrites(flow))
     {
         // A UTF-8 name has no more UTF-16 units than bytes.
-        static const char kCloud[] = CLOUD_STORAGE_NAME;
-        unsigned short cloud[sizeof kCloud];
-        size_t length = 0;
-        for (size_t at = 0; at < sizeof kCloud - 1;)
-        {
-            length = utf16_put(cloud, length, sizeof cloud / sizeof cloud[0],
-                               utf8_next(kCloud, sizeof kCloud - 1, &at));
-        }
-        cloud[length] = 0;
+        unsigned short cloud[sizeof CLOUD_STORAGE_NAME];
+        utf16_from_utf8(CLOUD_STORAGE_NAME, cloud, sizeof cloud / sizeof cloud[0]);
         menu_text_with_value(&kSameName, cloud, units, MESSAGE_UNITS);
     }
     else
@@ -119,7 +112,7 @@ static void *open_message(const batch_flow *flow)
     }
     const vsh_wstring string = question_dialog_text(units);
     return MessageDialog_OpenAt(page, &string, MESSAGE_TYPE, NULL, MESSAGE_ICON, 0, NULL,
-                                layout_word(MESSAGE_OFFSET_WORD, MESSAGE_OFFSET_COUNT), 0,
+                                layout_word(MESSAGE_OFFSET_WORD, MESSAGE_OFFSET_COUNT), NULL,
                                 MESSAGE_LAST);
 }
 
@@ -139,13 +132,13 @@ static void set_label(void *button, const unsigned short *label)
 static int open_page(const batch_flow *flow)
 {
     const int view = flow->view;
-    View_PageOpen(view, OWNS_CONFLICT_PAGE, 0, 0, -1, 0, 0);
-    void *overwrite = View_FindWidget(view, OVERWRITE_BUTTON);
-    void *ok = View_FindWidget(view, OK_BUTTON);
-    void *apply = View_FindWidget(view, APPLY_BUTTON);
+    view_page_open(view, CSU_CONFLICT_PAGE);
+    void *overwrite = View_FindWidget(view, CONFLICT_PAGE_OVERWRITE);
+    void *ok = View_FindWidget(view, CONFLICT_PAGE_OK);
+    void *apply = View_FindWidget(view, CONFLICT_PAGE_APPLY);
     if (overwrite == NULL || ok == NULL || apply == NULL)
     {
-        owns_log("conflict page not built");
+        csu_log("conflict page not built");
         return 0;
     }
     widget_set_shown(overwrite, overwrites(flow));
@@ -168,13 +161,10 @@ static int open_page(const batch_flow *flow)
     return 1;
 }
 
-/**
- * Shows the page's message, buttons and save, or hides them for a question over the page, as the
- * system's question whether to cancel the copy shows alone.
- */
-static void show_contents(batch_flow *flow, int shown)
+/** Shows the page's column of buttons, with O's hint Cancel, or hides it, with O's hint Back. */
+static void show_buttons(batch_flow *flow, int shown)
 {
-    void *plane = View_FindWidget(flow->view, BUTTON_PLANE);
+    void *plane = View_FindWidget(flow->view, CONFLICT_PAGE_COLUMN);
     if (plane != NULL && shown)
     {
         widget_fade_in(plane);
@@ -183,6 +173,16 @@ static void show_contents(batch_flow *flow, int shown)
     {
         widget_set_shown(plane, 0);
     }
+    button_hints_show(shown ? BACK_HINT_CANCEL : BACK_HINT_BACK);
+}
+
+/**
+ * Shows the page's message, buttons and save, or hides them for a question over the page, as the
+ * system's question whether to cancel the copy shows alone.
+ */
+static void show_contents(batch_flow *flow, int shown)
+{
+    show_buttons(flow, shown);
     if (!shown && flow->message != NULL)
     {
         MessageDialog_HideDelete(flow->message);
@@ -193,7 +193,6 @@ static void show_contents(batch_flow *flow, int shown)
         flow->message = open_message(flow);
     }
     list_page_show_save(flow, shown ? &flow->saves->saves[flow->conflict] : NULL);
-    button_hints_show(shown ? BACK_HINT_CANCEL : BACK_HINT_BACK);
 }
 
 int conflict_page_show(batch_flow *flow)
@@ -211,6 +210,12 @@ void conflict_page_hide(batch_flow *flow)
     show_contents(flow, 0);
 }
 
+void conflict_page_hide_for_overwrite(batch_flow *flow)
+{
+    show_buttons(flow, 0);
+    list_page_show_save(flow, NULL);
+}
+
 /**
  * Shows "Apply to All" as the system's conflict page does (0x121f0..0x12228): hidden for the
  * copy's last save, and whenever the destination refused only one of its saves as the copy
@@ -218,7 +223,7 @@ void conflict_page_hide(batch_flow *flow)
  */
 static void show_apply_to_all(const batch_flow *flow)
 {
-    void *apply = View_FindWidget(flow->view, APPLY_BUTTON);
+    void *apply = View_FindWidget(flow->view, CONFLICT_PAGE_APPLY);
     if (apply != NULL)
     {
         widget_set_shown(apply, !copy_conflict_is_last(flow->saves, flow->conflict) &&
@@ -234,39 +239,37 @@ void conflict_page_resume(batch_flow *flow)
     flow->step = BATCH_STEP_CONFLICT;
     show_contents(flow, 1);
     View_Activate(flow->view);
-    View_PageActivateByName(flow->view, OWNS_CONFLICT_PAGE);
-    void *ok = View_FindWidget(flow->view, OK_BUTTON);
+    View_PageActivateByName(flow->view, CSU_CONFLICT_PAGE);
+    void *ok = View_FindWidget(flow->view, CONFLICT_PAGE_OK);
     if (ok != NULL)
     {
-        PhWidget_SetFocus(ok, NULL, FOCUS_MODE);
+        PhWidget_SetFocus(ok, NULL, WIDGET_FOCUS_MODE);
     }
-    // Again once a question's dialog over it is gone, which the input needs after its answer
-    // (batch_tick.h).
-    flow->refocus_widget = ok;
-    flow->refocus_page = OWNS_CONFLICT_PAGE;
+    // Again once a question's dialog over it is gone, which the input needs after its answer.
+    batch_question_refocus_page(flow, CSU_CONFLICT_PAGE, ok);
 }
 
 void conflict_page_push(batch_flow *flow, void *button)
 {
-    void *apply = View_FindWidget(flow->view, APPLY_BUTTON);
+    void *apply = View_FindWidget(flow->view, CONFLICT_PAGE_APPLY);
     if (button == apply)
     {
         flow->apply_to_all = !flow->apply_to_all;
         check_box_set(apply, flow->apply_to_all);
     }
-    else if (button == View_FindWidget(flow->view, OK_BUTTON))
+    else if (button == View_FindWidget(flow->view, CONFLICT_PAGE_OK))
     {
         batch_menu_conflict_answered(flow, 0, flow->apply_to_all);
     }
-    else if (overwrites(flow) && button == View_FindWidget(flow->view, OVERWRITE_BUTTON))
+    else if (overwrites(flow) && button == View_FindWidget(flow->view, CONFLICT_PAGE_OVERWRITE))
     {
-        batch_menu_conflict_answered(flow, 1, flow->apply_to_all);
+        batch_menu_ask_overwrite(flow);
     }
 }
 
 void conflict_page_focus_down(batch_flow *flow)
 {
-    void *apply = View_FindWidget(flow->view, APPLY_BUTTON);
+    void *apply = View_FindWidget(flow->view, CONFLICT_PAGE_APPLY);
     if (apply != NULL && widget_is_shown(apply))
     {
         PhWidget_SetFocus(apply, NULL, FOCUS_MOVE_MODE);
@@ -275,7 +278,7 @@ void conflict_page_focus_down(batch_flow *flow)
 
 void conflict_page_focus_up(batch_flow *flow)
 {
-    void *overwrite = View_FindWidget(flow->view, OVERWRITE_BUTTON);
+    void *overwrite = View_FindWidget(flow->view, CONFLICT_PAGE_OVERWRITE);
     if (overwrite != NULL && widget_is_shown(overwrite))
     {
         PhWidget_SetFocus(overwrite, NULL, FOCUS_MOVE_MODE);

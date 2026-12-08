@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "xmb_view.h"
 
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "plugin_paths.h"
+#include "csu_file.h"
 
 // The file's two letters, and room for a line end the app allows after them.
 #define VIEW_BYTES 8
@@ -37,7 +37,7 @@ xmb_view xmb_view_read(void)
 {
     xmb_view view = {XMB_VIEW_SORT_LETTERS[0], XMB_VIEW_GROUP_LETTERS[0]};
     char text[VIEW_BYTES];
-    if (owns_read_file(OWNS_VIEW_FILE, text, sizeof text) < 2)
+    if (csu_read_file(CSU_VIEW_FILE, text, sizeof text) < 2)
     {
         return view;
     }
@@ -55,5 +55,5 @@ xmb_view xmb_view_read(void)
 int xmb_view_write(xmb_view view)
 {
     const char text[] = {view.sort, view.group, '\0'};
-    return owns_write_file(OWNS_VIEW_FILE, text);
+    return csu_write_file(CSU_VIEW_FILE, text);
 }

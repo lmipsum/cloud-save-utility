@@ -17,10 +17,11 @@
 
 #include "button_hints.h"
 #include "list_dialog.h"
+#include "local_saves.h"
 #include "menu_text.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_text.h"
 #include "paf.h"
 #include "row_info.h"
 #include "save_thumbnail.h"
@@ -29,6 +30,7 @@
 #include "widget_look.h"
 #include "widget_text.h"
 #include "xmb_backdrop.h"
+#include "vsh_plugins.h"
 
 #define TEXT_PART 0
 #define FRAME_TYPE 3
@@ -65,9 +67,8 @@
 #define SIZE_UNITS 16
 #define COUNT_DIGITS 1
 
-// The page's widgets, as owns_menu.json names them after ps3_savedata_plugin's.
+// The page's widgets, as csu_menu.json names them after ps3_savedata_plugin's.
 #define PROMPT_TEXT "text_info"
-#define PANEL_PLANE "plane_src_cmdbtn"
 #define COUNT_TEXT "text_select_info"
 #define SIZE_TEXT "text_select_size"
 
@@ -103,7 +104,7 @@ static void set_widget_utf8(int view, const char *name, const char *text)
     void *widget = View_FindWidget(view, name);
     if (widget == NULL)
     {
-        owns_log(name);
+        csu_log(name);
         return;
     }
     widget_set_utf8(widget, TEXT_PART, text);
@@ -136,8 +137,8 @@ static int on_ready(int unused, void *unused_too, void *user)
 /** The frame's lines, an empty dialog with a clear background; NULL when it did not open. */
 static void *open_frame(int view)
 {
-    View_PageOpen(view, OWNS_FRAME_PAGE, 0, 0, -1, 0, 0);
-    void *parent = View_FindWidget(view, OWNS_FRAME_PAGE);
+    view_page_open(view, CSU_FRAME_PAGE);
+    void *parent = View_FindWidget(view, CSU_FRAME_PAGE);
     const vsh_wstring empty = {0, {{0}}, 0, VSH_WSTRING_IN_PLACE};
     void *frame = parent != NULL ? MessageDialog_Open(parent, &empty, FRAME_TYPE, NULL, FRAME_ICON,
                                                       FRAME_BUTTONS, NULL, FRAME_LAST)
@@ -152,24 +153,32 @@ static void *open_frame(int view)
 void list_page_open(int view)
 {
     xmb_backdrop_set(XMB_BACKDROP_UTILITY);
-    // Only an RCO's first page is built as the view loads; this one must be opened first.
-    View_PageOpen(view, OWNS_LIST_PAGE, 0, 0, -1, 0, 0);
-    if (View_PageRoot(view, OWNS_LIST_PAGE) == NULL)
+    view_page_open(view, CSU_LIST_PAGE);
+    if (View_PageRoot(view, CSU_LIST_PAGE) == NULL)
     {
-        owns_log("list page not built");
+        csu_log("list page not built");
     }
 }
 
 int list_page_open_dialog(batch_flow *flow, const char *name, enum list_dialog_style style,
-                          const unsigned short *prompt, const list_page_dialog_keys *keys)
+                          const char *const *uris, uint32_t uri_count, const unsigned short *prompt,
+                          const list_page_dialog_keys *keys)
 {
+    if (uri_count == 0 || uri_count > LIST_DIALOG_URIS)
+    {
+        return 0;
+    }
     void *prompt_widget = View_FindWidget(flow->view, PROMPT_TEXT);
     if (prompt_widget != NULL && prompt != NULL)
     {
         widget_set_text(prompt_widget, TEXT_PART, prompt);
     }
     flow->frame = open_frame(flow->view);
-    flow->list.uris[0] = flow->uri;
+    for (uint32_t i = 0; i < uri_count; ++i)
+    {
+        flow->list.uris[i] = uris[i];
+    }
+    flow->list.uri_count = uri_count;
     for (int i = 0; i < LIST_DIALOG_CALLBACKS; ++i)
     {
         flow->list.callbacks[i] = 0;
@@ -262,8 +271,8 @@ void list_page_show_dialog(batch_flow *flow, int shown)
 /** Gives a panel button the system's images, its focus image shown when it has the focus. */
 static void set_button_look(void *button)
 {
-    widget_set_plugin_texture(button, "explore_plugin", "tex_button", IMAGE_SLOT);
-    widget_set_plugin_texture(button, "explore_plugin", "tex_button_focus", BUTTON_FOCUS_SLOT);
+    widget_set_plugin_texture(button, VSH_EXPLORE_PLUGIN, "tex_button", IMAGE_SLOT);
+    widget_set_plugin_texture(button, VSH_EXPLORE_PLUGIN, "tex_button_focus", BUTTON_FOCUS_SLOT);
     widget_set_part_style(button, IMAGE_SLOT, BUTTON_PART_SHOWN_STYLE, 1);
     widget_set_part_style(button, BUTTON_FOCUS_SLOT, BUTTON_PART_SHOWN_STYLE, 1);
 }
@@ -285,10 +294,10 @@ static void show_ok(int view, int pushable)
 
 void list_page_show_panel(int view, int shown)
 {
-    void *plane = View_FindWidget(view, PANEL_PLANE);
+    void *plane = View_FindWidget(view, LIST_PAGE_PANEL);
     if (plane == NULL)
     {
-        owns_log(PANEL_PLANE);
+        csu_log(LIST_PAGE_PANEL);
         return;
     }
     if (!shown)
@@ -302,7 +311,7 @@ void list_page_show_panel(int view, int shown)
         const unsigned short *label = menu_text(&kPanelButtons[i].label);
         if (button == NULL)
         {
-            owns_log(kPanelButtons[i].widget);
+            csu_log(kPanelButtons[i].widget);
             continue;
         }
         if (label != NULL)
@@ -322,10 +331,10 @@ void list_page_show_counts(int view, const save_batch *saves)
     {
         uint32_t kilobytes = 0;
         const uint32_t ticked = save_batch_selected(saves, &kilobytes);
-        size_t length = owns_text_put_decimal(count, 0, sizeof count, ticked, 1);
-        length = owns_text_append(count, length, sizeof count, "/");
-        owns_text_put_decimal(count, length, sizeof count,
-                              saves->listed != 0 ? saves->listed : saves->count, 1);
+        size_t length = csu_text_put_decimal(count, 0, sizeof count, ticked, COUNT_DIGITS);
+        length = csu_text_append(count, length, sizeof count, "/");
+        csu_text_put_decimal(count, length, sizeof count,
+                             saves->listed != 0 ? saves->listed : saves->count, COUNT_DIGITS);
         FormatFileSizeString_KB(size, SIZE_UNITS, kilobytes);
         show_ok(view, ticked > 0);
     }
@@ -346,16 +355,38 @@ static void clear_texts(int view, const char *const *names, size_t count)
     }
 }
 
+/**
+ * A save's title as the page shows it: the batch's, or for an upload's save, which its batch has
+ * by its name alone (local_saves.h), its PARAM.SFO's, read as the page shows it.
+ */
+static const char *shown_title(batch_flow *flow, const batch_save *save)
+{
+    if (save == NULL)
+    {
+        return "";
+    }
+    char savedata[BATCH_FILE_BYTES];
+    const size_t length =
+        flow->kind == BATCH_UPLOAD_SELECTED && save->title[0] == '\0'
+            ? destination_savedata_folder(&flow->source, savedata, sizeof savedata)
+            : 0;
+    if (length == 0)
+    {
+        return save->title;
+    }
+    local_saves_title_of(savedata, save->name, flow->save_title, sizeof flow->save_title);
+    return flow->save_title;
+}
+
 void list_page_show_save(batch_flow *flow, const batch_save *save)
 {
-    const char *const texts[SAVE_TEXTS] = {save != NULL ? save->title : "",
-                                           save != NULL ? save->updated : "",
-                                           save != NULL ? save->size : ""};
+    const char *const texts[SAVE_TEXTS] = {
+        shown_title(flow, save), save != NULL ? save->updated : "", save != NULL ? save->size : ""};
     for (size_t i = 0; i < SAVE_TEXTS; ++i)
     {
         set_widget_utf8(flow->view, kSaveTexts[i], texts[i]);
     }
-    // A save of the user's has its size in kilobytes alone (local_saves.h), shown as the system's.
+    // A save to copy has its size in kilobytes alone, shown as the system's.
     void *size_widget = View_FindWidget(flow->view, kSaveTexts[SAVE_SIZE_TEXT]);
     if (save != NULL && save->size[0] == '\0' && size_widget != NULL)
     {
@@ -378,9 +409,9 @@ void list_page_show_selected(batch_flow *flow)
         return;
     }
     char count[COUNT_BYTES] = "";
-    owns_text_put_decimal(count, 0, sizeof count, ticked, COUNT_DIGITS);
+    csu_text_put_decimal(count, 0, sizeof count, ticked, COUNT_DIGITS);
     unsigned short count_text[WIDGET_TEXT_UNITS];
-    menu_text_with_count(&kSaveCount, count, count_text, WIDGET_TEXT_UNITS);
+    menu_text_with_number(&kSaveCount, count, count_text, WIDGET_TEXT_UNITS);
     unsigned short size[SIZE_UNITS + 1] = {0};
     FormatFileSizeString_KB(size, SIZE_UNITS, kilobytes);
     const unsigned short *const texts[SAVES_TEXTS] = {count_text, size};

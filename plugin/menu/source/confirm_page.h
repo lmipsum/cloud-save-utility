@@ -3,14 +3,15 @@
 // full-screen page that is a copy of its own (ps3_savedata_plugin's page_plugin_delete), and over
 // it the system's Yes/No dialog.
 
-#ifndef OWNS_CONFIRM_PAGE_H
-#define OWNS_CONFIRM_PAGE_H
+#ifndef CSU_CONFIRM_PAGE_H
+#define CSU_CONFIRM_PAGE_H
 
 #include "question_dialog.h"
+#include "row_record.h"
 #include "save_batch.h"
 
 /**
- * The delete page's texts, by their widgets in owns_menu.json: those the system's Delete of an XMB
+ * The delete page's texts, by their widgets in csu_menu.json: those the system's Delete of an XMB
  * save row fills. Its sub-title and detail stay empty there, as the system leaves them.
  */
 enum confirm_text
@@ -39,16 +40,19 @@ typedef struct
 void confirm_page_open(int view, const confirm_value *values, const unsigned short *question,
                        question_answer on_answer);
 
-/** The saves a delete is for, by a field of the menu's target; NULL when the index has none. */
-typedef save_batch *(*confirm_batch)(const char *field);
+/**
+ * The saves a delete is for, by the value a field of the menu's target holds; NULL when the row
+ * index lists none for it.
+ */
+typedef save_batch *(*confirm_batch)(const char *value);
 
 /**
  * Takes a dialog's answer and closes the pages. Yes leaves the delete of several saves for the
  * app, as Delete Multiple does, and starts the app.
  * @param result the dialog's, 0 for Yes
  * @param batch_of the saves to delete, from the target's field
- * @param field the target's field (enum row_field) the saves come from
+ * @param field the target's field the saves come from
  */
-void confirm_page_finish(int view, int result, confirm_batch batch_of, int field);
+void confirm_page_finish(int view, int result, confirm_batch batch_of, enum row_field field);
 
 #endif

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /*
 # Playstation 3 Cloud Drive
 # Copyright (C) 2013-2014 Mohammad Haseeb aka MHAQS
@@ -54,16 +55,17 @@
 #include "app/ConsoleStorage.h"
 #include "app/ConsoleIdentity.h"
 #include "app/ConsoleSettings.h"
+#include "app/GameData.h"
 #include "app/NetworkStart.h"
 #include "app/Profile.h"
 #include "app/LauncherSetup.h"
 #include "app/Notice.h"
 #include "app/SaveRegisterRequest.h"
+#include "app/Uninstall.h"
 #include "app/XmbInstall.h"
 #include "app/XmbPick.h"
 #include "sync/Clock.h"
 #include "sync/SaveBrowser.h"
-#include "sync/SaveImport.h"
 #include "sync/SaveScanner.h"
 #include "sync/Sync.h"
 #include "sync/SyncState.h"
@@ -73,6 +75,9 @@
 #include "ui/BlankScreen.h"
 #include "ui/SyncDialog.h"
 #include "ui/TransferBar.h"
+
+#include "app_picture_files.h"
+#include "csu_paths.h"
 
 const std::string appPath = APP_DIR;
 // A Google client of the user's own, which takes the place of the published one.
@@ -99,27 +104,32 @@ const char targetUnknownMessage[] = "This PS3's or the user's ids cannot be read
 
 // Where the XMB's lists go, beside webMAN MOD's own, and how their rows start the app: the launch
 // request is the file plugin/launcher waits for.
-const XmbPlace xmbPlace{"/dev_hdd0/xmlhost/game_plugin/", APP_DIR "xmb/", APP_DIR "xmb_action.txt",
-                        "/dev_hdd0/tmp/owns_launch"};
+const XmbPlace xmbPlace{CSU_LIST_DIR,       APP_DIR "xmb/",          CSU_ACTION_FILE,
+                        CSU_LAUNCH_REQUEST, APP_DIR CLOUD_ICON_FILE, APP_DIR FOLDER_ICON_FILE};
 // webMAN MOD's proxy, which runs what the XMB's rows ask for.
 const char webmanProxy[] = "/dev_hdd0/tmp/wm_res/wm_proxy.sprx";
 // The plugin the rows start the app through, which Cobra loads as the console starts.
-const LauncherPlace launcherPlace{APP_DIR "plugins/owns_launcher.sprx",
-                                  "/dev_hdd0/plugins/owns_launcher.sprx",
+const LauncherPlace launcherPlace{APP_DIR "plugins/" CSU_LAUNCHER_FILE, CSU_LAUNCHER_INSTALLED,
                                   "/dev_hdd0/boot_plugins.txt", APP_DIR "boot_plugins.bak"};
+// The states the launcher plugin keeps in CSU_TMP_DIRECTORY, which it deletes itself once the
+// uninstall removed it and it tore all down: while it runs, the uninstall leaves them, and waits
+// for that before it offers the restart, at most so long.
+const std::vector<std::string> launcherStates{CSU_LAUNCHER_STATE, CSU_PAD_STATE};
+const unsigned int launcherTeardownPollMicroseconds = 100000;
+const unsigned int launcherTeardownWaitMicroseconds = 10 * microsecondsPerSecond;
+// What the app asks before it takes its part of the system off the console, and before a restart.
+const char uninstallQuestion[] =
+    "Remove Cloud Save Utility's XMB entries and helper from this PS3? You "
+    "can then delete the application.";
+const char restartQuestion[] = "Restart the PS3 now?";
+// What shows while the uninstall waits for the launcher to tear down.
+const char teardownWaiting[] = "Please wait.";
+const char launcherSetUp[] = "Cloud Save Utility has set up its XMB helper. ";
 // Kept once the user has been told the console lacks Cobra, so it is told once.
 const char cobraMissingTold[] = APP_DIR "cobra_missing.txt";
-// The file the launcher plugin shows notifications from, a line each, as plugin/launcher reads it.
-const char notificationRequest[] = "/dev_hdd0/tmp/owns_notify";
-// The file the launcher plugin registers downloaded save folders from, a full path a line, as
-// plugin/launcher reads it; the system's saved data list shows a save only once it is registered.
-const char saveRegisterRequest[] = "/dev_hdd0/tmp/owns_register";
-// The file the launcher plugin gives the copy's and delete's bar the system's "Cancel" from, as
-// plugin/launcher reads it.
-const char cancelHintRequest[] = "/dev_hdd0/tmp/owns_cancel_hint";
 // The dialog's hard disk, for its ask for "Cancel".
 ConsoleStorage dialogStorage;
-CancelHintRequest cancelHint(dialogStorage, cancelHintRequest);
+CancelHintRequest cancelHint(dialogStorage, CSU_CANCEL_HINT_REQUEST);
 SyncDialog syncDialog(exitapp, cancelHint);
 // Whether the launcher plugin runs, and so can show notifications: it is set up unchanged since
 // the console started, and has taken every notification so far.
@@ -135,7 +145,7 @@ const unsigned int notificationWaitMicroseconds = 700000;
 class DownloadRegistry : public SaveRegistry
 {
   public:
-    explicit DownloadRegistry(ConsoleStorage &storage) : m_request(storage, saveRegisterRequest) {}
+    explicit DownloadRegistry(ConsoleStorage &storage) : m_request(storage, CSU_REGISTER_REQUEST) {}
 
     void Register(const std::string &folder) override
     {
@@ -156,8 +166,8 @@ const char driveRefusedMessage[] = "Google Drive refused a request. Try again la
 const char signInExpiredMessage[] =
     "The Google sign-in is no longer valid. Sign out, then sign in again.";
 const char localFileMessage[] =
-    "Own Storage cannot write to the PS3 hard disk. Check the free space.";
-const char unknownUserMessage[] = "Own Storage cannot tell which user is logged in.";
+    "Cloud Save Utility cannot write to the PS3 hard disk. Check the free space.";
+const char unknownUserMessage[] = "Cloud Save Utility cannot tell which user is logged in.";
 
 typedef struct
 {
@@ -208,12 +218,15 @@ std::string stateBackup(const std::string &profile)
     return profile + "/state.backup";
 }
 
-/** Shows why the app cannot go on, and closes it once the user has read that. */
+/**
+ * Shows why the app cannot go on, and closes the dialog once the user has read that; the app then
+ * goes on to its end.
+ * @param message why, as the user is told it
+ */
 void stopWith(const std::string &message)
 {
     syncDialog.ShowError(message);
     syncDialog.Close();
-    exitapp = 1;
 }
 
 /**
@@ -280,7 +293,7 @@ Notice signOut(const std::string &profile, Config &config)
 }
 
 /**
- * Finds the Own Storage folder in the user's Drive.
+ * Finds the Cloud Save Utility folder in the user's Drive.
  * @param create whether to create it when it is not there
  * @param folderId receives its id; empty when it is not there and was not to be created
  * @return false when Drive could not be asked
@@ -339,7 +352,7 @@ Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::s
         state.Load();
         DownloadRegistry registry(storage);
         Sync sync(drive, state, storage, registry, syncDialog, systemClock, folderId, savedata,
-                  profileMarkerSave, profile, target);
+                  profile, target);
         done = sync.Run();
         notResigned = sync.NotResigned().size();
     }
@@ -378,65 +391,6 @@ Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::s
                   "{explore_plugin:msg_sync_with_server}: {explore_plugin:msg_completed_count}");
 }
 
-// The USB drives the console can have: /dev_usb000 to /dev_usb007.
-const char lastUsbDrive = '7';
-
-/**
- * Uploads the saves on USB drives into the backup, marked as kept in the cloud only.
- * @param storage the console's disks
- * @param state the user's bases
- * @param profile the user's directory of the app, which holds the archives while they move
- * @param folderId the cloud id of the Own Storage folder
- * @return what came of it, as the user is told it
- */
-Notice importUsbSaves(ConsoleStorage &storage, SyncState &state, const std::string &profile,
-                      const std::string &folderId)
-{
-    std::vector<std::string> folders;
-    for (char number = '0'; number <= lastUsbDrive; ++number)
-    {
-        const std::string folder = std::string("/dev_usb00") + number + usbSavedataDirectory;
-        if (!storage.List(folder).empty())
-        {
-            folders.push_back(folder);
-        }
-    }
-    if (folders.empty())
-    {
-        return Result("No USB drive with saves in PS3/SAVEDATA was found.",
-                      "{explore_plugin:msg_usb}: {explore_plugin:msg_error_no_savedata}");
-    }
-    syncDialog.Open();
-    SaveImport import(drive, state, storage, syncDialog, systemClock, folderId, profileMarkerSave,
-                      profile);
-    ImportResult result;
-    if (!import.Run(folders, result))
-    {
-        return Problem(driveFailureMessage());
-    }
-    if (drive.IsFull())
-    {
-        syncDialog.ShowError(driveFullMessage);
-    }
-    std::ostringstream text;
-    text << result.imported << (result.imported == 1 ? " save" : " saves") << " imported, "
-         << result.skipped << " already in the cloud left as they are";
-    if (result.duplicates > 0)
-    {
-        text << ", " << result.duplicates << " on two drives uploaded once";
-    }
-    if (result.failed > 0)
-    {
-        text << ", " << result.failed << " not uploaded";
-    }
-    const bool whole = !drive.IsFull() && !syncDialog.Cancelled() && result.failed == 0;
-    text << (drive.IsFull()           ? ": the Google storage is full."
-             : syncDialog.Cancelled() ? ": the import was stopped."
-                                      : ".");
-    // The system's words leave the counts out, so they tell only an import that went through.
-    return Result(text.str(), whole ? "{explore_plugin:msg_imported}" : std::string());
-}
-
 /**
  * Lists the saves in the cloud for the XMB anew. When they cannot be listed the XMB keeps the
  * lists it has, which are better than none.
@@ -459,8 +413,7 @@ void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::
         SyncState state(stateFile(profile), stateBackup(profile));
         state.Load();
         DownloadRegistry registry(storage);
-        SaveBrowser browser(drive, state, storage, registry, folderId, savedata, profileMarkerSave,
-                            profile, target);
+        SaveBrowser browser(drive, state, storage, registry, folderId, savedata, profile, target);
         // A user who has never synced has no backup folder, and so no saves to list.
         if (!folderId.empty() && !browser.Refresh())
         {
@@ -514,8 +467,8 @@ Notice runBatchAction(ConsoleStorage &storage, SaveBrowser &browser, SaveRegistr
     }
     if (batch.action == XmbBatchAction::Upload)
     {
-        const Notice notice =
-            UploadXmbSaves(browser, batch.names, batch.overwrites, syncDialog, &changed);
+        const Notice notice = UploadXmbSaves(browser, UploadSource(batch), batch.names,
+                                             batch.overwrites, syncDialog, &changed);
         // The lists are made from the browser's listing, which then has the saves that went;
         // unlisted, the lists are made from the cloud's own listing at the end of the run.
         listed = !changed || browser.Refresh();
@@ -570,13 +523,12 @@ Notice runXmbAction(ConsoleStorage &storage, const std::string &profile,
     std::string folderId;
     XmbBatch batch;
     const bool picks = ReadXmbBatch(action, batch);
-    if (action != xmbUsbImport && !picks)
+    if (!picks)
     {
         return Result(std::string());
     }
-    // An import and an upload create the folder when it is missing, so that saves can go into it.
-    const bool uploads = !picks || batch.action == XmbBatchAction::Upload;
-    if (!findBackupFolder(uploads, folderId))
+    // An upload creates the folder when it is missing, so that saves can go into it.
+    if (!findBackupFolder(batch.action == XmbBatchAction::Upload, folderId))
     {
         return Problem(driveFailureMessage());
     }
@@ -584,13 +536,8 @@ Notice runXmbAction(ConsoleStorage &storage, const std::string &profile,
     listing.folderId = folderId;
     SyncState state(stateFile(profile), stateBackup(profile));
     state.Load();
-    if (!picks)
-    {
-        return importUsbSaves(storage, state, profile, folderId);
-    }
     DownloadRegistry registry(storage);
-    SaveBrowser browser(drive, state, storage, registry, folderId, savedata, profileMarkerSave,
-                        profile, target);
+    SaveBrowser browser(drive, state, storage, registry, folderId, savedata, profile, target);
     if (folderId.empty())
     {
         return Result("There are no saves in the cloud.", "{explore_plugin:msg_error_no_savedata}");
@@ -636,7 +583,7 @@ void tell(ConsoleStorage &storage, const Notice &notice)
         return;
     }
     if (!notice.problem && launcherRuns &&
-        storage.Append(notificationRequest, NotificationLine(notice) + "\n"))
+        storage.Append(CSU_NOTIFY_REQUEST, NotificationLine(notice) + "\n"))
     {
         // The plugin takes it at once, unless the user put off the restart that loads it; then
         // the rest of the run tells in dialogs.
@@ -645,65 +592,53 @@ void tell(ConsoleStorage &storage, const Notice &notice)
              waited += backPollMicroseconds)
         {
             sysUsleep(backPollMicroseconds);
-            if (!storage.Status(notificationRequest, left))
+            if (!storage.Status(CSU_NOTIFY_REQUEST, left))
             {
                 return;
             }
         }
-        storage.Remove(notificationRequest);
+        storage.Remove(CSU_NOTIFY_REQUEST);
         launcherRuns = false;
     }
     syncDialog.ShowInfo(notice.text);
 }
 
 /**
- * Puts the plugin the XMB's rows start the app through in place, and offers to restart the console
- * when it changed, as only a start loads it. Without Cobra nothing loads it, which the user is told
- * once.
+ * Puts the plugin the XMB's rows start the app through in place. Without Cobra nothing loads it,
+ * which the user is told once.
  * @param storage the console's hard disk
+ * @return whether it changed, so that only a restart of the console loads it
  */
-void setUpLauncher(ConsoleStorage &storage)
+bool setUpLauncher(ConsoleStorage &storage)
 {
     if (!CobraRuns())
     {
         FileStatus told;
         if (!storage.Status(cobraMissingTold, told))
         {
-            syncDialog.ShowInfo("The XMB rows of Own Storage need a CFW with Cobra.");
+            syncDialog.ShowInfo("The XMB rows of Cloud Save Utility need a CFW with Cobra.");
             storage.Write(cobraMissingTold, "");
         }
-        return;
+        return false;
     }
     const LauncherSetup setup = SetUpLauncher(storage, launcherPlace);
     // Unchanged, the plugin has run since the console started; changed, only from the next start.
     launcherRuns = setup == LauncherSetup::Unchanged;
-    if (setup == LauncherSetup::Changed &&
-        syncDialog.Ask("Own Storage has set up its XMB helper. Restart the PS3 now?") ==
-            Answer::Yes)
-    {
-        RestartConsole();
-    }
+    return setup == LauncherSetup::Changed;
 }
 
 /**
- * The app on its own thread: sees that the rows' launcher plugin is in place, finds the logged-in
- * user, does what the XMB's row asked for, lists the saves in the cloud for the XMB anew and goes
- * back to the XMB. Started from its own icon, it only lists them, or signs the user in first.
+ * Finds the logged-in user, does what the XMB's row asked for and lists the saves in the cloud for
+ * the XMB anew. Started from its own icon, it only lists them, or signs the user in first.
+ * @param consoleStorage the console's hard disk
+ * @param requested what the XMB's row asked for (TakeXmbAction()); empty when started from the
+ *        icon
  */
-void runApp()
+void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &requested)
 {
-    // An ask a run cut short left would give another dialog "Cancel".
-    cancelHint.Withdraw();
-    // It needs no network or user, so a run that stops early does it too.
-    ConsoleStorage consoleStorage;
-    setUpLauncher(consoleStorage);
-    if (exitapp != 0)
-    {
-        return;
-    }
     if (!networkStart.Connect())
     {
-        stopWith("Own Storage needs a network connection.");
+        stopWith("Cloud Save Utility needs a network connection.");
         return;
     }
     ClientCredentials client = LoadUserCredentials(userClientFile, "google");
@@ -713,18 +648,25 @@ void runApp()
     }
     if (!client.IsComplete())
     {
-        stopWith("Cannot reach the Own Storage configuration. Check the network.");
+        stopWith("Cannot reach the Cloud Save Utility configuration. Check the network.");
         return;
     }
     googleAuth.SetClient(client);
 
-    const std::optional<std::string> user = FindLoggedInUser(consoleStorage);
+    const std::optional<std::string> user = FindLoggedInUser();
     if (!user)
     {
         stopWith(unknownUserMessage);
         return;
     }
-    const std::string profile = MakeProfileDirectory(consoleStorage, *user);
+    // Without its game data the app has nowhere to keep the user's sign-in.
+    const std::optional<std::string> data = OpenGameData(consoleStorage);
+    if (!data)
+    {
+        stopWith(localFileMessage);
+        return;
+    }
+    const std::string profile = MakeProfileDirectory(consoleStorage, *data, *user);
     const std::string savedata = SavedataDirectory(*user);
     // Saves of another user or console are made this user's as they are downloaded.
     const std::optional<SaveTarget> target = ReadSaveTarget(*user);
@@ -736,7 +678,7 @@ void runApp()
 
     if (!InstallXmbFolder(consoleStorage, xmbPlace))
     {
-        syncDialog.ShowError("Own Storage cannot put its folder in the XMB.");
+        syncDialog.ShowError("Cloud Save Utility cannot put its folder in the XMB.");
     }
     // Signed out, the lists need nothing from the cloud; written now, they are this app's even
     // when the user quits at the sign-in, as after an update.
@@ -745,12 +687,9 @@ void runApp()
     {
         refreshXmb(consoleStorage, profile, savedata, saveTarget, false, RunListing());
     }
-    std::string action = TakeXmbAction(consoleStorage, xmbPlace);
-    if (action.empty() && config.refreshToken.empty())
-    {
-        // Without a sign-in the XMB has nothing to list.
-        action = xmbSignIn;
-    }
+    // Without a sign-in the XMB has nothing to list.
+    const std::string action =
+        requested.empty() && config.refreshToken.empty() ? std::string(xmbSignIn) : requested;
     RunListing listing;
     if (!action.empty())
     {
@@ -778,6 +717,102 @@ void runApp()
     if (saveTarget == nullptr)
     {
         tell(consoleStorage, Result(targetUnknownMessage));
+    }
+    syncDialog.Close();
+}
+
+/**
+ * Takes the app's part of the system off the console, once the user agreed, so that the app itself
+ * can then be deleted. The folder in the Game column goes first, as it alone is on the flash: when
+ * it stays, nothing else goes, and the user is told. Every step can be done again after one that
+ * stopped (UninstallXmbFolder(), RemoveXmbLists(), RemoveLauncher(), RemoveFilesNamed()). The XMB's
+ * open lists stay open: closing them is explore_plugin's command, in the VSH, which the app cannot
+ * call. The restart is offered only once the launcher let go of its states
+ * (AwaitLauncherTeardown()). The game data with the users' sign-ins stays, for a reinstall: the
+ * user deletes it in the Game Data Utility.
+ * @param storage the console's disks, the flash among them
+ */
+void runUninstall(ConsoleStorage &storage)
+{
+    if (syncDialog.Ask(uninstallQuestion) != Answer::Yes)
+    {
+        return;
+    }
+    if (!UninstallXmbFolder(storage))
+    {
+        // Told as the system tells a delete that went wrong.
+        syncDialog.ShowError(xmbDeleteError);
+        return;
+    }
+    // Without Cobra or the launcher in place no launcher runs that would delete its states.
+    const bool launcherLoaded = CobraRuns() && LauncherInPlace(storage, launcherPlace);
+    bool removed = RemoveXmbLists(storage, xmbPlace);
+    removed = RemoveLauncher(storage, launcherPlace) && removed;
+    removed = RemoveFilesNamed(storage, CSU_TMP_DIRECTORY, CSU_TMP_PREFIX,
+                               launcherLoaded ? launcherStates : std::vector<std::string>()) &&
+              removed;
+    debugPrintf("runUninstall: %s\n", removed ? "done" : "NOT all removed");
+    if (launcherLoaded)
+    {
+        syncDialog.ShowWaiting(teardownWaiting);
+    }
+    const u64 waitStart = sysGetSystemTime();
+    const LauncherTeardown teardown =
+        AwaitLauncherTeardown(storage, launcherLoaded, launcherStates,
+                              launcherTeardownPollMicroseconds, launcherTeardownWaitMicroseconds,
+                              [](unsigned int microseconds) { sysUsleep(microseconds); });
+    debugPrintf("runUninstall: launcher %s after %llu ms\n",
+                teardown == LauncherTeardown::TornDown   ? "torn down"
+                : teardown == LauncherTeardown::TimedOut ? "timed out, the app deleted its states"
+                                                         : "not running",
+                static_cast<unsigned long long>((sysGetSystemTime() - waitStart) / 1000));
+    if (launcherLoaded)
+    {
+        syncDialog.Close();
+    }
+    if (!removed)
+    {
+        syncDialog.ShowError(xmbDeleteError);
+    }
+    // The Game column the system shows comes from its file as the console started.
+    if (exitapp == 0 && syncDialog.Ask(restartQuestion) == Answer::Yes)
+    {
+        RestartConsole();
+    }
+}
+
+/**
+ * The app on its own thread: takes the action the XMB's row left. An uninstall is done on its own,
+ * without putting anything in place first. Otherwise it sees that the rows' launcher plugin is in
+ * place, does what the row asked for and lists the saves for the XMB, then goes back to the XMB.
+ * When the plugin changed, it offers to restart the console once the lists are written, so that
+ * one start after an update is enough: the restart loads the plugin, and the lists are this
+ * version's already.
+ */
+void runApp()
+{
+    // An ask a run cut short left would give another dialog "Cancel".
+    cancelHint.Withdraw();
+    ConsoleStorage consoleStorage;
+    const std::string action = TakeXmbAction(consoleStorage, xmbPlace);
+    if (action == xmbUninstall)
+    {
+        runUninstall(consoleStorage);
+        syncDialog.Close();
+        exitapp = 1;
+        return;
+    }
+    // It needs no network or user, so a run that stops early does it too.
+    const bool launcherChanged = setUpLauncher(consoleStorage);
+    if (exitapp == 0)
+    {
+        runActionAndLists(consoleStorage, action);
+    }
+    // A quit from the XMB ends the app without a question: the system may end it any time.
+    if (launcherChanged && exitapp == 0 &&
+        syncDialog.Ask(std::string(launcherSetUp) + restartQuestion) == Answer::Yes)
+    {
+        RestartConsole();
     }
     syncDialog.Close();
     exitapp = 1;

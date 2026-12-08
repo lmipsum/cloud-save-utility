@@ -4,8 +4,8 @@
 // file of a list's own name holds whatever view the app wrote last, which the view kept for the
 // app stands in for.
 
-#ifndef OWNS_VIEW_CHOICE_H
-#define OWNS_VIEW_CHOICE_H
+#ifndef CSU_VIEW_CHOICE_H
+#define CSU_VIEW_CHOICE_H
 
 #include <stdint.h>
 

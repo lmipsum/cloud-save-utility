@@ -16,8 +16,8 @@
 #include <stddef.h>
 
 #include "button_hints.h"
-#include "owns_log.h"
-#include "owns_paths.h"
+#include "launcher_state.h"
+#include "plugin_paths.h"
 #include "paf.h"
 
 #define DIALOG_VIEW "msgdialog_plugin"
@@ -38,28 +38,48 @@ static void on_cancel_hint_due(void *page, void *untraced, void *untraced_too, v
 {
     (void)untraced;
     (void)untraced_too;
-    (void)data;
+    // Counted from its body's first step to its last, for the teardown's timers' and handlers'
+    // steps. A call paf took the timer away for is caught by the handlers' step once it has counted
+    // itself; if it counts itself later still, only the grace after the teardown covers it, as it
+    // covers every epilogue.
+    launcher_state *state = (launcher_state *)data;
+    launcher_state_hint_call_begins(state);
     CellFsStat status;
-    if (cellFsStat(OWNS_CANCEL_HINT_REQUEST, &status) != 0 || dialog_page() != page)
+    if (cellFsStat(CSU_CANCEL_HINT_REQUEST, &status) == 0 && dialog_page() == page)
     {
-        return;
+        cellFsUnlink(CSU_CANCEL_HINT_REQUEST);
+        button_hints_show_back_only(BACK_HINT_CANCEL);
     }
-    cellFsUnlink(OWNS_CANCEL_HINT_REQUEST);
-    button_hints_show_back_only(BACK_HINT_CANCEL);
-    owns_log("cancel hint set on the app's bar");
+    launcher_state_hint_call_ends(state);
 }
 
-void cancel_hint_round(void)
+void cancel_hint_round(launcher_state *state)
 {
     CellFsStat status;
-    if (cellFsStat(OWNS_CANCEL_HINT_REQUEST, &status) != 0)
+    if (cellFsStat(CSU_CANCEL_HINT_REQUEST, &status) != 0)
     {
         return;
     }
     void *page = dialog_page();
     if (page != NULL)
     {
-        PhHandler_SetTimerCB(page, CANCEL_HINT_TIMER, on_cancel_hint_due, NULL,
+        PhHandler_SetTimerCB(page, CANCEL_HINT_TIMER, on_cancel_hint_due, state,
                              CANCEL_HINT_DELAY_MILLISECONDS);
     }
+}
+
+void cancel_hint_stop(void)
+{
+    void *page = dialog_page();
+    if (page != NULL)
+    {
+        PhHandler_KillTimerCB(page, CANCEL_HINT_TIMER);
+    }
+}
+
+int cancel_hint_idle(launcher_state *state)
+{
+    void *page = dialog_page();
+    const int armed = page != NULL && PhHandler_IsTimerCB(page, CANCEL_HINT_TIMER);
+    return !armed && launcher_state_hint_calls(state) == 0;
 }

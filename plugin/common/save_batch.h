@@ -8,13 +8,13 @@
 // their texts. The logged-in user's own saves, for a copy to the cloud, are a batch too
 // (local_saves.h).
 
-#ifndef OWNS_SAVE_BATCH_H
-#define OWNS_SAVE_BATCH_H
+#ifndef CSU_SAVE_BATCH_H
+#define CSU_SAVE_BATCH_H
 
 #include <stddef.h>
 #include <stdint.h>
 
-#include "owns_paths.h"
+#include "plugin_paths.h"
 #include "save_folder_name.h"
 
 /** A save of a batch; its texts are in the batch's block. */
@@ -84,11 +84,11 @@ save_batch *save_batch_of_cloud(void);
 // The longest view of the saves to choose from, with its NUL: the stem, the sort's letter, and for
 // a game's the separator and the game's ID, which a save folder's name starts with.
 #define SAVE_BATCH_VIEW_BYTES                                                                      \
-    (sizeof OWNS_SELECT_VIEW_STEM - 1 + 1 + sizeof OWNS_SELECT_GAME_SEPARATOR - 1 +                \
+    (sizeof CSU_SELECT_VIEW_STEM - 1 + 1 + sizeof CSU_SELECT_GAME_SEPARATOR - 1 +                  \
      SAVE_FOLDER_NAME_MAX + 1)
 // The longest view's file, with its NUL (save_batch_view_file).
 #define SAVE_BATCH_VIEW_FILE_BYTES                                                                 \
-    (sizeof OWNS_LIST_DIR - 1 + SAVE_BATCH_VIEW_BYTES - 1 + sizeof OWNS_LIST_SUFFIX - 1 + 1)
+    (sizeof CSU_LIST_DIR - 1 + SAVE_BATCH_VIEW_BYTES - 1 + sizeof CSU_LIST_SUFFIX - 1 + 1)
 
 /**
  * The view of the saves to choose from in a sort, as the app's XmbSelectView names it: of all

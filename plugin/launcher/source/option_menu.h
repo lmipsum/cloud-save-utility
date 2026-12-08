@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Opening the save menu's page as the XMB's option menu, the side menu Triangle opens.
 
-#ifndef OWNS_OPTION_MENU_H
-#define OWNS_OPTION_MENU_H
+#ifndef CSU_OPTION_MENU_H
+#define CSU_OPTION_MENU_H
 
 /**
  * Opens the save menu on the loaded view for the launcher's target, its rows set and the cursor

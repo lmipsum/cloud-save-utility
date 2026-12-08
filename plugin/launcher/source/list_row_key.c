@@ -2,7 +2,7 @@
 #include "list_row_key.h"
 
 #include "file_lines.h"
-#include "owns_text.h"
+#include "csu_text.h"
 
 #define URL_SCHEME "xmb://localhost"
 #define VIEW_START "<View id=\""
@@ -32,24 +32,6 @@ typedef struct
     size_t room;
 } row_search;
 
-/** Where a text starts in a line; NULL when it is not in it. */
-static const char *find(const char *line, const char *text)
-{
-    for (const char *at = line; *at != '\0'; ++at)
-    {
-        size_t i = 0;
-        while (text[i] != '\0' && at[i] == text[i])
-        {
-            ++i;
-        }
-        if (text[i] == '\0')
-        {
-            return at;
-        }
-    }
-    return NULL;
-}
-
 /**
  * Copies an attribute's value of an element's line, its XML entities undone, cut to fit.
  * @return 1 when the line has the attribute
@@ -58,12 +40,12 @@ static int attribute(const char *line, const char *name, char *value, size_t roo
 {
     static const char *const kEntities[][2] = {
         {"&amp;", "&"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&lt;", "<"}, {"&gt;", ">"}};
-    const char *at = find(line, name);
+    const char *at = csu_text_find(line, name);
     if (at == NULL || room == 0)
     {
         return 0;
     }
-    at += owns_text_length(name);
+    at += csu_text_length(name);
     size_t length = 0;
     while (*at != '\0' && *at != '"')
     {
@@ -71,7 +53,7 @@ static int attribute(const char *line, const char *name, char *value, size_t roo
         const char *put = NULL;
         for (size_t e = 0; e < sizeof kEntities / sizeof kEntities[0] && *at == '&'; ++e)
         {
-            const size_t entity = owns_text_length(kEntities[e][0]);
+            const size_t entity = csu_text_length(kEntities[e][0]);
             size_t i = 0;
             while (i < entity && at[i] == kEntities[e][0][i])
             {
@@ -96,18 +78,14 @@ static int attribute(const char *line, const char *name, char *value, size_t roo
 /** Whether a line opens the view searched for. */
 static int opens_view(const char *line, const char *view)
 {
-    const char *at = find(line, VIEW_START);
+    const char *at = csu_text_find(line, VIEW_START);
     if (at == NULL)
     {
         return 0;
     }
     at += sizeof VIEW_START - 1;
-    size_t i = 0;
-    while (view[i] != '\0' && at[i] == view[i])
-    {
-        ++i;
-    }
-    return view[i] == '\0' && at[i] == '"';
+    size_t length = 0;
+    return csu_text_starts_with(at, view, &length) && at[length] == '"';
 }
 
 /** Takes a line of a list file, and stops at the row searched for. */
@@ -126,10 +104,10 @@ static int on_line(char *line, size_t length, void *data)
     }
     if (!search->in_items)
     {
-        search->in_items = find(line, ITEMS_START) != NULL;
+        search->in_items = csu_text_find(line, ITEMS_START) != NULL;
         return 1;
     }
-    if (find(line, ITEMS_END) != NULL)
+    if (csu_text_find(line, ITEMS_END) != NULL)
     {
         search->ended = 1;
         return 0;
@@ -143,13 +121,12 @@ static int on_line(char *line, size_t length, void *data)
     {
         if (search->row++ == search->position)
         {
-            owns_text_append(search->found, 0, search->room, key);
+            csu_text_append(search->found, 0, search->room, key);
             return 0;
         }
         return 1;
     }
-    if (owns_text_length(key) == owns_text_length(search->folder_key) &&
-        find(key, search->folder_key) == key)
+    if (csu_text_equals(key, search->folder_key))
     {
         attribute(line, SOURCE_ATTRIBUTE, search->found, search->room);
         return 0;
@@ -163,13 +140,10 @@ static int on_line(char *line, size_t length, void *data)
  */
 static int split_url(const char *url, char *file, char *view, char *folder_key)
 {
-    const size_t scheme = sizeof URL_SCHEME - 1;
-    for (size_t i = 0; i < scheme; ++i)
+    size_t scheme = 0;
+    if (!csu_text_starts_with(url, URL_SCHEME, &scheme))
     {
-        if (url[i] != URL_SCHEME[i])
-        {
-            return 0;
-        }
+        return 0;
     }
     const char *at = url + scheme;
     size_t length = 0;
@@ -191,7 +165,7 @@ static int split_url(const char *url, char *file, char *view, char *folder_key)
     folder_key[0] = '\0';
     if (*at == '.')
     {
-        owns_text_append(folder_key, 0, LIST_ROW_KEY_BYTES, at + 1);
+        csu_text_append(folder_key, 0, LIST_ROW_KEY_BYTES, at + 1);
     }
     return file[0] != '\0' && view[0] != '\0';
 }
@@ -204,7 +178,7 @@ static int split_url(const char *url, char *file, char *view, char *folder_key)
 static int rows_view(const char *url, char *file, char *view)
 {
     char current[URL_BYTES];
-    owns_text_append(current, 0, sizeof current, url);
+    csu_text_append(current, 0, sizeof current, url);
     for (int level = 0; level < URL_LEVELS; ++level)
     {
         char folder_key[LIST_ROW_KEY_BYTES];
@@ -223,7 +197,7 @@ static int rows_view(const char *url, char *file, char *view)
         {
             return 0;
         }
-        owns_text_append(current, 0, sizeof current, source);
+        csu_text_append(current, 0, sizeof current, source);
     }
     return 0;
 }

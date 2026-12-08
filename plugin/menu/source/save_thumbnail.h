@@ -3,8 +3,8 @@
 // save's own icon when this PS3 has the save, else the system's image of a save; for more than one
 // save, a stack of planes behind it.
 
-#ifndef OWNS_SAVE_THUMBNAIL_H
-#define OWNS_SAVE_THUMBNAIL_H
+#ifndef CSU_SAVE_THUMBNAIL_H
+#define CSU_SAVE_THUMBNAIL_H
 
 #include "batch_flow.h"
 #include "save_batch.h"
@@ -22,15 +22,5 @@ void save_thumbnail_show(batch_flow *flow, const batch_save *save);
  * one save has them; save_thumbnail_show(NULL) takes them away.
  */
 void save_thumbnail_show_stack(batch_flow *flow);
-
-/** The heap a view decodes images on, the view's memory's +8 (its +0x14c); NULL when none. */
-void *save_thumbnail_view_heap(int view);
-
-/**
- * The pool the flow's images are made in, as ps3_savedata_plugin makes its icons and its rows' in
- * one pool of a megabyte (its "surf_sdu_delete_dialog"); made the first time.
- * @return NULL when there was no room for it
- */
-void *save_thumbnail_pool(batch_flow *flow);
 
 #endif

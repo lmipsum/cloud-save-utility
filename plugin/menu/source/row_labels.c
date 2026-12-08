@@ -4,7 +4,9 @@
 // (explore_plugin_full.rco, 4.82/4.88) where it has them. A first-level row that opens a submenu
 // has its arrow, part 0xc9, as explore_plugin's Menu::cbScrollIn (0x5e37c) gives it: hidden for
 // every row first, then, where the row has a submenu, shown at the metrics' x (0x47c less 0x4c0)
-// and its own y, with xmb_plugin's tex_arrow_right.
+// and its own y, with system_plugin's tex_arrow_right (View::GetTexture at 0x1fcff8 on the view
+// 0x1fd6c4 finds), as vsh's OptionMenu gives its own rows (0x3485cc); it places it so only while
+// the menu is at its first level (OptionMenu's GetLevel 0).
 #include "row_labels.h"
 
 #include <stddef.h>
@@ -12,8 +14,9 @@
 
 #include "layout_metric.h"
 #include "menu_text.h"
-#include "owns_log.h"
+#include "csu_log.h"
 #include "paf.h"
+#include "submenu.h"
 #include "widget_look.h"
 #include "widget_text.h"
 #include "xmb_view.h"
@@ -83,7 +86,7 @@ static void set_arrow(void *list, uint32_t row, int submenu)
     }
     widget_set_shown(arrow, submenu);
     layout_metrics metrics;
-    if (!submenu || !layout_metrics_find(&metrics, LAYOUT_SIZES))
+    if (!submenu || submenu_level() != 0 || !layout_metrics_find(&metrics, LAYOUT_SIZES))
     {
         return;
     }
@@ -94,9 +97,9 @@ static void set_arrow(void *list, uint32_t row, int submenu)
         layout_metric(&metrics, ARROW_RIGHT_METRIC) - layout_metric(&metrics, ARROW_INSET_METRIC);
     PhWidget_SetPos_ontimer(arrow, position, NULL);
     PhHandler_KillTimerCB(arrow, ARROW_MOVE_TIMER);
-    if (!widget_set_plugin_texture(arrow, "xmb_plugin", "tex_arrow_right", 0))
+    if (!widget_set_plugin_texture(arrow, "system_plugin", "tex_arrow_right", 0))
     {
-        owns_log("no submenu arrow");
+        csu_log("no submenu arrow");
     }
 }
 
@@ -112,8 +115,8 @@ void row_labels_set(void *list, uint32_t level, int upper, enum menu_section sec
     const unsigned short *text = label != NULL ? menu_text(label) : NULL;
     if (text == NULL)
     {
-        owns_log_value("no label for row", row);
+        csu_log_value("no label for row", row);
         return;
     }
-    widget_set_text(list, (int)((row << 16) | ROW_LABEL_PART), text);
+    widget_set_text(list, (int)((row << ROW_PART_SHIFT) | ROW_LABEL_PART), text);
 }

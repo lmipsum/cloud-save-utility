@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The console's file calls that the plugins' tested code makes, as the tests' stand-in has them
 // (Stubs.h): a console path is read from a folder of the PC's.
-#ifndef OWNS_TEST_CELL_FS_FILE_API_H
-#define OWNS_TEST_CELL_FS_FILE_API_H
+
+#ifndef CSU_TEST_CELL_FS_FILE_API_H
+#define CSU_TEST_CELL_FS_FILE_API_H
 
 #include <stdint.h>
 

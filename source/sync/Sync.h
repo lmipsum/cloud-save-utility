@@ -33,16 +33,14 @@ class Sync
      * @param registry where each save folder downloaded whole is registered
      * @param display what the user sees of the sync
      * @param clock tells how long the sync has taken, and so about how long the rest will
-     * @param rootFolderId the cloud id of the Own Storage folder
+     * @param rootFolderId the cloud id of the Cloud Save Utility folder
      * @param savedata the user's savedata directory
-     * @param ownSave a save folder of the app itself, which is never backed up
      * @param workDirectory where archives are kept while they move
      * @param target whom a save downloaded is made to belong to; null to leave saves as they are
      */
     Sync(CloudStorage &cloud, SyncState &state, LocalStorage &storage, SaveRegistry &registry,
          SyncDisplay &display, const Clock &clock, const std::string &rootFolderId,
-         const std::string &savedata, const std::string &ownSave, const std::string &workDirectory,
-         const SaveTarget *target);
+         const std::string &savedata, const std::string &workDirectory, const SaveTarget *target);
     Sync(const Sync &) = delete;
     Sync &operator=(const Sync &) = delete;
 
@@ -152,6 +150,5 @@ class Sync
     const SaveScanner m_scanner;
     SaveArchives m_archives;
     const std::string m_rootFolderId;
-    const std::string m_ownSave;
     std::vector<std::string> m_notResigned;
 };

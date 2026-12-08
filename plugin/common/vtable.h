@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // paf's objects are C++ ones: their virtual functions are called through their vtables, by slot.
 
-#ifndef OWNS_VTABLE_H
-#define OWNS_VTABLE_H
+#ifndef CSU_VTABLE_H
+#define CSU_VTABLE_H
 
 #include <stdint.h>
 

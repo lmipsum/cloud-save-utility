@@ -5,8 +5,9 @@
 #include <stdint.h>
 #include <sys/systime.h>
 
+#include "explore_command_wait.h"
 #include "explore_query.h"
-#include "owns_log.h"
+#include "csu_log.h"
 
 /** What switch_url did. */
 enum url_switch
@@ -40,7 +41,6 @@ static enum url_switch switch_url(const explore_url *url, enum list_file expecte
 {
     char text[EXPLORE_URL_MAX];
     explore_url_copy(url, text);
-    owns_log(text);
     size_t at = 0;
     size_t length = 0;
     const enum list_file file = list_file_in_url(text, &at, &length);
@@ -49,7 +49,7 @@ static enum url_switch switch_url(const explore_url *url, enum list_file expecte
     if (file == LIST_FILE_NONE || (expected != LIST_FILE_NONE && file != expected) ||
         name_length != length)
     {
-        owns_log("list not switched: not one of the app's lists");
+        csu_log("list not switched: not one of the app's lists");
         return URL_REFUSED;
     }
     if (url_has(url, at, name, length))
@@ -60,7 +60,7 @@ static enum url_switch switch_url(const explore_url *url, enum list_file expecte
     // at worst another of the app's lists, of a name as long, is switched, never a foreign text.
     if (!url_has(url, at, text + at, length))
     {
-        owns_log("list not switched: its query changed");
+        csu_log("list not switched: its query changed");
         return URL_REFUSED;
     }
     volatile char *bytes = (volatile char *)(uintptr_t)url->address;
@@ -68,7 +68,6 @@ static enum url_switch switch_url(const explore_url *url, enum list_file expecte
     {
         bytes[at + i] = name[i];
     }
-    owns_log(name);
     return URL_WRITTEN;
 }
 
@@ -91,7 +90,7 @@ static int wait_deepest(uint32_t list)
         }
         sysUsleep(EXPLORE_WAIT_MICROSECONDS);
     }
-    owns_log("level not closed");
+    csu_log("level not closed");
     return 0;
 }
 
@@ -107,7 +106,7 @@ static int leave_game_folder(uint32_t folder, xmb_view view)
     explore_url url;
     if (parent_list == 0 || !explore_query_list_url(parent_list, &url))
     {
-        owns_log("list not switched: no parent list");
+        csu_log("list not switched: no parent list");
         return 0;
     }
     const enum url_switch parent = switch_url(&url, LIST_FILE_MENU, view);
@@ -121,7 +120,7 @@ static int leave_game_folder(uint32_t folder, xmb_view view)
         is_deepest(folder) && explore_command_wait("close_list") && wait_deepest(parent_list);
     if (!closed)
     {
-        owns_log("game folder not closed");
+        csu_log("game folder not closed");
     }
     // The parent's URL names the new file already, so reload_list is sent even when the close
     // failed: it reloads the parent when that is the deepest list by then, as when the folder
@@ -141,7 +140,6 @@ enum list_file list_switch_current(xmb_view *shown)
     }
     char text[EXPLORE_URL_MAX];
     explore_url_copy(&url, text);
-    owns_log(text);
     size_t at = 0;
     size_t length = 0;
     const enum list_file file = list_file_in_url(text, &at, &length);
@@ -159,7 +157,7 @@ int list_switch_to_kept_view(void)
     explore_url url;
     if (count <= 0 || !explore_query_list_url(lists[count - 1], &url))
     {
-        owns_log("list not switched: no query");
+        csu_log("list not switched: no query");
         return 0;
     }
     char text[EXPLORE_URL_MAX];

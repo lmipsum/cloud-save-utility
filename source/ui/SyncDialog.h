@@ -53,6 +53,7 @@ class SyncDialog : public SyncDisplay, public BarDisplay
 
     void OpenBar(const std::string &message) override;
     Answer AskToStop(const std::string &question) override;
+    Answer AskToReplace(const std::string &question) override;
     void ShowBarError(const std::string &message) override;
     void AdvanceBar(unsigned int points) override;
     void Resume() override;

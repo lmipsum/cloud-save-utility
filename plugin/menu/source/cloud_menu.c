@@ -23,8 +23,10 @@ enum menu_end cloud_menu_run(int view, enum menu_action action, const menu_targe
         {kFreeSpaceLabel, free_space != NULL && free_space[0] != '\0' ? free_space : kNotKnown,
          NULL},
     };
-    // The Saved Data Utility shows it over its own pages' looks, not explore_plugin's Information.
-    return info_page_open(view, rows, (int)(sizeof rows / sizeof rows[0]), XMB_BACKDROP_UTILITY)
+    // The Saved Data Utility's Online Storage opens explore_plugin's Information with the same XMB
+    // look as any row's (0x3f9bc: its list stack's top list has +0x2c 0, so xmb_plugin's XMB2
+    // entry 7 with 0x200/0x3c0), which puts the row's icon above the texts.
+    return info_page_open(view, rows, (int)(sizeof rows / sizeof rows[0]), XMB_BACKDROP_INFO)
                ? MENU_END_PAGE_OPEN
                : MENU_END_CLOSE;
 }

@@ -5,12 +5,13 @@
 // texts for the conflict page and the delete question. The frame's lines around the list dialog are
 // an empty dialog of their own, as that page has them.
 
-#ifndef OWNS_LIST_PAGE_H
-#define OWNS_LIST_PAGE_H
+#ifndef CSU_LIST_PAGE_H
+#define CSU_LIST_PAGE_H
 
 #include "batch_flow.h"
 
-// The button panel's buttons, as owns_menu.json names them after ps3_savedata_plugin's.
+// The button panel and its buttons, as csu_menu.json names them after ps3_savedata_plugin's.
+#define LIST_PAGE_PANEL "plane_src_cmdbtn"
 #define LIST_PAGE_SELECT_ALL "cmdbtn_select_all"
 #define LIST_PAGE_CLEAR_ALL "cmdbtn_deselect_all"
 #define LIST_PAGE_OK "cmdbtn_decide_src"
@@ -33,16 +34,19 @@ typedef struct
 } list_page_dialog_keys;
 
 /**
- * Opens one of the system's list dialogs on the page, of the flow's address, the frame's lines
+ * Opens one of the system's list dialogs on the page, of its rows' sources, the frame's lines
  * around it and the prompt above it. Its callbacks get the flow as their user word.
  * @param name BATCH_SELECT_DIALOG or BATCH_DESTINATION_DIALOG
  * @param style its rows' layout, as the system's dialog of the same rows has it
- * @param prompt UTF-16, NUL-ended
+ * @param uris its rows' sources in their order, LIST_DIALOG_URIS at most, which must stay while
+ *        the dialog is open
+ * @param prompt UTF-16, NUL-ended; NULL leaves the prompt as it is
  * @param keys its callbacks, which the dialog keeps a copy of
  * @return 1 when it opened
  */
 int list_page_open_dialog(batch_flow *flow, const char *name, enum list_dialog_style style,
-                          const unsigned short *prompt, const list_page_dialog_keys *keys);
+                          const char *const *uris, uint32_t uri_count, const unsigned short *prompt,
+                          const list_page_dialog_keys *keys);
 
 /** Closes the open list dialog and its frame; nothing happens when none is open. */
 void list_page_close_dialog(batch_flow *flow);

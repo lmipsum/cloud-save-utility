@@ -5,8 +5,8 @@
 // for a copy to the cloud the system's own rows of the user's saves. The flow's tick keeps the
 // rows' boxes and the focused row's date and size (select_tick.h).
 
-#ifndef OWNS_SELECT_PAGE_H
-#define OWNS_SELECT_PAGE_H
+#ifndef CSU_SELECT_PAGE_H
+#define CSU_SELECT_PAGE_H
 
 #include "batch_flow.h"
 

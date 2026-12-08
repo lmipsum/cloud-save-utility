@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The module of the save menu's plugin view, which paf loads with owns_menu.rco when the launcher
+// The module of the save menu's plugin view, which paf loads with csu_menu.rco when the launcher
 // asks for it. It registers itself the way the system's plugins (xmb_plugin, xai_plugin) do:
 // module_start hands paf the module's interface 1, {init, start, stop, exit}; init gets the new
-// view and binds the RCO's "native:/Owns::*" events to the handlers here.
+// view and binds the RCO's "native:/Csu::*" events to the handlers here.
 //
 // The module's only segment is read-only once loaded, so nothing here writes to a global; what
 // the menu acts on is read from the launcher's target as each event needs it.
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/prx.h>
 #include <sys/prx_module.h>
 
 #include "batch_flow.h"
@@ -17,13 +18,14 @@
 #include "conflict_page.h"
 #include "cloud_menu.h"
 #include "game_menu.h"
+#include "local_menu.h"
 #include "menu_finish.h"
 #include "menu_interface.h"
 #include "menu_rows.h"
 #include "menu_target.h"
 #include "option_menu_close.h"
-#include "owns_log.h"
-#include "owns_paths.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
 #include "paf.h"
 #include "row_labels.h"
 #include "save_menu.h"
@@ -52,23 +54,19 @@ static int event_ignored(const void *event)
            (*(const uint8_t *)((uintptr_t)event + EVENT_FLAGS) & EVENT_FLAG_IGNORED) != 0;
 }
 
-/** Where the menu's row is, the view its list shows and the row's kind, which the rows depend on.
- */
-typedef menu_head menu_context;
-
 /** The menu's context from the launcher's target; 0 when the target is gone. */
-static int read_context(menu_context *context)
+static int read_context(menu_head *context)
 {
     if (!menu_target_peek(context))
     {
-        owns_log("no menu context");
+        csu_log("no menu context");
         return 0;
     }
     return 1;
 }
 
 /** The section of the open submenu, by the first level's upper row it belongs to. */
-static enum menu_section open_section(const menu_context *context)
+static enum menu_section open_section(const menu_head *context)
 {
     return menu_row_at(context, MENU_LIST_UPPER, submenu_parent_row()).section;
 }
@@ -79,7 +77,7 @@ static void push_action(int view, enum menu_action action)
     menu_target target;
     if (action == MENU_ACTIONS || !menu_target_read(&target))
     {
-        owns_log(action == MENU_ACTIONS ? "no action for row" : "menu target not read");
+        csu_log(action == MENU_ACTIONS ? "no action for row" : "menu target not read");
         menu_close_menu(view, MENU_END_CLOSE);
         return;
     }
@@ -98,7 +96,7 @@ static void push_action(int view, enum menu_action action)
  * The switch is asked for even when the choice is the one kept, as the list may show another
  * view; the launcher leaves a list that shows the choice already as it is.
  */
-static void push_choice(int view, const menu_context *context, uint32_t row)
+static void push_choice(int view, const menu_head *context, uint32_t row)
 {
     const int kept = view_choice_take(open_section(context), context, row);
     menu_close_menu(view, kept ? MENU_END_SWITCH_LIST : MENU_END_CLOSE);
@@ -113,8 +111,8 @@ static void on_push(void *widget, void *event, void *data)
     (void)data;
     uint32_t level = 0;
     int upper = 0;
-    menu_context context;
-    const int view = View_Find(OWNS_MENU_VIEW);
+    menu_head context;
+    const int view = View_Find(CSU_MENU_VIEW);
     if (widget == NULL || view == 0 || event_ignored(event) ||
         !submenu_list_place(widget, &level, &upper))
     {
@@ -149,7 +147,7 @@ static void on_cancel(void *widget, void *event, void *data)
 {
     (void)widget;
     (void)data;
-    const int view = View_Find(OWNS_MENU_VIEW);
+    const int view = View_Find(CSU_MENU_VIEW);
     if (view == 0 || event_ignored(event))
     {
         return;
@@ -168,7 +166,7 @@ static void on_focus_left(void *widget, void *event, void *data)
 {
     (void)widget;
     (void)data;
-    const int view = View_Find(OWNS_MENU_VIEW);
+    const int view = View_Find(CSU_MENU_VIEW);
     const uint32_t level = submenu_level();
     if (view != 0 && !event_ignored(event) && level > 0)
     {
@@ -182,8 +180,8 @@ static void on_focus_right(void *widget, void *event, void *data)
     (void)data;
     uint32_t level = 0;
     int upper = 0;
-    menu_context context;
-    const int view = View_Find(OWNS_MENU_VIEW);
+    menu_head context;
+    const int view = View_Find(CSU_MENU_VIEW);
     if (widget != NULL && view != 0 && !event_ignored(event) &&
         submenu_list_place(widget, &level, &upper) && level == 0 && upper && read_context(&context))
     {
@@ -203,7 +201,7 @@ static void on_focus_up(void *widget, void *event, void *data)
 {
     (void)widget;
     (void)data;
-    menu_context context;
+    menu_head context;
     if (event_ignored(event) || !read_context(&context))
     {
         return;
@@ -222,7 +220,7 @@ static void on_focus_down(void *widget, void *event, void *data)
 {
     (void)widget;
     (void)data;
-    menu_context context;
+    menu_head context;
     // A submenu's lower list has no rows.
     if (!event_ignored(event) && submenu_level() == 0 && read_context(&context) &&
         menu_row_count(&context, MENU_LIST_LOWER) > 0)
@@ -237,7 +235,7 @@ static void on_scroll_in(void *widget, void *event, void *data)
     (void)data;
     uint32_t level = 0;
     int upper = 0;
-    menu_context context;
+    menu_head context;
     if (widget != NULL && event != NULL && submenu_list_place(widget, &level, &upper) &&
         read_context(&context))
     {
@@ -252,7 +250,7 @@ static void on_info_cancel(void *widget, void *event, void *data)
 {
     (void)widget;
     (void)data;
-    const int view = View_Find(OWNS_MENU_VIEW);
+    const int view = View_Find(CSU_MENU_VIEW);
     if (view != 0 && !event_ignored(event))
     {
         menu_close_pages(view, MENU_PAGES_INFO, MENU_END_CLOSE);
@@ -383,47 +381,58 @@ static void on_other_event(void *widget, void *event, void *data)
 
 // The pages' events by name, without "native:/", as View_SetEventHandler takes them.
 static const vsh_event_entry kEvents[] = {
-    {"Owns::cbPush", on_push, 0},
-    {"Owns::cbCancel", on_cancel, 0},
-    {"Owns::cbContextMenu", on_other_event, 0},
-    {"Owns::cbFocusLeft", on_focus_left, 0},
-    {"Owns::cbFocusRight", on_focus_right, 0},
-    {"Owns::cbFocusUp", on_focus_up, 0},
-    {"Owns::cbFocusDown", on_focus_down, 0},
-    {"Owns::cbScrollIn", on_scroll_in, 0},
-    {"Owns::cbScrollOut", on_other_event, 0},
-    {"Owns::cbInfoInit", on_other_event, 0},
-    {"Owns::cbInfoActivate", on_other_event, 0},
-    {"Owns::cbInfoCancel", on_info_cancel, 0},
+    {"Csu::cbPush", on_push, 0},
+    {"Csu::cbCancel", on_cancel, 0},
+    {"Csu::cbContextMenu", on_other_event, 0},
+    {"Csu::cbFocusLeft", on_focus_left, 0},
+    {"Csu::cbFocusRight", on_focus_right, 0},
+    {"Csu::cbFocusUp", on_focus_up, 0},
+    {"Csu::cbFocusDown", on_focus_down, 0},
+    {"Csu::cbScrollIn", on_scroll_in, 0},
+    {"Csu::cbScrollOut", on_other_event, 0},
+    {"Csu::cbInfoInit", on_other_event, 0},
+    {"Csu::cbInfoActivate", on_other_event, 0},
+    {"Csu::cbInfoCancel", on_info_cancel, 0},
     // The question's dialog has the input and answers O itself; its answer closes the pages.
-    {"Owns::cbQuestionCancel", on_other_event, 0},
+    {"Csu::cbQuestionCancel", on_other_event, 0},
     // The selection and the chooser are explore_plugin's list dialog, which takes their rows' keys
     // itself; the selection's panel and the conflict page are the view's.
-    {"Owns::cbSelectPush", on_select_push, 0},
-    {"Owns::cbSelectLeft", on_select_leave_panel, 0},
-    {"Owns::cbListCancel", on_select_cancel, 0},
-    {"Owns::cbConflictPush", on_conflict_push, 0},
-    {"Owns::cbConflictFocusIn", on_conflict_focus_in, 0},
-    {"Owns::cbConflictFocusOut", on_conflict_focus_out, 0},
-    {"Owns::cbConflictFocusUp", on_conflict_focus_up, 0},
-    {"Owns::cbConflictFocusDown", on_conflict_focus_down, 0},
-    {"Owns::cbConflictCancel", on_conflict_cancel, 0},
+    {"Csu::cbSelectPush", on_select_push, 0},
+    {"Csu::cbSelectLeft", on_select_leave_panel, 0},
+    {"Csu::cbListCancel", on_select_cancel, 0},
+    {"Csu::cbConflictPush", on_conflict_push, 0},
+    {"Csu::cbConflictFocusIn", on_conflict_focus_in, 0},
+    {"Csu::cbConflictFocusOut", on_conflict_focus_out, 0},
+    {"Csu::cbConflictFocusUp", on_conflict_focus_up, 0},
+    {"Csu::cbConflictFocusDown", on_conflict_focus_down, 0},
+    {"Csu::cbConflictCancel", on_conflict_cancel, 0},
     {NULL, NULL, 0},
 };
 
 /**
- * The view's own interface's entry: the launcher loaded the view for X on the row that copies the
- * user's saves to the cloud, and saved the XMB's state. The flow ends the menu itself.
+ * The view's own interface's entry: the launcher loaded the view for the app's Copy or Copy
+ * Multiple in the Options menu of a save of the system's Saved Data Utility, which closed, and
+ * saved the XMB's state. A page's flow ends the menu itself.
  */
-static int open_upload(int view)
+static int open_local(int view)
 {
-    menu_end_closed(batch_menu_upload(view));
+    menu_target target;
+    if (!menu_target_read(&target) || target.head.kind != ROW_RECORD_LOCAL)
+    {
+        csu_log("no target of a save of the console's own");
+        menu_target_free(&target);
+        menu_end_closed(MENU_END_CLOSE);
+        return 1;
+    }
+    const enum menu_end end = local_menu_run(view, &target);
+    menu_target_free(&target);
+    menu_end_closed(end);
     return 1;
 }
 
 // The view's own interface (menu_interface.h), which the launcher gets from the view by its id.
 static const void *const kMenuInterface[MENU_INTERFACE_ENTRIES] = {
-    (const void *)open_upload,
+    (const void *)open_local,
 };
 
 /** Interface 1, entry 0: paf calls it with the new view once the module is started. */
@@ -461,7 +470,6 @@ int module_start(size_t args, void *argp)
     // paf's Module::Start passes 4 bytes: the paf::Module, which xmb_plugin and xai_plugin hand
     // straight to Module::SetInterface.
     const int module = (args >= 4 && argp != NULL) ? *(const int *)argp : 0;
-    owns_log_value("menu module", (uint32_t)module);
     // Without it the view has no interface; the module stays, as paf still holds it.
     if (module != 0)
     {
@@ -480,7 +488,5 @@ int module_stop(size_t args, void *argp)
 {
     (void)args;
     (void)argp;
-    const int stopped = save_query_stop();
-    owns_log_value("menu module stop, query let go", (uint32_t)stopped);
-    return stopped ? SYS_PRX_RESIDENT : SYS_PRX_NO_RESIDENT;
+    return save_query_stop() ? SYS_PRX_STOP_OK : SYS_PRX_STOP_FAIL;
 }

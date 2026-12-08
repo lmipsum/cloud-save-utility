@@ -1,5 +1,5 @@
-# The VSH's xsetting library, whose user settings tell the save menu who is logged in, and whose
-# system settings tell the launcher which button enters; the NIDs are the system's.
+# The VSH's xsetting library, whose user settings tell the save menu who is logged in; the NID is
+# the system's.
 library: xsetting
 module: xsetting
 archive_name: xsetting
@@ -8,6 +8,3 @@ exports:
   - name: xsetting_users
     nid: '0xcc56eb2d'
     signature: 'const void *xsetting_users(void);'
-  - name: xsetting_system
-    nid: '0x0af1f161'
-    signature: 'const void *xsetting_system(void);'

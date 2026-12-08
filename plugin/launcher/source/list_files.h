@@ -2,11 +2,11 @@
 // The app's list files, as an XMB list's URL names them. Each of the menu's, the saves' and the
 // games' lists has a file of its own name, which holds the view the app last wrote, and a variant
 // for each view of the same length, as the app's XmbMenuVariant, XmbSavesVariant and
-// XmbGamesVariant name them: "owns_menu.xml" and "owns_m_<sort><group>.xml", "owns_saves.xml" and
-// "owns_sa_<sort><group>.xml", "owns_games.xml" and "owns_ga_<sort>t.xml".
+// XmbGamesVariant name them: "csu_menu.xml" and "csu_m_<sort><group>.xml", "csu_saves.xml" and
+// "csu_sa_<sort><group>.xml", "csu_games.xml" and "csu_ga_<sort>t.xml".
 
-#ifndef OWNS_LIST_FILES_H
-#define OWNS_LIST_FILES_H
+#ifndef CSU_LIST_FILES_H
+#define CSU_LIST_FILES_H
 
 #include <stddef.h>
 

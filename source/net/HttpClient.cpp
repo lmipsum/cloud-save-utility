@@ -10,7 +10,7 @@
 
 namespace
 {
-const char kUserAgent[] = "Own Storage";
+const char kUserAgent[] = "Cloud Save Utility";
 const long kConnectTimeoutSeconds = 30;
 // A transfer that moves less than this many bytes a second for this long has stalled, and fails
 // instead of holding up the sync; Drive's own pauses, such as checking an upload, are shorter.

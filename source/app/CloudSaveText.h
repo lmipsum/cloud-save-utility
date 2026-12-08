@@ -25,7 +25,7 @@ struct DateStyle
 };
 
 /** A size the way the console shows a save's: "3787 KB", or "36 MB" from 10000 KB on. */
-std::string ShownSize(unsigned long long bytes);
+std::string SizeText(unsigned long long bytes);
 
 /**
  * The Google storage's free space and size, in numbers alone, as the Saved Data Utility's Online

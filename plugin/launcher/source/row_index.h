@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Which of the app's XMB rows an item is, by the app's row index (OWNS_ROWS_FILE, row_record.h):
+// Which of the app's XMB rows an item is, by the app's row index (CSU_ROWS_FILE, row_record.h):
 // the row whose title and description are the item's, and whose key is the item's row's where
 // several rows have those.
 
-#ifndef OWNS_ROW_INDEX_H
-#define OWNS_ROW_INDEX_H
+#ifndef CSU_ROW_INDEX_H
+#define CSU_ROW_INDEX_H
 
 /**
  * The record of the one game or save row with this title and description, in one pass over the

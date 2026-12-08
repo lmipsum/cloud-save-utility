@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "owns_text.h"
+#include "csu_text.h"
 #include "utf8.h"
 #include "vsh_types.h"
 #include "vtable.h"
@@ -42,18 +42,13 @@ static void set_widget_text(void *widget, int part, const vsh_wstring *text)
 void widget_set_text(void *widget, int part, const unsigned short *text)
 {
     unsigned short units[WIDGET_TEXT_UNITS];
-    uint32_t length = 0;
-    for (; text[length] != 0 && length + 1 < WIDGET_TEXT_UNITS; ++length)
-    {
-        units[length] = text[length];
-    }
-    units[length] = 0;
-    set_units(set_widget_text, widget, part, units, length);
+    const size_t length = utf16_copy(units, WIDGET_TEXT_UNITS, text);
+    set_units(set_widget_text, widget, part, units, (uint32_t)length);
 }
 
 int wstring_set_utf8(wstring_setter set, void *object, int part, const char *text)
 {
-    const size_t bytes = owns_text_length(text);
+    const size_t bytes = csu_text_length(text);
     // A character takes at most as many UTF-16 units as it has UTF-8 bytes.
     const size_t room = bytes + 1;
     unsigned short *units = (unsigned short *)vsh_new((unsigned int)(room * sizeof *units));
@@ -61,12 +56,7 @@ int wstring_set_utf8(wstring_setter set, void *object, int part, const char *tex
     {
         return 0;
     }
-    size_t length = 0;
-    for (size_t i = 0; i < bytes;)
-    {
-        length = utf16_put(units, length, room, utf8_next(text, bytes, &i));
-    }
-    units[length] = 0;
+    const size_t length = utf16_from_utf8(text, units, room);
     set_units(set, object, part, units, (uint32_t)length);
     vsh_delete(units);
     return 1;

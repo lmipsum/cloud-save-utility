@@ -12,21 +12,22 @@
 #include <stdint.h>
 
 #include "explore_command.h"
-#include "owns_log.h"
+#include "csu_log.h"
 #include "paf.h"
 #include "vtable.h"
 #include "widget_tree.h"
+#include "vsh_plugins.h"
 
 #define CATEGORY_INTERFACE 0x43415430 // 'CAT0'
 #define CATEGORY_FOCUS_IN_SLOT 8
-#define BAR_PAGE "page_xmb"
+#define BAR_PAGE VSH_XMB_PAGE
 #define BAR_FOCUSED_CATEGORY 0x2a8
 #define CURRENT_CATEGORY (-1)
 
 /** The XMB's bar of categories; NULL when xmb_plugin shows none. */
 static void *xmb_bar(void)
 {
-    const int xmb = View_Find("xmb_plugin");
+    const int xmb = View_Find(VSH_XMB_PLUGIN);
     void *root = xmb != 0 ? View_PageRoot(xmb, BAR_PAGE) : NULL;
     void *bar = NULL;
     return root != NULL && widget_tree_find(root, PhXmBar_WidgetType(), &bar, 1) == 1 ? bar : NULL;
@@ -38,12 +39,11 @@ void xmb_category_refocus(void)
     const void *const *categories = explore_interface(CATEGORY_INTERFACE);
     if (bar == NULL || categories == NULL || categories[CATEGORY_FOCUS_IN_SLOT] == NULL)
     {
-        owns_log("category not refocused");
+        csu_log("category not refocused");
         return;
     }
     const int category = (int)object_word(bar, BAR_FOCUSED_CATEGORY);
     const int item = PhXmBar_GetFocusedItemIndex(bar, CURRENT_CATEGORY);
     typedef void (*focus_in)(int category, int item, void *event);
     ((focus_in)categories[CATEGORY_FOCUS_IN_SLOT])(category, item, NULL);
-    owns_log_value("category refocused", (uint32_t)category);
 }

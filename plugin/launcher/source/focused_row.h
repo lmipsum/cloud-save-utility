@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The app's XMB row the user is on, as the save menu's target (menu_target.h) names it.
 
-#ifndef OWNS_FOCUSED_ROW_H
-#define OWNS_FOCUSED_ROW_H
+#ifndef CSU_FOCUSED_ROW_H
+#define CSU_FOCUSED_ROW_H
 
 #include "menu_target.h"
 #include "xmb_view.h"
@@ -14,9 +14,6 @@
  * @return on the VSH's heap (vsh_delete); NULL when none or still several match
  */
 char *focused_row_find(const void *list, void *item);
-
-/** Whether the list the user is on is one of the app's; no file is read. */
-int focused_row_on_app_list(void);
 
 /**
  * The target's parts for the XMB item the user is on.

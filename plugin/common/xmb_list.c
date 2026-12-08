@@ -9,6 +9,7 @@
 #include "paf.h"
 #include "vtable.h"
 #include "widget_tree.h"
+#include "vsh_plugins.h"
 
 #define XMLIST_FOCUS_FLAG 0x3a1
 #define XMLIST_ITEM_COUNT 0x290
@@ -16,7 +17,7 @@
 
 int xmb_lists(void **lists, int room)
 {
-    const int explore = View_Find("explore_plugin");
+    const int explore = View_Find(VSH_EXPLORE_PLUGIN);
     void *root = explore != 0 ? View_PageRoot(explore, XMB_LIST_PAGE) : NULL;
     return root != NULL ? widget_tree_find(root, PhXmList_WidgetType(), lists, room) : 0;
 }

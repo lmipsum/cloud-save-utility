@@ -16,7 +16,7 @@ const char kScope[] = "https://www.googleapis.com/auth/drive.file";
 const char kFormHeader[] = "Content-Type: application/x-www-form-urlencoded";
 // RFC 8628 3.2: the interval when the server names none; 3.5: what slow_down adds to it.
 const unsigned int kDefaultPollIntervalSeconds = 5;
-const unsigned int kSlowDownSeconds = 5;
+const unsigned int kSlowDownExtraSeconds = 5;
 } // namespace
 
 GoogleDeviceAuth::GoogleDeviceAuth(HttpClient &http)
@@ -72,7 +72,7 @@ GoogleDeviceAuth::Status GoogleDeviceAuth::Poll()
     // RFC 8628 3.5: these two only mean the user has not answered yet.
     if (error == "slow_down")
     {
-        m_pollIntervalSeconds += kSlowDownSeconds;
+        m_pollIntervalSeconds += kSlowDownExtraSeconds;
         return Pending;
     }
     if (error == "authorization_pending")

@@ -5,7 +5,8 @@
 // surface reference, which the widget counts for itself; a style at +0xa8, a colour style at +0xb0
 // (a vec4 by reference), a part's colour style at +0xc0 (the part, the style, a vec4 by reference,
 // as its OK button's grey 0x22d14 sets it), a style of a value and a float at +0xec and a part's
-// style flag at +0xb8; the widget's own SetFocus at +0x130 (no event, mode 2), which, unlike paf's
+// style flag at +0xb8, and a style flag at +0xa4, as its overwrite question's texts set them
+// (0x3d608); the widget's own SetFocus at +0x130 (no event, mode 2), which, unlike paf's
 // exported PhWidget::SetFocus, also starts a button's focus image (its 0x204c8); the flags word at
 // +0x24, whose bits its OK (0x22dc4) and its boxes (0x136f0) set and clear; a label's measure at
 // +0xe4 (kind 1, part 0x16, as its button panel's layout 0x2374c calls it);
@@ -13,7 +14,8 @@
 // duration and no delay, and which its thumbnail starts with mode 0, a clear colour and no
 // duration (0x33f74); the animation by an offset at +0x140 and the colour setter at +0x80, as its
 // thumbnail's stack of planes calls them (0x25140); the deleting destructor at +0x10, which takes
-// those planes away (0x234a0).
+// those planes away (0x234a0). A part's layout at +0xf0, the part, three metric words and a vec4 by
+// value, as explore_plugin lays its XMB rows' icons out (0x8b534, 0x11bcb8).
 #include "widget_look.h"
 
 #include <stddef.h>
@@ -27,19 +29,21 @@
 #define WIDGET_SHOWN_TOO 0xfa
 #define SET_LAYOUT_POSITION_SLOT 0x58
 #define SET_LAYOUT_SIZE_SLOT 0x5c
+#define SET_PART_LAYOUT_SLOT 0xf0
 #define MEASURE_SLOT 0xe4
 #define MEASURE_KIND 1
 #define MEASURE_LABEL_PART 0x16
 // A label not laid out yet measures about nothing (the system waits for more than 0.1).
 #define LABEL_WIDTH_LAID_OUT 0.1f
 #define SET_STYLE_SLOT 0xa8
+#define SET_STYLE_FLAG_SLOT 0xa4
 #define SET_PART_STYLE_SLOT 0xb8
 #define SET_COLOUR_STYLE_SLOT 0xb0
 #define SET_PART_COLOUR_STYLE_SLOT 0xc0
 #define WIDGET_FLAGS 0x24
 #define SET_FOCUS_SLOT 0x130
-#define FOCUS_MODE 2
 #define SET_STYLE_WITH_FLOAT_SLOT 0xec
+#define SET_PART_METRIC_STYLE_SLOT 0xf4
 #define SET_TEXTURE_SLOT 0x110
 #define ANIMATE_SLOT 0x13c
 #define ANIMATE_OFFSET_SLOT 0x140
@@ -140,13 +144,24 @@ void widget_set_layout_position(void *widget, int x, int y, int z, float offset_
     set_layout(widget, SET_LAYOUT_POSITION_SLOT, x, y, z, offset_x, offset_y);
 }
 
-float widget_label_width(void *button)
+/** A button's label's size as laid out, as vsh::MessageDialog measures its buttons (0x386438). */
+static vec4_words label_size(void *button)
 {
     vec4_words size = {{0.0f, 0.0f, 0.0f, 0.0f}};
     typedef int (*measure)(void *widget, int kind, int part, float *size);
     ((measure)virtual_function(button, MEASURE_SLOT))(button, MEASURE_KIND, MEASURE_LABEL_PART,
                                                       size.value);
-    return size.value[0];
+    return size;
+}
+
+float widget_label_width(void *button)
+{
+    return label_size(button).value[0];
+}
+
+float widget_label_height(void *button)
+{
+    return label_size(button).value[1];
 }
 
 float widget_widest_label(void *const *buttons, size_t count)
@@ -171,6 +186,21 @@ float widget_widest_label(void *const *buttons, size_t count)
 void widget_set_layout_size(void *widget, int x, int y, int z, float offset_x, float offset_y)
 {
     set_layout(widget, SET_LAYOUT_SIZE_SLOT, x, y, z, offset_x, offset_y);
+}
+
+void widget_set_part_layout(void *widget, int part, int x, int y, int z)
+{
+    widget_set_part_layout_sized(widget, part, x, y, z, 0.0f, 0.0f);
+}
+
+void widget_set_part_layout_sized(void *widget, int part, int x, int y, int z, float width,
+                                  float height)
+{
+    const vec4_words size = {{width, height, 0.0f, 0.0f}};
+    typedef int (*set)(void *widget, int part, int x, int y, int z, uint64_t vec_xy,
+                       uint64_t vec_zw);
+    ((set)virtual_function(widget, SET_PART_LAYOUT_SLOT))(widget, part, x, y, z, size.words[0],
+                                                          size.words[1]);
 }
 
 void widget_set_texture(void *widget, void *surface, int slot)
@@ -205,6 +235,12 @@ void widget_set_style(void *widget, int style, int value)
     ((set_style)virtual_function(widget, SET_STYLE_SLOT))(widget, style, value);
 }
 
+void widget_set_style_flag(void *widget, int style, int value)
+{
+    typedef int (*set_style)(void *widget, int style, int value);
+    ((set_style)virtual_function(widget, SET_STYLE_FLAG_SLOT))(widget, style, value);
+}
+
 void widget_set_part_style(void *widget, int part, int style, int value)
 {
     typedef int (*set_style)(void *widget, int part, int style, int value);
@@ -226,7 +262,7 @@ void widget_set_part_colour_style(void *widget, int part, int style, const float
 void widget_set_focus(void *widget)
 {
     typedef void (*set_focus)(void *widget, void *event, unsigned int mode);
-    ((set_focus)virtual_function(widget, SET_FOCUS_SLOT))(widget, NULL, FOCUS_MODE);
+    ((set_focus)virtual_function(widget, SET_FOCUS_SLOT))(widget, NULL, WIDGET_FOCUS_MODE);
 }
 
 void widget_set_flags(void *widget, uint32_t flags, int set)
@@ -239,4 +275,11 @@ void widget_set_style_with_float(void *widget, int style, int value, float numbe
 {
     typedef int (*set_style)(void *widget, int style, int value, float number);
     ((set_style)virtual_function(widget, SET_STYLE_WITH_FLOAT_SLOT))(widget, style, value, number);
+}
+
+void widget_set_part_metric_style(void *widget, int part, int mode, int metric, float value)
+{
+    typedef int (*set_style)(void *widget, int part, int mode, int metric, float value);
+    ((set_style)virtual_function(widget, SET_PART_METRIC_STYLE_SLOT))(widget, part, mode, metric,
+                                                                      value);
 }

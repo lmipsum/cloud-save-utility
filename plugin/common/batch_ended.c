@@ -5,27 +5,16 @@
 #include <stdint.h>
 
 #include "heap_address.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_text.h"
 
-/** Whether a name starts with a stem. */
-static int has_stem(const char *name, const char *stem)
-{
-    size_t i = 0;
-    while (stem[i] != '\0' && name[i] == stem[i])
-    {
-        ++i;
-    }
-    return stem[i] == '\0';
-}
-
-/** A file's path in OWNS_TMP_DIRECTORY; 0 when it does not fit. */
+/** A file's path in CSU_TMP_DIRECTORY; 0 when it does not fit. */
 static size_t tmp_path(const char *name, char *path, size_t room)
 {
-    size_t length = owns_text_append(path, 0, room, OWNS_TMP_DIRECTORY "/");
-    length = owns_text_append(path, length, room, name);
-    return length == owns_text_length(OWNS_TMP_DIRECTORY "/") + owns_text_length(name) ? length : 0;
+    size_t length = csu_text_append(path, 0, room, CSU_TMP_DIRECTORY "/");
+    length = csu_text_append(path, length, room, name);
+    return length == csu_text_length(CSU_TMP_DIRECTORY "/") + csu_text_length(name) ? length : 0;
 }
 
 size_t batch_ended_path(const char *stem, const void *object, char *path, size_t room)
@@ -48,7 +37,7 @@ int batch_ended_hand_over(const void *object)
     if (!heap_address_write(writing, object) || cellFsRename(writing, ended) != 0)
     {
         cellFsUnlink(writing);
-        owns_log("ended batch not handed over");
+        csu_log("ended batch not handed over");
         return 0;
     }
     return 1;
@@ -58,12 +47,12 @@ int batch_ended_hand_over(const void *object)
 typedef void (*file_action)(const char *path, const char *name, size_t size,
                             batch_ended_free free_object);
 
-/** Passes each file of a stem in OWNS_TMP_DIRECTORY to an action. */
+/** Passes each file of a stem in CSU_TMP_DIRECTORY to an action. */
 static void each_file(const char *stem, file_action action, size_t size,
                       batch_ended_free free_object)
 {
     int directory;
-    if (cellFsOpendir(OWNS_TMP_DIRECTORY, &directory) != 0)
+    if (cellFsOpendir(CSU_TMP_DIRECTORY, &directory) != 0)
     {
         return;
     }
@@ -72,7 +61,8 @@ static void each_file(const char *stem, file_action action, size_t size,
     while (cellFsReaddir(directory, &entry, &read) == 0 && read > 0)
     {
         char path[BATCH_ENDED_PATH_BYTES];
-        if (has_stem(entry.d_name, stem) && tmp_path(entry.d_name, path, sizeof path) > 0)
+        if (csu_text_starts_with(entry.d_name, stem, NULL) &&
+            tmp_path(entry.d_name, path, sizeof path) > 0)
         {
             action(path, entry.d_name, size, free_object);
         }
@@ -92,7 +82,7 @@ static void free_seen(const char *path, const char *name, size_t size, batch_end
     }
     else
     {
-        owns_log("ended batch file not as written");
+        csu_log("ended batch file not as written");
     }
 }
 
@@ -102,13 +92,13 @@ static void mark_seen(const char *path, const char *name, size_t size, batch_end
     (void)size;
     (void)free_object;
     char seen_name[BATCH_ENDED_PATH_BYTES];
-    size_t length = owns_text_append(seen_name, 0, sizeof seen_name, BATCH_ENDED_SEEN_STEM);
-    length = owns_text_append(seen_name, length, sizeof seen_name,
-                              name + owns_text_length(BATCH_ENDED_STEM));
+    size_t length = csu_text_append(seen_name, 0, sizeof seen_name, BATCH_ENDED_SEEN_STEM);
+    length = csu_text_append(seen_name, length, sizeof seen_name,
+                             name + csu_text_length(BATCH_ENDED_STEM));
     char seen[BATCH_ENDED_PATH_BYTES];
     if (tmp_path(seen_name, seen, sizeof seen) == 0 || cellFsRename(path, seen) != 0)
     {
-        owns_log("ended batch not marked seen");
+        csu_log("ended batch not marked seen");
     }
 }
 

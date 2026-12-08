@@ -3,23 +3,24 @@
 
 #include "app/DebugLog.h"
 #include "sync/GameName.h"
+#include "sync/ParamSfo.h"
+#include "sync/SaveRegistry.h"
 
 #include <algorithm>
 
 SaveBrowser::SaveBrowser(CloudStorage &cloud, SyncState &state, LocalStorage &storage,
                          SaveRegistry &registry, const std::string &rootFolderId,
-                         const std::string &savedata, const std::string &ownSave,
-                         const std::string &workDirectory, const SaveTarget *target)
-    : m_state(state), m_cloud(cloud), m_scanner(storage, savedata, ownSave),
-      m_archives(cloud, state, storage, registry, m_noDisplay, savedata, ownSave, workDirectory,
-                 target),
-      m_rootFolderId(rootFolderId), m_ownSave(ownSave)
+                         const std::string &savedata, const std::string &workDirectory,
+                         const SaveTarget *target)
+    : m_state(state), m_cloud(cloud), m_storage(storage), m_scanner(storage, savedata),
+      m_archives(cloud, state, storage, registry, m_noDisplay, savedata, workDirectory, target),
+      m_rootFolderId(rootFolderId), m_workDirectory(workDirectory)
 {
 }
 
 bool SaveBrowser::Refresh()
 {
-    return ListCloudSaves(m_cloud, m_rootFolderId, m_ownSave, m_state, m_saves);
+    return ListCloudSaves(m_cloud, m_rootFolderId, m_state, m_saves);
 }
 
 bool SaveBrowser::Has(const std::string &name) const
@@ -97,37 +98,68 @@ Copied SaveBrowser::Copy(const std::string &name, const CopyPlace &place)
 
 Uploaded SaveBrowser::Upload(const std::string &name)
 {
-    const LocalSave save = m_scanner.ScanSave(name);
+    return UploadWith(m_scanner, m_archives, name, false,
+                      [this](const LocalSave &save, const Json &item)
+                      {
+                          m_state.Record(save.name,
+                                         SaveBase{item["id"].Str(), item["md5Checksum"].Str(),
+                                                  save.fingerprint, false});
+                      });
+}
+
+Uploaded SaveBrowser::UploadFrom(const std::string &folder, const std::string &name)
+{
+    const SaveScanner scanner(m_storage, folder);
+    // Only read from there: nothing is written to the folder to register.
+    NoSaveRegistry noRegistry;
+    SaveArchives archives(m_cloud, m_state, m_storage, noRegistry, m_noDisplay, folder,
+                          m_workDirectory, nullptr);
+    // The user's own save of the name keeps its base no longer: with it the next sync would take
+    // the cloud's new archive for the user's and download it over theirs.
+    return UploadWith(scanner, archives, name, true,
+                      [this](const LocalSave &save, const Json &) { m_state.Forget(save.name); });
+}
+
+Uploaded SaveBrowser::UploadWith(const SaveScanner &scanner, SaveArchives &archives,
+                                 const std::string &name, bool cloudOnly,
+                                 const std::function<void(const LocalSave &, const Json &)> &stored)
+{
+    const LocalSave save = scanner.ScanSave(name);
     if (save.files.empty())
     {
         return Uploaded::Failed;
     }
-    // The app's own save is never copied to the cloud, as the sync leaves it too.
-    if (name == m_ownSave || m_archives.LocalCopyProtected(name))
+    if (archives.LocalCopyProtected(name))
     {
         return Uploaded::NotAllowed;
     }
-    debugPrintf("SaveBrowser::Upload: %s\n", name.c_str());
-    bool stored = false;
-    m_archives.QueueUpload(
-        save, m_rootFolderId, Has(name) ? Save(name).fileId : std::string(), false,
-        [this, &save, &stored](const Json &item)
-        {
-            if (!item.Has("id"))
-            {
-                return;
-            }
-            m_state.Record(save.name, SaveBase{item["id"].Str(), item["md5Checksum"].Str(),
-                                               save.fingerprint, false});
-            stored = true;
-        });
-    m_archives.UploadQueue({name});
-    return stored ? Uploaded::Done : Uploaded::Failed;
+    debugPrintf("SaveBrowser::UploadWith: %s%s\n", name.c_str(), cloudOnly ? ", cloud only" : "");
+    bool done = false;
+    archives.QueueUpload(save, m_rootFolderId, Has(name) ? Save(name).fileId : std::string(),
+                         cloudOnly,
+                         [&save, &stored, &done](const Json &item)
+                         {
+                             if (!item.Has("id"))
+                             {
+                                 return;
+                             }
+                             stored(save, item);
+                             done = true;
+                         });
+    archives.UploadQueue({name});
+    return done ? Uploaded::Done : Uploaded::Failed;
 }
 
 std::string SaveBrowser::LocalTitle(const std::string &name) const
 {
     return m_archives.LocalTexts(name).title;
+}
+
+std::string SaveBrowser::TitleIn(const std::string &folder, const std::string &name) const
+{
+    std::string sfo;
+    return m_storage.Read(folder + "/" + name + "/" + paramSfoName, sfo) ? ReadSfoTitle(sfo)
+                                                                         : std::string();
 }
 
 RemoveResult SaveBrowser::Remove(const std::string &name)

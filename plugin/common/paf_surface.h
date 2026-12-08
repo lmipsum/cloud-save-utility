@@ -2,8 +2,8 @@
 // paf's surfaces, the images its widgets draw: counted references, and the pools of graphics
 // memory they are made in.
 
-#ifndef OWNS_PAF_SURFACE_H
-#define OWNS_PAF_SURFACE_H
+#ifndef CSU_PAF_SURFACE_H
+#define CSU_PAF_SURFACE_H
 
 #include <stdint.h>
 

@@ -18,7 +18,7 @@ static const menu_label kCountLabel = {"msg_savedata_count", 1};
 static const menu_label kOneSave = {"msg_savedata_count_value", 1};
 static const menu_label kSaves = {"msg_savedatas_count_value", 1};
 // The save menu's own question; the system has none for all of a game's saves in the cloud.
-static const menu_label kDeleteAllQuestion = {"msg_owns_delete_all_ask", 0};
+static const menu_label kDeleteAllQuestion = {"msg_csu_delete_all_ask", 0};
 
 #define FOLDER_ROWS 2
 // The most digits of a count taken.
@@ -45,7 +45,7 @@ static int is_count(const char *text)
 static void count_text(const char *count, unsigned short *units)
 {
     const int one = count[0] == '1' && count[1] == '\0';
-    menu_text_with_count(one ? &kOneSave : &kSaves, count, units, WIDGET_TEXT_UNITS);
+    menu_text_with_number(one ? &kOneSave : &kSaves, count, units, WIDGET_TEXT_UNITS);
 }
 
 /** The delete question's answer: Yes has the app delete the game's saves in the cloud. */

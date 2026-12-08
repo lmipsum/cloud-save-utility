@@ -2,9 +2,10 @@
 // The query explore_plugin keeps for the XMB list the user is on: the xmb:// URL it rebuilds the
 // list from on reload_list, which names the list file of the item that opened the list.
 
-#ifndef OWNS_EXPLORE_QUERY_H
-#define OWNS_EXPLORE_QUERY_H
+#ifndef CSU_EXPLORE_QUERY_H
+#define CSU_EXPLORE_QUERY_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 // The longest URL taken; explore_plugin's of the app's lists are far shorter.
@@ -28,6 +29,12 @@ typedef struct
 int explore_query_lists(uint32_t *lists, int room);
 
 /**
+ * The open lists of a folder level of the focused entry, as explore_query_lists returns them.
+ * @param from_end 0 for the current level, 1 for the one above it, and so on
+ */
+int explore_query_level_lists(int from_end, uint32_t *lists, int room);
+
+/**
  * The list of the folder level above the current one. Each open folder level is a category of its
  * own in the focused entry's categories, so the parent is the deepest list of the category before
  * the current one. Every step is checked to be as traced; nothing is written.
@@ -42,6 +49,13 @@ uint32_t explore_query_parent_list(void);
 int explore_query_list_url(uint32_t list, explore_url *url);
 
 /**
+ * Copies the stored query URL of a list, of any scheme, NUL-ended.
+ * @param room the text's room; a longer URL is not copied
+ * @return 1 when it was copied
+ */
+int explore_query_list_text(uint32_t list, char *text, size_t room);
+
+/**
  * Finds the stored query URL of the deepest open list of explore_plugin's current category, the
  * one the user is on. Every step is checked to be as traced; nothing is written.
  * @return 1 when found
@@ -53,17 +67,5 @@ int explore_query_url(explore_url *url);
  * @param text receives it, NUL-ended; EXPLORE_URL_MAX bytes
  */
 void explore_url_copy(const explore_url *url, char *text);
-
-// How long a wait on explore_plugin lasts: a check every 0.1 s, at most 2 s.
-#define EXPLORE_WAIT_MICROSECONDS 100000
-#define EXPLORE_WAIT_ROUNDS 20
-
-/**
- * Hands explore_plugin a command, waiting while its runner is busy with another: the runner takes
- * one command at a time, and refuses the next until it is done with the one before.
- * @param command a text that stays, as for explore_command (explore_command.h)
- * @return 1 when explore_plugin took it; 0 when its runner stayed busy
- */
-int explore_command_wait(const char *command);
 
 #endif

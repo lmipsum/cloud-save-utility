@@ -2,8 +2,8 @@
 // How the save menu ends, whichever of its menu or pages is the last open: the XMB gets its input
 // back, the launcher unloads the view, and what the user chose follows.
 
-#ifndef OWNS_MENU_FINISH_H
-#define OWNS_MENU_FINISH_H
+#ifndef CSU_MENU_FINISH_H
+#define CSU_MENU_FINISH_H
 
 /** What follows once the menu is gone. */
 enum menu_end

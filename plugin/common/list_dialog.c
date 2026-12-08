@@ -14,11 +14,12 @@
 #include <stddef.h>
 
 #include "explore_command.h"
-#include "owns_log.h"
+#include "csu_log.h"
 #include "paf.h"
 #include "widget_look.h"
+#include "vsh_plugins.h"
 
-#define EXPLORE_VIEW "explore_plugin"
+#define EXPLORE_VIEW VSH_EXPLORE_PLUGIN
 #define EXPLORE_DIALOG_ENTRY 2
 #define DIALOG_PAGE "expage_filelist"
 enum dialog_function
@@ -81,20 +82,16 @@ int list_dialog_open(const char *name, enum list_dialog_style style,
     const void *const *table = dialog_table();
     if (table == NULL)
     {
-        owns_log("no list dialog in explore_plugin");
+        csu_log("no list dialog in explore_plugin");
         return 0;
     }
     const dialog_request request = {
-        source->uris,      1,
-        source->callbacks, user,
-        (uint32_t)style,   REQUEST_WORD5,
-        REQUEST_WORD6,     REQUEST_WORD7,
-        REQUEST_WORD8,
+        source->uris,  source->uri_count, source->callbacks, user,          (uint32_t)style,
+        REQUEST_WORD5, REQUEST_WORD6,     REQUEST_WORD7,     REQUEST_WORD8,
     };
     typedef int (*open_dialog)(const char *name, const dialog_request *request);
     // What the open returns is not known to tell; the dialog's list does.
-    owns_log_value("list dialog opened",
-                   (uint32_t)((open_dialog)table[DIALOG_OPEN])(name, &request));
+    ((open_dialog)table[DIALOG_OPEN])(name, &request);
     return list_dialog_list(name) != NULL;
 }
 
@@ -104,7 +101,7 @@ void list_dialog_close(const char *name)
     if (table != NULL)
     {
         typedef int (*close_dialog)(const char *name);
-        owns_log_value("list dialog closed", (uint32_t)((close_dialog)table[DIALOG_CLOSE])(name));
+        ((close_dialog)table[DIALOG_CLOSE])(name);
     }
 }
 

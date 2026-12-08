@@ -9,14 +9,15 @@
 #include <stddef.h>
 
 #include "batch_flow.h"
+#include "conflict_page.h"
 #include "paf.h"
 #include "widget_look.h"
 
-#define COLUMN_PLANE "plane_cnf_cmdbtn"
 #define COLUMN_X 0xac
 
 // The column's buttons, shown or not.
-static const char *const kButtons[] = {"cmdbtn_overwrite", "cmdbtn_nosave", "cmdbtn_chk_applyall"};
+static const char *const kButtons[] = {CONFLICT_PAGE_OVERWRITE, CONFLICT_PAGE_OK,
+                                       CONFLICT_PAGE_APPLY};
 #define BUTTONS (sizeof kButtons / sizeof kButtons[0])
 
 /**
@@ -25,7 +26,7 @@ static const char *const kButtons[] = {"cmdbtn_overwrite", "cmdbtn_nosave", "cmd
  */
 static int place_column(int view)
 {
-    void *column = View_FindWidget(view, COLUMN_PLANE);
+    void *column = View_FindWidget(view, CONFLICT_PAGE_COLUMN);
     if (column == NULL)
     {
         return 1;

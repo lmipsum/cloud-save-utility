@@ -157,9 +157,15 @@ exports:
   - name: PhWidget_SetObjectFlags
     nid: '0xf3ba0bd0'
     signature: 'void PhWidget_SetObjectFlags(void *widget, int flags);'
-  - name: PhPlane_ctor
+  - name: PhSlicedPlane_ctor
     nid: '0x8abae2f3'
+    signature: 'void PhSlicedPlane_ctor(void *plane, void *parent, void *appear);'
+  - name: PhPlane_ctor
+    nid: '0xd0197a7d'
     signature: 'void PhPlane_ctor(void *plane, void *parent, void *appear);'
+  - name: PhText_ctor
+    nid: '0x7f0930c6'
+    signature: 'void PhText_ctor(void *text, void *parent, void *appear);'
   - name: PhWidget_ReorderChildren
     nid: '0xb5505299'
     signature: 'int PhWidget_ReorderChildren(void *parent, const void *child, const void *next_to, int flags);'

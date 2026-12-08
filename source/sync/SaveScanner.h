@@ -10,6 +10,15 @@
 /** Where every user of the console is a directory, named by the user's number. */
 const std::string usersDirectory = "/dev_hdd0/home";
 
+/** Where the console copies saves to on a USB device, under the device's root. */
+const char usbSavedataDirectory[] = "/PS3/SAVEDATA";
+
+/**
+ * A USB device's savedata folder.
+ * @param device the 3 digits of its /dev_usb name
+ */
+std::string UsbSavedataDirectory(const std::string &device);
+
 /**
  * A user's savedata directory on the console.
  * @param user the user's folder name under /dev_hdd0/home, such as "00000001"
@@ -42,10 +51,8 @@ class SaveScanner
     /**
      * @param storage the console's hard disk
      * @param savedata the user's savedata directory
-     * @param ownSave a save folder of the app itself, which is never backed up
      */
-    SaveScanner(const LocalStorage &storage, const std::string &savedata,
-                const std::string &ownSave);
+    SaveScanner(const LocalStorage &storage, const std::string &savedata);
 
     /** The user's save folders, sorted by name. */
     std::vector<LocalSave> Scan() const;
@@ -61,5 +68,4 @@ class SaveScanner
   private:
     const LocalStorage &m_storage;
     const std::string m_savedata;
-    const std::string m_ownSave;
 };

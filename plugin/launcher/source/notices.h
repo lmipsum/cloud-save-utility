@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The app's results, shown as the XMB's notifications, in the system's words where it has them.
 
-#ifndef OWNS_NOTICES_H
-#define OWNS_NOTICES_H
+#ifndef CSU_NOTICES_H
+#define CSU_NOTICES_H
 
 #include <stdint.h>
 
-// The file the app writes its results to, a notification a line, as the app's notificationRequest
-// names it; a {plugin:label} part stands for that plugin's text in the system's language.
-#define NOTICES_FILE "/dev_hdd0/tmp/owns_notify"
+// The app writes its results to CSU_NOTIFY_REQUEST (csu_paths.h), a notification a line; a
+// {plugin:label} part stands for that plugin's text in the system's language.
 // How much of the file the caller holds; more is left out.
 #define NOTICES_BYTES 1024
 

@@ -3,22 +3,25 @@
 // row's data to its callbacks: its attributes by their keys, as ps3_savedata_plugin reads them;
 // and the row's widget built and let go through the data, as ps3_savedata_plugin has them.
 
-#ifndef OWNS_ROW_DATA_H
-#define OWNS_ROW_DATA_H
+#ifndef CSU_ROW_DATA_H
+#define CSU_ROW_DATA_H
 
 #include <stddef.h>
 #include <stdint.h>
 
-// The attributes read here, by the keys of the system's database.
-#define ROW_DATA_FILE_NAME "Ps3SaveData:Common.fileName"
-#define ROW_DATA_SUBTITLE "Ps3SaveData:Ps3SaveData.subTitle"
-#define ROW_DATA_DETAIL "Ps3SaveData:Ps3SaveData.detail"
-
 /**
  * A text attribute of a row's data, UTF-8, which lasts as long as the row's data.
+ * @param key the attribute's key (savedata_keys.h)
  * @return NULL when the data has none of the key
  */
 const char *row_data_text(void *item_data, const char *key);
+
+/**
+ * A number attribute of a row's data, its first word, as ps3_savedata_plugin reads one (its
+ * 0x51828), such as a user row's user.id.
+ * @return 0 when the data has none of the key
+ */
+int row_data_word(void *item_data, const char *key, int32_t *value);
 
 /**
  * When the save was stored, as the system shows it on its pages: its database's time, UTC, in the
@@ -51,5 +54,14 @@ int row_data_build(void *item_data, void *item, void *heap, void *pool);
 
 /** Lets a built row go, as ps3_savedata_plugin's row callback does (its 0x20600). */
 void row_data_release(void *built, void *item);
+
+/**
+ * Tells a save's row it has the focus, as ps3_savedata_plugin's focus callback does: through the
+ * interface row_data_build() builds it with, vtable +0x24. Without the interface nothing happens.
+ */
+void row_data_focus_in(void *item_data, void *item);
+
+/** Tells a save's row it lost the focus, as row_data_focus_in() does, through vtable +0x28. */
+void row_data_focus_out(void *item_data, void *item);
 
 #endif

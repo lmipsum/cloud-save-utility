@@ -6,7 +6,7 @@
 #include <vector>
 
 /** The folder in the user's Drive that holds every backup. */
-const std::string driveFolderName = "Own Storage";
+const std::string driveFolderName = "Cloud Save Utility";
 
 /** What a save was like, on the console and in the cloud, when the two last held the same. */
 struct SaveBase

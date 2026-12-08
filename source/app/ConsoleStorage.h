@@ -17,6 +17,7 @@ class ConsoleStorage : public LocalStorage
     bool Write(const std::string &path, const std::string &content) override;
     bool Append(const std::string &path, const std::string &content) override;
     void Remove(const std::string &path) override;
+    bool Rename(const std::string &from, const std::string &to) override;
     void MakeDirectory(const std::string &path) override;
     void RemoveDirectory(const std::string &path) override;
     bool FreeBytes(const std::string &directory, unsigned long long &bytes) const override;

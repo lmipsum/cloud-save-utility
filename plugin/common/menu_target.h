@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The row the save menu acts on, which the launcher leaves in OWNS_MENU_TARGET before it loads the
+// The row the save menu acts on, which the launcher leaves in CSU_MENU_TARGET before it loads the
 // menu's view: where the row's list is, the view that list shows (its sort's and group's letters,
 // '-' when not known), a tab, then the row's record from the app's index as it is there
 // (row_record.h). It stays while the menu or one of its pages is open.
 
-#ifndef OWNS_MENU_TARGET_H
-#define OWNS_MENU_TARGET_H
+#ifndef CSU_MENU_TARGET_H
+#define CSU_MENU_TARGET_H
 
 #include <stddef.h>
 #include <stdint.h>

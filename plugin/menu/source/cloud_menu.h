@@ -2,8 +2,8 @@
 // The save menu's action for the app's row of the saves in the cloud, as the Saved Data Utility's
 // options for its Online Storage row: Information alone.
 
-#ifndef OWNS_CLOUD_MENU_H
-#define OWNS_CLOUD_MENU_H
+#ifndef CSU_CLOUD_MENU_H
+#define CSU_CLOUD_MENU_H
 
 #include "menu_finish.h"
 #include "menu_rows.h"

@@ -3,8 +3,7 @@
 
 #include <stddef.h>
 
-#include "owns_log.h"
-#include "owns_text.h"
+#include "csu_text.h"
 #include "save_batch.h"
 #include "vsh_types.h"
 
@@ -18,9 +17,9 @@ typedef struct
 /** Copies a text after the block's last, and returns where it is. */
 static const char *put_text(char **at, const char *text)
 {
-    const size_t bytes = owns_text_length(text) + 1;
+    const size_t bytes = csu_text_length(text) + 1;
     char *copy = *at;
-    owns_text_append(copy, 0, bytes, text);
+    csu_text_append(copy, 0, bytes, text);
     *at += bytes;
     return copy;
 }
@@ -28,8 +27,8 @@ static const char *put_text(char **at, const char *text)
 /** A save's texts in one block, the texts after the struct; NULL when the heap has no room. */
 static row_texts *make_texts(const char *name, const char *subtitle, const char *detail)
 {
-    const size_t bytes = sizeof(row_texts) + owns_text_length(name) + owns_text_length(subtitle) +
-                         owns_text_length(detail) + 3;
+    const size_t bytes = sizeof(row_texts) + csu_text_length(name) + csu_text_length(subtitle) +
+                         csu_text_length(detail) + 3;
     row_texts *texts = (row_texts *)vsh_new((unsigned int)bytes);
     if (texts == NULL)
     {
@@ -49,25 +48,13 @@ static void keep_texts(const char *subtitle, const char *detail, void *data)
     read->read = make_texts(read->name, subtitle, detail);
 }
 
-/** Whether two texts are the same. */
-static int same_text(const char *a, const char *b)
-{
-    while (*a != '\0' && *a == *b)
-    {
-        ++a;
-        ++b;
-    }
-    return *a == *b;
-}
-
 const row_texts *row_texts_of(row_texts **kept, const char *name)
 {
-    if (*kept != NULL && same_text((*kept)->name, name))
+    if (*kept != NULL && csu_text_equals((*kept)->name, name))
     {
         return *kept;
     }
     texts_read read = {name, NULL};
-    owns_log("row texts read from the index");
     save_batch_read_texts(name, keep_texts, &read);
     if (read.read == NULL)
     {

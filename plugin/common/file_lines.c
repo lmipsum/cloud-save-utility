@@ -4,7 +4,7 @@
 #include <cell/fs/cell_fs_file_api.h>
 #include <stdint.h>
 
-#include "owns_log.h"
+#include "csu_log.h"
 #include "vsh_types.h"
 
 // The bytes read from the file at a time.
@@ -24,7 +24,7 @@ static int hand_over(line_state *line, file_line_handler handler, void *data)
     int go_on;
     if (line->too_long)
     {
-        owns_log("file line too long: skipped");
+        csu_log("file line too long: skipped");
         go_on = handler(NULL, 0, data);
     }
     else

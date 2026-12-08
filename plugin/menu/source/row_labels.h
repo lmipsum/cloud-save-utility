@@ -2,8 +2,8 @@
 // The save menu's row labels: its first level's actions and sections, and the Sort By and Group
 // Content submenus, which show on their upper list as the Saved Data Utility's do.
 
-#ifndef OWNS_ROW_LABELS_H
-#define OWNS_ROW_LABELS_H
+#ifndef CSU_ROW_LABELS_H
+#define CSU_ROW_LABELS_H
 
 #include <stdint.h>
 

@@ -8,7 +8,8 @@
 #include <stddef.h>
 
 #include "explore_command.h"
-#include "owns_log.h"
+#include "traced_code.h"
+#include "csu_log.h"
 #include "vtable.h"
 
 #define SIZES_READER_CODE_TRACED 0x38c94u
@@ -17,9 +18,6 @@
 #define TABLE_LOW_AT 0xc
 #define LAST_HIGH_AT 0x18
 #define LAST_LOW_AT 0x24
-#define LIS_R9 0x3d200000u
-#define LWZ_R11_R9 0x81690000u
-#define LWZ_R9_R9 0x81290000u
 #define LAYOUT_WORD_HALF 0xffffu
 #define LAYOUT_WORD_HALF_BITS 16
 
@@ -32,12 +30,12 @@ int layout_metrics_find(layout_metrics *metrics, enum layout_table table)
         return 0;
     }
     const uint32_t values =
-        explore_loaded_address(reader, TABLE_HIGH_AT, LIS_R9, TABLE_LOW_AT, LWZ_R11_R9);
+        traced_loaded_address(reader, TABLE_HIGH_AT, LIS_R9, TABLE_LOW_AT, LWZ_R11_R9);
     const uint32_t last =
-        explore_loaded_address(reader, LAST_HIGH_AT, LIS_R9, LAST_LOW_AT, LWZ_R9_R9);
+        traced_loaded_address(reader, LAST_HIGH_AT, LIS_R9, LAST_LOW_AT, LWZ_R9_R9);
     if (values == 0 || last == 0)
     {
-        owns_log("metric reader not as traced");
+        csu_log("metric reader not as traced");
         return 0;
     }
     metrics->values = (const float *)(uintptr_t)object_word((const void *)(uintptr_t)values, 0);

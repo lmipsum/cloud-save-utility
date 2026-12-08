@@ -4,9 +4,9 @@
 #include "app/CloudSaveText.h"
 #include "app/XmbLists.h"
 #include "sync/GameName.h"
-#include "sync/SaveImport.h"
 #include "sync/SaveScanner.h"
 
+#include "cloud_storage_name.h"
 #include "save_folder_name.h"
 
 #include <algorithm>
@@ -40,19 +40,25 @@ const char kUsbDevice[] = "/dev_usb";
 
 // The Saved Data Utility's words for a copy and a delete: those of explore_plugin_full.rco and
 // ps3_savedata_plugin.rco where they have them (msg_copying, msg_deleting, msg_deleted,
-// msg_error_del, msg_error_savedata_cannot_copy, msg_error_same_savedata_cannot_copy), else in
-// English in the same style.
+// msg_error_del, msg_error_savedata_cannot_copy, msg_error_same_savedata_cannot_copy,
+// msg_same_savedata_overwrite_ask), else in English in the same style.
 const char kCopying[] = "Copying...\nPlease wait.";
 const char kDeleting[] = "Deleting...\nPlease wait.";
 const char kDeleted[] = "Delete completed.";
-const char kDeleteError[] = "An error occurred during the delete operation.";
 const char kCopied[] = "Copy completed.";
+// An upload's, which names where the saves went as the Saved Data Utility's notice does, its
+// msg_save_destination on the line after msg_copied (ps3_savedata_plugin 0x2d6c8, 0x2d738).
+const char kUploaded[] = "Copy completed.\nSave Destination: " CLOUD_STORAGE_NAME;
 const char kCancelQuestion[] = "Do you want to cancel the copy operation?";
 const char kCopyError[] = "An error occurred during the copy operation.";
 const char kUsbFull[] = "There is not enough free space on the USB device.";
 const char kNotAllowed[] = "Copying of this saved data is not allowed.";
 const char kSameName[] = "The data cannot be saved. There is saved data with the same name at the "
                          "save destination.";
+// What the Saved Data Utility asks as its copy finds the save at the destination already, when the
+// XMB did not ask it before (its copy's question kind 1, ps3_savedata_plugin 0x843c).
+const char kReplaceQuestion[] =
+    "There is saved data with the same name at the save destination.\nDo you want to overwrite it?";
 const unsigned int kFullBar = 100;
 
 /**
@@ -123,16 +129,27 @@ void SetChanged(bool *changed, bool value)
 }
 
 /**
- * Whether a save is not to replace the cloud's save of its name: the cloud has one, which the user
- * did not choose to replace, as it came after the XMB's lists were written. The user's decision:
- * it is refused with the system's same-name text and the rest go on, so that a save in the cloud
- * is never replaced unless the user was asked of it.
+ * Whether a save may replace the cloud's save of its name: there is none, the user chose so in the
+ * XMB, or, asked now as the system's copy asks, says Yes. The XMB asks of the saves the cloud had
+ * as its lists were written; the cloud may have got the save since: a save in the cloud is never
+ * replaced unless the user was asked of it.
+ * @param browser the saves in the cloud, listed already
+ * @param name the save
+ * @param overwrites the saves the user chose on the XMB to replace the cloud's save of
+ * @param display shows the question
+ * @return whether the save may go to the cloud
  */
-bool RefusedOverCloudSave(const SaveBrowser &browser, const std::string &name,
-                          const std::vector<std::string> &overwrites)
+bool ConfirmReplace(const SaveBrowser &browser, const std::string &name,
+                    const std::vector<std::string> &overwrites, BarDisplay &display)
 {
-    return browser.Has(name) &&
-           std::find(overwrites.begin(), overwrites.end(), name) == overwrites.end();
+    if (!browser.Has(name) ||
+        std::find(overwrites.begin(), overwrites.end(), name) != overwrites.end())
+    {
+        return true;
+    }
+    const bool yes = display.AskToReplace(kReplaceQuestion) == Answer::Yes;
+    display.Resume();
+    return yes;
 }
 } // namespace
 
@@ -159,7 +176,9 @@ bool ReadXmbBatch(const std::string &action, XmbBatch &batch)
     {
         read.action = XmbBatchAction::CopyToUsb;
     }
-    else if (lines[0] == xmbUploadSaves)
+    else if (lines[0] == xmbUploadSaves ||
+             (TakePrefix(lines[0], xmbUploadFromUsb, read.destination) &&
+              IsDigits(read.destination, kUsbDigits)))
     {
         read.action = XmbBatchAction::Upload;
     }
@@ -255,7 +274,13 @@ Notice CopyXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
     return Result(any ? kCopied : std::string());
 }
 
-Notice UploadXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
+std::string UploadSource(const XmbBatch &batch)
+{
+    return batch.destination.empty() ? std::string() : UsbSavedataDirectory(batch.destination);
+}
+
+Notice UploadXmbSaves(SaveBrowser &browser, const std::string &source,
+                      const std::vector<std::string> &names,
                       const std::vector<std::string> &overwrites, BarDisplay &display,
                       bool *uploaded)
 {
@@ -271,20 +296,31 @@ Notice UploadXmbSaves(SaveBrowser &browser, const std::vector<std::string> &name
             return Result(std::string());
         }
         const std::string &name = names[done];
-        if (RefusedOverCloudSave(browser, name, overwrites))
+        if (!ConfirmReplace(browser, name, overwrites, display))
         {
-            display.ShowBarError(Refusal(name, browser.LocalTitle(name), kSameName));
             FillBar(display, done + 1, names.size(), shown);
             continue;
         }
-        switch (browser.Upload(name))
+        Uploaded result;
+        std::string title;
+        if (source.empty())
+        {
+            result = browser.Upload(name);
+            title = browser.LocalTitle(name);
+        }
+        else
+        {
+            result = browser.UploadFrom(source, name);
+            title = browser.TitleIn(source, name);
+        }
+        switch (result)
         {
         case Uploaded::Done:
             any = true;
             SetChanged(uploaded, true);
             break;
         case Uploaded::NotAllowed:
-            display.ShowBarError(Refusal(name, browser.LocalTitle(name), kNotAllowed));
+            display.ShowBarError(Refusal(name, title, kNotAllowed));
             break;
         case Uploaded::Failed:
             return EndWithError(display, kCopyError);
@@ -292,7 +328,7 @@ Notice UploadXmbSaves(SaveBrowser &browser, const std::vector<std::string> &name
         FillBar(display, done + 1, names.size(), shown);
     }
     display.Close();
-    return Result(any ? kCopied : std::string());
+    return Result(any ? kUploaded : std::string());
 }
 
 Notice DeleteXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
@@ -330,7 +366,7 @@ Notice DeleteXmbSaves(SaveBrowser &browser, const std::vector<std::string> &name
             break;
         case RemoveResult::Failed:
             // As the Saved Data Utility's: the first error ends the delete where it is.
-            return EndWithError(display, kDeleteError);
+            return EndWithError(display, xmbDeleteError);
         }
         FillBar(display, done + 1, names.size(), shown);
     }

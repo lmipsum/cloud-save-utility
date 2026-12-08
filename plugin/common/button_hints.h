@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The screen's button hints, X and O with a word each, as the system's full-screen pages show them.
 
-#ifndef OWNS_BUTTON_HINTS_H
-#define OWNS_BUTTON_HINTS_H
+#ifndef CSU_BUTTON_HINTS_H
+#define CSU_BUTTON_HINTS_H
 
 /** What O's hint says. */
 enum back_hint

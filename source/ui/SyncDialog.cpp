@@ -6,9 +6,8 @@
 
 namespace
 {
-// The bars show a sync as well as an import, each of which a quit or a switch-off would leave half
-// done.
-const char kProgressText[] = "Own Storage\nDo not quit or switch off the PS3.";
+// The bars show a sync, which a quit or a switch-off would leave half done.
+const char kProgressText[] = "Cloud Save Utility\nDo not quit or switch off the PS3.";
 const msgType kProgressType =
     static_cast<msgType>(MSG_DIALOG_MUTE_ON | MSG_DIALOG_DOUBLE_PROGRESSBAR);
 // A copy or a delete of several saves shows one bar under its message, as the Saved Data
@@ -17,8 +16,9 @@ const msgType kBarType = static_cast<msgType>(MSG_DIALOG_MUTE_ON | MSG_DIALOG_SI
 // Only Yes or No ends a question: closing it without an answer would leave the saves in doubt.
 const msgType kQuestionType = static_cast<msgType>(MSG_DIALOG_NORMAL | MSG_DIALOG_BTN_TYPE_YESNO |
                                                    MSG_DIALOG_DISABLE_CANCEL_ON);
-// The Saved Data Utility asks whether to stop a copy with No focused, so that a hasty X goes on.
-const msgType kStopQuestionType =
+// The Saved Data Utility asks whether to stop a copy, or to replace a save, with No focused, so
+// that a hasty X loses nothing.
+const msgType kNoFocusedQuestionType =
     static_cast<msgType>(kQuestionType | MSG_DIALOG_DEFAULT_CURSOR_NO);
 const msgType kErrorType = static_cast<msgType>(MSG_DIALOG_ERROR | MSG_DIALOG_BTN_TYPE_OK);
 // The Saved Data Utility's errors in a copy or a delete have no OK: only the back button closes
@@ -185,7 +185,12 @@ Answer SyncDialog::Ask(const std::string &question)
 
 Answer SyncDialog::AskToStop(const std::string &question)
 {
-    return AskWith(kStopQuestionType, question);
+    return AskWith(kNoFocusedQuestionType, question);
+}
+
+Answer SyncDialog::AskToReplace(const std::string &question)
+{
+    return AskWith(kNoFocusedQuestionType, question);
 }
 
 Answer SyncDialog::AskWith(int type, const std::string &question)

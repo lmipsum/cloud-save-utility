@@ -6,21 +6,24 @@
 #include <algorithm>
 #include <sstream>
 
+std::string UsbSavedataDirectory(const std::string &device)
+{
+    return "/dev_usb" + device + usbSavedataDirectory;
+}
+
 std::string SavedataDirectory(const std::string &user)
 {
     return usersDirectory + "/" + user + "/savedata";
 }
 
-SaveScanner::SaveScanner(const LocalStorage &storage, const std::string &savedata,
-                         const std::string &ownSave)
-    : m_storage(storage), m_savedata(savedata), m_ownSave(ownSave)
+SaveScanner::SaveScanner(const LocalStorage &storage, const std::string &savedata)
+    : m_storage(storage), m_savedata(savedata)
 {
 }
 
 std::vector<std::string> SaveScanner::Names() const
 {
     std::vector<std::string> names = m_storage.List(m_savedata);
-    names.erase(std::remove(names.begin(), names.end(), m_ownSave), names.end());
     std::sort(names.begin(), names.end());
     return names;
 }

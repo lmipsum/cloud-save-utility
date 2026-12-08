@@ -4,6 +4,7 @@
 #include <cell/fs/cell_fs_file_api.h>
 #include <stddef.h>
 
+#include "csu_paths.h"
 #include "paf.h"
 #include "utf8.h"
 
@@ -45,16 +46,19 @@ static size_t put_system_text(char *text, size_t length, size_t room, const char
     label[size - colon - 1] = '\0';
     const int view = View_Find(plugin);
     const unsigned short *units = view != 0 ? View_GetString(view, label) : NULL;
-    size_t count = 0;
-    while (units != NULL && units[count] != 0)
+    if (units == NULL)
     {
-        ++count;
+        return length;
     }
-    for (size_t i = 0; i < count;)
+    const size_t start = length;
+    length = utf8_append_utf16(text, length, room, units, utf16_length(units));
+    // The system's texts break their lines; a notification is one line.
+    for (size_t i = start; i < length; ++i)
     {
-        const unsigned int code = utf16_next(units, count, &i);
-        // The system's texts break their lines; a notification is one line.
-        length = utf8_put(text, length, room, code == '\n' ? ' ' : code);
+        if (text[i] == '\n')
+        {
+            text[i] = ' ';
+        }
     }
     return length;
 }
@@ -94,14 +98,14 @@ static void notify(const char *line, size_t size)
 void notices_take(char *notices, uint64_t *size)
 {
     int file;
-    if (cellFsOpen(NOTICES_FILE, CELL_FS_O_RDONLY, &file, NULL, 0) != 0)
+    if (cellFsOpen(CSU_NOTIFY_REQUEST, CELL_FS_O_RDONLY, &file, NULL, 0) != 0)
     {
         return;
     }
     uint64_t read = 0;
     cellFsRead(file, notices + *size, NOTICES_BYTES - *size, &read);
     cellFsClose(file);
-    cellFsUnlink(NOTICES_FILE);
+    cellFsUnlink(CSU_NOTIFY_REQUEST);
     *size += read;
 }
 

@@ -19,16 +19,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "destination_list.h"
-#include "icon_surface.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "destination_user.h"
+#include "flow_images.h"
+#include "image_surface.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_file.h"
+#include "csu_text.h"
 #include "paf.h"
 #include "paf_surface.h"
 #include "vtable.h"
 #include "widget_look.h"
 #include "widget_text.h"
+#include "vsh_plugins.h"
 
 #define ITEM_BYTES 0x304
 #define ITEM_X_METRIC 0xcfe
@@ -42,10 +45,6 @@
 #define ITEM_OTHER_COLOUR_STYLE 0x58
 #define ITEM_TEXT_PART 5
 #define ITEM_OBJECT_FLAGS 0x10008
-#define POOL_BYTES 0x100000
-#define POOL_NAME "owns_thumbnail"
-#define VIEW_MEMORY 0x14c
-#define MEMORY_HEAP 8
 #define PAGE_ITEM_STYLE_VALUE 7
 #define PAGE_ITEM_FLOAT_STYLE_VALUE 0x924
 #define ICON_FILE "/ICON0.PNG"
@@ -79,23 +78,6 @@
 // The item's texture slots the system empties: its icon, and two more.
 static const int kEmptySlots[] = {BATCH_THUMBNAIL_ICON_SLOT, 2, 3};
 
-void *save_thumbnail_view_heap(int view)
-{
-    const uint32_t memory = object_word((const void *)(uintptr_t)view, VIEW_MEMORY);
-    return memory != 0
-               ? (void *)(uintptr_t)object_word((const void *)(uintptr_t)memory, MEMORY_HEAP)
-               : NULL;
-}
-
-void *save_thumbnail_pool(batch_flow *flow)
-{
-    if (flow->thumbnail_pool.pool == NULL &&
-        !surface_pool_create(&flow->thumbnail_pool, POOL_BYTES, POOL_NAME))
-    {
-        return NULL;
-    }
-    return flow->thumbnail_pool.pool;
-}
 /** Sizes the item's icon, as the system does when it makes the item and when it sets the icon. */
 static void size_icon(void *item)
 {
@@ -106,7 +88,7 @@ static void size_icon(void *item)
 /** The item, as the system makes it, still clear; NULL when the page has no root. */
 static void *create_item(int view)
 {
-    void *parent = View_FindWidget(view, OWNS_LIST_PAGE);
+    void *parent = View_FindWidget(view, CSU_LIST_PAGE);
     void *item = parent != NULL ? paf_new(ITEM_BYTES) : NULL;
     if (item == NULL)
     {
@@ -136,30 +118,30 @@ static void *destination_icon(const destination *where, const char *name, void *
 {
     char path[PATH_BYTES];
     const size_t length = destination_save_folder(where, name, path, sizeof path);
-    owns_text_append(path, length, sizeof path, ICON_FILE);
-    return length > 0 && owns_file_exists(path) ? icon_surface_load(path, heap, pool) : NULL;
+    csu_text_append(path, length, sizeof path, ICON_FILE);
+    return length > 0 && csu_file_exists(path) ? image_surface_load(path, heap, pool) : NULL;
 }
 
 /**
- * The save's icon on this PS3, a copy's chosen destination first; NULL for a save only in the
- * cloud.
+ * The save's icon on this PS3: an upload's save's from its own place alone, else a copy's chosen
+ * destination's first; NULL for a save only in the cloud.
  */
 static void *save_icon(batch_flow *flow, const batch_save *save)
 {
-    void *heap = save_thumbnail_view_heap(flow->view);
-    if (heap == NULL || save_thumbnail_pool(flow) == NULL)
+    void *heap = flow_image_heap(flow->view);
+    if (heap == NULL || flow_image_pool(flow) == NULL)
     {
         return NULL;
     }
+    const destination *first = flow->kind == BATCH_UPLOAD_SELECTED ? &flow->source : &flow->chosen;
     void *icon = flow->kind != BATCH_DELETE_SELECTED
-                     ? destination_icon(&flow->chosen, save->name, heap, flow->thumbnail_pool.pool)
+                     ? destination_icon(first, save->name, heap, flow->thumbnail_pool.pool)
                      : NULL;
     destination user;
-    if (icon == NULL && destination_current_user(&user))
+    if (icon == NULL && flow->kind != BATCH_UPLOAD_SELECTED && destination_current_user(&user))
     {
         icon = destination_icon(&user, save->name, heap, flow->thumbnail_pool.pool);
     }
-    owns_log_value("save icon", (uint32_t)(uintptr_t)icon);
     return icon;
 }
 
@@ -184,8 +166,8 @@ static void *create_stack_plane(void *base, int index, float alpha)
     {
         return NULL;
     }
-    PhPlane_ctor(plane, base, NULL);
-    widget_set_plugin_texture(plane, "explore_plugin", STACK_TEXTURE, STACK_TEXTURE_SLOT);
+    PhSlicedPlane_ctor(plane, base, NULL);
+    widget_set_plugin_texture(plane, VSH_EXPLORE_PLUGIN, STACK_TEXTURE, STACK_TEXTURE_SLOT);
     const float clear_white[4] __attribute__((aligned(16))) = {1.0f, 1.0f, 1.0f, 0.0f};
     widget_set_colour(plane, clear_white);
     widget_set_layout_size(plane, STACK_SIZE_METRIC, STACK_SIZE_METRIC, 0, STACK_WIDTH,
@@ -247,7 +229,7 @@ void save_thumbnail_show(batch_flow *flow, const batch_save *save)
         flow->thumbnail = create_item(flow->view);
         if (flow->thumbnail == NULL)
         {
-            owns_log("thumbnail not made");
+            csu_log("thumbnail not made");
             return;
         }
         widget_set_style(flow->thumbnail, ITEM_STYLE, PAGE_ITEM_STYLE_VALUE);
@@ -262,7 +244,7 @@ void save_thumbnail_show(batch_flow *flow, const batch_save *save)
     }
     else
     {
-        widget_set_plugin_texture(flow->thumbnail, "explore_plugin", "ps3sd_tex_default",
+        widget_set_plugin_texture(flow->thumbnail, VSH_EXPLORE_PLUGIN, "ps3sd_tex_default",
                                   BATCH_THUMBNAIL_ICON_SLOT);
     }
     size_icon(flow->thumbnail);

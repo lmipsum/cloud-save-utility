@@ -6,11 +6,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "explore_menu_look.h"
 #include "menu_rows.h"
 #include "menu_target.h"
-#include "owns_log.h"
-#include "owns_paths.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
 #include "paf.h"
+#include "row_panel.h"
 #include "vshcommon.h"
 #include "vtable.h"
 #include "widget_look.h"
@@ -37,7 +39,7 @@ static void style_list(int list_type)
     void *list = OptionMenu_GetMenuList(MENU_LEVEL, list_type);
     if (list == NULL)
     {
-        owns_log_value("no menu list", (uint32_t)list_type);
+        csu_log_value("no menu list", (uint32_t)list_type);
         return;
     }
     typedef int (*set_style)(void *list, int style, int mode, int metric, float value);
@@ -51,7 +53,7 @@ static void focus_first_row(void)
     void *list = OptionMenu_GetMenuList(MENU_LEVEL, LOWER_LIST);
     if (list == NULL)
     {
-        owns_log("no lower menu list");
+        csu_log("no lower menu list");
         return;
     }
     PhMenuList_SetSelected(list, 0);
@@ -65,21 +67,22 @@ int option_menu_open(int view)
     menu_head head;
     if (!menu_target_peek(&head))
     {
-        owns_log("no menu target");
+        csu_log("no menu target");
         return 0;
     }
     // Before the menu's view takes the input, so that its last page can give it back so.
-    xmb_state_save();
+    xmb_state_save(row_panel_hides_other_labels() ? XMB_STATE_LABELS_HIDDEN
+                                                  : XMB_STATE_LABELS_SHOWN);
     // The menu shows on the active view: without this it opens, but is not drawn.
     View_Activate(view);
-    const int result = OptionMenu_Open(view, OWNS_MENU_PAGE, kPlanes, OPEN_STYLE, OPEN_SIZED_LEVELS,
+    const int result = OptionMenu_Open(view, CSU_MENU_PAGE, kPlanes, OPEN_STYLE, OPEN_SIZED_LEVELS,
                                        OPEN_LAYOUT_METRIC, OPEN_LABEL_TYPE,
                                        sizeof kPlanes / sizeof kPlanes[0], NULL);
-    owns_log_value("option menu opened", (uint32_t)result);
     if (result != 0)
     {
         return 0;
     }
+    explore_menu_look_show();
     // Upper, then lower, in explore_plugin's order.
     style_list(UPPER_LIST);
     style_list(LOWER_LIST);
