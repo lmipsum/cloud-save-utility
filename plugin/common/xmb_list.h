@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // explore_plugin's XMB lists: one PhXmList per opened folder level, on its list page.
 
-#ifndef OWNS_XMB_LIST_H
-#define OWNS_XMB_LIST_H
+#ifndef CSU_XMB_LIST_H
+#define CSU_XMB_LIST_H
 
 #include <stdint.h>
 

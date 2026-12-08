@@ -1,0 +1,10 @@
+# The VSH's vshmain library, whose cooperation mode tells the launcher whether a game runs; the NID
+# is the system's.
+library: vshmain
+module: vshmain
+archive_name: vshmain
+version: 1
+exports:
+  - name: vsh_cooperation_mode
+    nid: '0xeb757101'
+    signature: 'uint32_t vsh_cooperation_mode(void);'

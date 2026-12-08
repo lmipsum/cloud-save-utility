@@ -1,3 +1,49 @@
-# Own Storage
+# Cloud Save Utility
 
-Work in progress, not usable yet.
+[![CI](https://img.shields.io/github/actions/workflow/status/lmipsum/cloud-save-utility/ci.yml?branch=master&label=ci&style=plastic)](https://github.com/lmipsum/cloud-save-utility/actions/workflows/ci.yml)
+[![Secrets scan](https://img.shields.io/github/actions/workflow/status/lmipsum/cloud-save-utility/secrets-scan.yml?branch=master&label=secrets%20scan&style=plastic)](https://github.com/lmipsum/cloud-save-utility/actions/workflows/secrets-scan.yml)
+[![License](https://img.shields.io/github/license/lmipsum/cloud-save-utility?style=plastic)](LICENSE)
+[![PS3](https://img.shields.io/badge/PS3-CFW%20with%20Cobra-003791?style=plastic&logo=playstation&logoColor=white)](#requirements)
+
+Backs up PlayStation 3 saved data to Google Drive and keeps it in sync. It sits in the
+XMB's Game column beside the system's Saved Data Utility and works like it.
+
+## Requirements
+
+- A PS3 with a custom firmware that runs Cobra
+- [webMAN MOD](https://github.com/aldostools/webMAN-MOD)
+- A Google account
+
+## Install
+
+1. Install `cloud-save-utility.pkg` with **Package Manager → Install Package Files**.
+2. Start **Cloud Save Utility** from the Game column, open google.com/device on a phone or
+   computer, and enter the code it shows.
+3. Let it restart the PS3.
+
+## Use
+
+The **Cloud Save Utility** folder in the Game column holds:
+
+- **Sync with Server**: syncs the saved data of this PS3 with Google Drive.
+- **Cloud Storage**: the saved data in Google Drive. Triangle offers Copy, Copy Multiple, Delete,
+  Delete Multiple, Information, Sort By and Group Content, as in the system's Saved Data Utility.
+- **Local Storage**: the system's Saved Data Utility, where Copy and Copy Multiple can also copy to
+  the cloud.
+- **Sign Out**
+- **Uninstall Cloud Save Utility**
+
+Google Drive keeps the saved data in a folder named **Cloud Save Utility**.
+
+## Uninstall
+
+1. Choose **Uninstall Cloud Save Utility**, then let it restart the PS3.
+2. Delete **Cloud Save Utility** from the Game column.
+3. To forget the sign-in too, delete **Cloud Save Utility** in **Game Data Utility**.
+
+## Development
+
+- Plugins: `cmake -S plugin -B build/plugin -G Ninja -DCMAKE_TOOLCHAIN_FILE=<PS3DK>/cmake/ps3-ppu-toolchain.cmake`, then `cmake --build build/plugin`
+- Package: copy `csu_launcher.sprx`, `csu_menu.sprx` and `csu_menu.rco` from `build/plugin` to `package/USRDIR/plugins`, then `make pkg`
+- Tests: `make -C tests test`
+- CI and the package build: [.github/workflows](.github/workflows)

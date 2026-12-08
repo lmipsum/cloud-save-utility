@@ -2,8 +2,8 @@
 // How the XMB lists the saves in the cloud, as the user chose it in the save menu: two letters in
 // the app's folder, the sort's and the group's, as the app's ParseXmbView reads them.
 
-#ifndef OWNS_XMB_VIEW_H
-#define OWNS_XMB_VIEW_H
+#ifndef CSU_XMB_VIEW_H
+#define CSU_XMB_VIEW_H
 
 // The letters in the order the Sort By and Group Content submenus list them: newest first, by
 // title; a folder per game, all in one list.

@@ -90,6 +90,12 @@ class BarDisplay
      */
     virtual Answer AskToStop(const std::string &question) = 0;
     /**
+     * Asks in place of the bar whether to replace a save, with No focused, as nothing is lost by
+     * it; Resume() shows the bar again.
+     * @return the answer, once given
+     */
+    virtual Answer AskToReplace(const std::string &question) = 0;
+    /**
      * Shows an error in place of the bar and waits until the user closes it, with the back button
      * only, as the Saved Data Utility's errors close.
      */

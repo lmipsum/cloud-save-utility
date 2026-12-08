@@ -2,8 +2,8 @@
 // A text file of the app's, read a line at a time and a part at a time: its row index and its list
 // files grow with the saves in the cloud, and the VSH's heap is no place for one whole.
 
-#ifndef OWNS_FILE_LINES_H
-#define OWNS_FILE_LINES_H
+#ifndef CSU_FILE_LINES_H
+#define CSU_FILE_LINES_H
 
 #include <stddef.h>
 

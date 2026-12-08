@@ -4,8 +4,8 @@
 // lists have none of it (measured): the launcher makes one of its own, on explore_plugin's pages,
 // whose widgets go with those pages.
 
-#ifndef OWNS_CONTENT_INFO_H
-#define OWNS_CONTENT_INFO_H
+#ifndef CSU_CONTENT_INFO_H
+#define CSU_CONTENT_INFO_H
 
 // The panel's parts a save row fills (explore_plugin 0x11ec58, 0x11ecd4).
 #define CONTENT_INFO_SUBTITLE_PART 3

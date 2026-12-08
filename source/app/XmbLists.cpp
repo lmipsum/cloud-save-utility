@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/XmbLists.h"
 
+#include "app/SavedDataUtilityRow.h"
+#include "app/XmbCategory.h"
+
 #include "sync/GameName.h"
 
 #include "cloud_storage_name.h"
+#include "csu_paths.h"
 #include "save_folder_name.h"
 
 #include <algorithm>
@@ -15,37 +19,37 @@
 namespace
 {
 // The view of a list file that the XMB opens.
-const char kFolderView[] = "owns_folder_view";
-const char kMenuView[] = "owns_menu_view";
-const char kSavesView[] = "owns_saves_view";
-const char kCloudKey[] = "owns_cloud";
-// The row that copies the console's saves to the cloud, which the launcher plugin takes X on.
-const char kUploadKey[] = "owns_upload";
-const char kGameKeyPrefix[] = "owns_game_";
+const char kMenuView[] = "csu_menu_view";
+const char kSavesView[] = "csu_saves_view";
+const char kCloudKey[] = "csu_cloud";
+// The folder of the console's own saves, the system's Saved Data Utility.
+const char kLocalKey[] = "csu_local";
+const char kGameKeyPrefix[] = "csu_game_";
 const char kGameViewSuffix[] = "_view";
-const char kSaveKeyPrefix[] = "owns_save_";
-// The key of the app's folder in category_game.xml, which tells it is there already.
-const char kCategoryKey[] = "owns_root";
-// The Saved Data Utility for PS3 saves in category_game.xml; the folder goes after it.
-const char kSavedDataUtilityKey[] = "key=\"seg_sdps3\"";
+const char kSaveKeyPrefix[] = "csu_save_";
 // The folder is named like the system's Saved Data Utility, beside which it is.
 const char kFolderTitle[] = "Cloud Save Utility";
 // The system's own texts, by their names in the Game column's resources, which the XMB shows in the
-// system's language; only the USB row's description has none like it.
+// system's language.
 const char kSyncRsc[] = "msg_sync_with_server";
-const char kUsbRsc[] = "msg_usb";
 const char kSignInRsc[] = "msg_signin";
 const char kSignOutRsc[] = "msg_signout";
-const char kUsbInfo[] = "Uploads the saves on a USB drive to your Google Drive.";
-// The row that copies the console's saves to the cloud.
-const char kUploadTitle[] = "Copy to " CLOUD_STORAGE_NAME;
-// The system's icons, from those the Game column can show: the rows' own; a downloaded save
-// without an icon of its own, which the folders of the saves in the cloud and of each game share;
-// and a save only in the cloud, which the Cloud Save Utility folder and the row that asks for
-// webMAN share.
+// The folder of the console's own saves; the user's own name for it.
+const char kLocalTitle[] = "Local Storage";
+// The sync row's description; no text of the system's tells it.
+const char kSyncInfo[] = "Syncs your saved data with Google Drive.";
+// The row that takes the app's part of the system off the console, before the user deletes the app.
+const char kUninstallTitle[] = "Uninstall Cloud Save Utility";
+const char kUninstallInfo[] = "Removes Cloud Save Utility's XMB entries and helper from this PS3.";
+// The system's icons, by their names in explore_plugin's resources (explore_plugin_full.rco), where
+// the XMB looks an icon_rsc up; a name not there shows no icon (measured on RPCS3). Only names a
+// stock firmware has: a custom firmware adds its own. The rows' own; a downloaded save without an
+// icon of its own, which a game's folder none of whose listed saves has one shares; and a save
+// only in the cloud, which the row that asks for webMAN shares. The app's folder and its Cloud
+// Storage row show the app's own pictures (XmbPlace::folderIcon, XmbPlace::cloudIcon).
 const char kSyncIcon[] = "tex_loading_icon";
-const char kUsbIcon[] = "item_tex_usb_connection";
 const char kAccountIcon[] = "tex_Avatar_Default";
+const char kUninstallIcon[] = "item_tex_cam_icon";
 const char kDownloadedIcon[] = "item_tex_ps3util";
 const char kInCloudIcon[] = "tex_album_icon";
 // The icon file of a save folder.
@@ -72,18 +76,6 @@ const XmbGroup kGroups[] = {XmbGroup::ByTitle, XmbGroup::All};
 const char kSortLetters[] = "dt";
 const char kGroupLetters[] = "ta";
 const XmbView kDefaultView{XmbSort::DateNewest, XmbGroup::ByTitle};
-// The variants' names: a stem, the view's letters and the suffix make them as long as the files of
-// the lists' own names.
-const char kMenuVariantStem[] = "owns_m_";
-const char kSavesVariantStem[] = "owns_sa_";
-const char kGamesVariantStem[] = "owns_ga_";
-const char kListSuffix[] = ".xml";
-// The views of the saves to choose several from: the stem, the sort's letter, and for a game's
-// saves the separator and the game's ID.
-const char kSelectViewStem[] = "owns_select_";
-// The one file all selection views were in before each had its own.
-const char kLegacySelectFile[] = "owns_select.xml";
-const char kSelectGameSeparator = '_';
 // The Saved Data Utility's row class and the keys it reads: the title, the subtitle, and the
 // folder and the save folder's name it loads the save's ICON0.PNG from.
 const char kSelectClass[] = "type:x-xcb/savedata-ps3delegate";
@@ -94,7 +86,6 @@ const char kSelectName[] = "Ps3SaveData:Common.fileName";
 // The rows' index: what tells a game's row from a save's, and what separates the fields.
 const char kGameRecord[] = "G";
 const char kCloudRecord[] = "C";
-const char kUploadRecord[] = "U";
 const char kSaveRecord[] = "S";
 const char kFieldSeparator = '\t';
 
@@ -116,10 +107,13 @@ char GroupLetter(XmbGroup group)
     return kGroupLetters[static_cast<std::size_t>(group)];
 }
 
-/** A variant's name: its stem, the view's letters and the suffix. */
+/**
+ * A variant's name: its stem, the view's letters and the suffix, which make it as long as the file
+ * of the lists' own name.
+ */
 std::string VariantName(const char *stem, XmbSort sort, XmbGroup group)
 {
-    return stem + std::string(1, SortLetter(sort)) + GroupLetter(group) + kListSuffix;
+    return stem + std::string(1, SortLetter(sort)) + GroupLetter(group) + CSU_LIST_SUFFIX;
 }
 
 /** A text as an XML attribute or element holds it. */
@@ -217,15 +211,15 @@ std::string Document(const std::string &views)
 
 /**
  * The menu's rows but the folder of the saves in the cloud, which opens another file in each view.
- * The folder comes after the row that asks for webMAN, then the row that copies the console's saves
- * to the cloud, then the rows that act.
+ * The folder comes after the row that asks for webMAN, then the folder of the console's own saves,
+ * then the rows that act.
  */
 struct MenuRows
 {
     std::string tables;
     std::string leadingItems;
     bool cloud;
-    std::string uploadItem;
+    std::string localItem;
     std::string actionItems;
 };
 
@@ -237,8 +231,9 @@ MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool webman,
                       const std::string &freeSpace, std::vector<XmbScript> &scripts)
 {
     MenuRows rows{std::string(), std::string(), signedIn, std::string(), std::string()};
-    // A row's title is a system text; its description, when it has one, is the app's own.
-    const auto addAction = [&](const char *key, const char *icon, const char *title,
+    // A row's title is a system text, but the uninstall row's; its description, when it has one, is
+    // the app's own.
+    const auto addAction = [&](const char *key, const char *icon, const std::string &titlePair,
                                const char *info, const char *action)
     {
         if (!webman)
@@ -246,33 +241,40 @@ MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool webman,
             return;
         }
         const std::string described = info != nullptr ? Pair("info", info) : std::string();
-        rows.tables += Table(key, Pair("icon_rsc", icon) + Pair("title_rsc", title) + described +
-                                      ActionPairs(place, key));
+        rows.tables +=
+            Table(key, Pair("icon_rsc", icon) + titlePair + described + ActionPairs(place, key));
         rows.actionItems += ActionItem(key);
         scripts.push_back(XmbScript{key, action});
     };
     if (!webman)
     {
-        rows.tables += Table("owns_webman",
-                             Pair("icon_rsc", kInCloudIcon) + Pair("title", "Install webMAN MOD") +
-                                 Pair("info", "The rows here need it to start Own Storage."));
-        rows.leadingItems += ActionItem("owns_webman");
+        rows.tables += Table(
+            "csu_webman", Pair("icon_rsc", kInCloudIcon) + Pair("title", "Install webMAN MOD") +
+                              Pair("info", "The rows here need it to start Cloud Save Utility."));
+        rows.leadingItems += ActionItem("csu_webman");
     }
+    // Last, signed in or not, as nothing of the cloud is needed to take the app off the console.
+    const auto addUninstall = [&]()
+    {
+        addAction("csu_uninstall", kUninstallIcon, Pair("title", kUninstallTitle), kUninstallInfo,
+                  xmbUninstall);
+    };
     if (!signedIn)
     {
-        addAction("owns_signin", kAccountIcon, kSignInRsc, nullptr, xmbSignIn);
+        addAction("csu_signin", kAccountIcon, Pair("title_rsc", kSignInRsc), nullptr, xmbSignIn);
+        addUninstall();
         return rows;
     }
     const std::string free = freeSpace.empty() ? std::string() : Pair("info", freeSpace);
-    rows.tables += Table(kCloudKey, Pair("icon_rsc", kDownloadedIcon) +
-                                        Pair("title", CLOUD_STORAGE_NAME) + free);
-    // It starts nothing through webMAN: the launcher plugin takes X on it.
     rows.tables +=
-        Table(kUploadKey, Pair("icon_rsc", kDownloadedIcon) + Pair("title", kUploadTitle));
-    rows.uploadItem = ActionItem(kUploadKey);
-    addAction("owns_sync", kSyncIcon, kSyncRsc, nullptr, xmbSync);
-    addAction("owns_usb", kUsbIcon, kUsbRsc, kUsbInfo, xmbUsbImport);
-    addAction("owns_signout", kAccountIcon, kSignOutRsc, nullptr, xmbSignOut);
+        Table(kCloudKey, Pair("icon", place.cloudIcon) + Pair("title", CLOUD_STORAGE_NAME) + free);
+    // The system's own Saved Data Utility, under the user's name for it: the launcher plugin's hook
+    // gives its save rows' Options menu the app's copies to the cloud (plugin/launcher sdu_hook.h).
+    rows.tables += Table(kLocalKey, Pair("title", kLocalTitle) + SavedDataUtilityPairs());
+    rows.localItem = SavedDataUtilityItem(kLocalKey);
+    addAction("csu_sync", kSyncIcon, Pair("title_rsc", kSyncRsc), kSyncInfo, xmbSync);
+    addAction("csu_signout", kAccountIcon, Pair("title_rsc", kSignOutRsc), nullptr, xmbSignOut);
+    addUninstall();
     return rows;
 }
 
@@ -283,7 +285,7 @@ std::string MenuDocument(const XmbPlace &place, const MenuRows &rows, const std:
                                   ? FolderItem(kCloudKey, ViewSource(place, savesFile, kSavesView))
                                   : std::string();
     return Document(View(kMenuView, rows.tables,
-                         rows.leadingItems + cloud + rows.uploadItem + rows.actionItems));
+                         rows.leadingItems + cloud + rows.localItem + rows.actionItems));
 }
 
 /** A save's row, and the key it has in every view. */
@@ -378,6 +380,19 @@ std::string GamesDocument(const std::vector<GameRow> &games, XmbSort sort)
     return Document(views);
 }
 
+/** The icon of a game's folder: the first of its saves' own icons; empty when none has one. */
+std::string FolderIcon(const std::vector<SaveRow> &saves)
+{
+    for (const SaveRow &save : saves)
+    {
+        if (!save.save->icon.empty())
+        {
+            return save.save->icon;
+        }
+    }
+    return std::string();
+}
+
 /**
  * The file of the saves in the cloud in a view: a folder per game by title, which opens the game's
  * view in a file of each game's saves, or all saves in one list.
@@ -396,11 +411,14 @@ std::string SavesDocument(const XmbPlace &place, const std::vector<GameRow> &gam
     }
     std::string tables;
     std::string items;
+    // A game's folder shows the icon of the first of its saves it lists that has one, as the Saved
+    // Data Utility's folder of a game's saves shows a save's icon (the launcher frames it).
     for (const GameRow &game : games)
     {
-        tables += Table(game.key, Pair("icon_rsc", kDownloadedIcon) +
-                                      Pair("title", CutText(game.game->title, kTitleMaxBytes)) +
-                                      Pair("info", CutText(GameInfo(*game.game), kInfoMaxBytes)));
+        tables +=
+            Table(game.key, IconPair(FolderIcon(Sorted(game.saves, view.sort)), kDownloadedIcon) +
+                                Pair("title", CutText(game.game->title, kTitleMaxBytes)) +
+                                Pair("info", CutText(GameInfo(*game.game), kInfoMaxBytes)));
         items += FolderItem(game.key, ViewSource(place, gamesFile, game.key + kGameViewSuffix));
     }
     return Document(View(kSavesView, tables, items));
@@ -420,7 +438,7 @@ std::string SelectIconDirectory(const XmbPlace &place, const XmbSave &save)
     {
         return save.icon.substr(0, save.icon.size() - inSaveFolder.size());
     }
-    return place.directory.substr(0, place.directory.size() - 1);
+    return WithoutTrailingSlash(place.directory);
 }
 
 /**
@@ -466,7 +484,7 @@ void AddSelectFiles(const XmbPlace &place, const std::vector<GameRow> &games,
     for (const XmbSort sort : kSorts)
     {
         const std::string view = XmbSelectView(sort);
-        add(view + kListSuffix, Document(SelectView(place, view, Sorted(all, sort))));
+        add(view + CSU_LIST_SUFFIX, Document(SelectView(place, view, Sorted(all, sort))));
         for (const GameRow &game : games)
         {
             // The game's ID names a file; one no save folder name could start with names none.
@@ -476,7 +494,7 @@ void AddSelectFiles(const XmbPlace &place, const std::vector<GameRow> &games,
                 continue;
             }
             const std::string gameView = XmbSelectView(sort, titleId);
-            add(gameView + kListSuffix,
+            add(gameView + CSU_LIST_SUFFIX,
                 Document(SelectView(place, gameView, Sorted(game.saves, sort))));
         }
     }
@@ -528,10 +546,7 @@ std::string IndexLine(const std::vector<IndexText> &fields)
     return line + "\n";
 }
 
-/**
- * The saves in the cloud's own row, which the plugin finds by its key alone, as the upload row's:
- * no title is kept.
- */
+/** The saves in the cloud's own row, which the plugin finds by its key alone: no title is kept. */
 std::string CloudIndexLine(const std::string &freeSpace)
 {
     const std::string cloudKind = kCloudRecord;
@@ -540,18 +555,6 @@ std::string CloudIndexLine(const std::string &freeSpace)
                       {std::string(), kNameMaxBytes},
                       {std::string(), kTitleMaxBytes},
                       {freeSpace, kInfoMaxBytes}});
-}
-
-/** The row that copies the console's saves to the cloud: found by its key, as the system names it.
- */
-std::string UploadIndexLine()
-{
-    const std::string uploadKind = kUploadRecord;
-    return IndexLine({{uploadKind, kNameMaxBytes},
-                      {kUploadKey, kNameMaxBytes},
-                      {std::string(), kNameMaxBytes},
-                      {std::string(), kTitleMaxBytes},
-                      {std::string(), kInfoMaxBytes}});
 }
 
 /** The rows' index of the games and their saves, as xmbRowsFile tells it. */
@@ -622,34 +625,33 @@ XmbView ParseXmbView(const std::string &text)
 
 std::string XmbMenuVariant(const XmbView &view)
 {
-    return VariantName(kMenuVariantStem, view.sort, view.group);
+    return VariantName(CSU_MENU_LIST_STEM, view.sort, view.group);
 }
 
 std::string XmbSavesVariant(const XmbView &view)
 {
-    return VariantName(kSavesVariantStem, view.sort, view.group);
+    return VariantName(CSU_SAVES_LIST_STEM, view.sort, view.group);
 }
 
 std::string XmbGamesVariant(XmbSort sort)
 {
-    return VariantName(kGamesVariantStem, sort, XmbGroup::ByTitle);
+    return VariantName(CSU_GAMES_LIST_STEM, sort, XmbGroup::ByTitle);
 }
 
 std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
                                        const XmbLists &lists)
 {
     // The names the lists make in a view's or a game's turn; the rest are the same in every lists.
-    const char *const stems[] = {kMenuVariantStem, kSavesVariantStem, kGamesVariantStem,
-                                 kSelectViewStem};
-    const std::string suffix(kListSuffix);
+    const char *const stems[] = {CSU_MENU_LIST_STEM, CSU_SAVES_LIST_STEM, CSU_GAMES_LIST_STEM,
+                                 CSU_SELECT_VIEW_STEM};
+    const std::string suffix(CSU_LIST_SUFFIX);
     std::vector<std::string> stale;
     for (const std::string &name : present)
     {
         const bool listFile = name.size() > suffix.size() &&
                               name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
         const bool ours = std::any_of(std::begin(stems), std::end(stems), [&name](const char *stem)
-                                      { return name.compare(0, std::strlen(stem), stem) == 0; }) ||
-                          name == kLegacySelectFile;
+                                      { return name.compare(0, std::strlen(stem), stem) == 0; });
         const bool current =
             std::any_of(lists.files.begin(), lists.files.end(),
                         [&name](const XmbFile &file) { return file.name == name; });
@@ -661,10 +663,27 @@ std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
     return stale;
 }
 
+std::vector<std::string> AppXmbFiles(const std::vector<std::string> &present)
+{
+    // Every file of the lists' naming is stale to lists that have none.
+    std::vector<std::string> own = StaleXmbFiles(present, XmbLists());
+    const char *const fixed[] = {xmbFolderFile, xmbMenuFile, xmbSavesFile, xmbGamesFile,
+                                 xmbRowsFile};
+    for (const std::string &name : present)
+    {
+        if (std::any_of(std::begin(fixed), std::end(fixed),
+                        [&name](const char *file) { return name == file; }))
+        {
+            own.push_back(name);
+        }
+    }
+    return own;
+}
+
 std::string XmbSelectView(XmbSort sort, const std::string &titleId)
 {
-    const std::string all = kSelectViewStem + std::string(1, SortLetter(sort));
-    return titleId.empty() ? all : all + kSelectGameSeparator + titleId;
+    const std::string all = CSU_SELECT_VIEW_STEM + std::string(1, SortLetter(sort));
+    return titleId.empty() ? all : all + CSU_SELECT_GAME_SEPARATOR + titleId;
 }
 
 XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool webman,
@@ -694,16 +713,15 @@ XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool webman,
     add(xmbSavesFile, SavesDocument(place, rows, chosen, xmbGamesFile));
     add(xmbMenuFile, MenuDocument(place, menu, xmbSavesFile));
     add(xmbFolderFile,
-        Document(
-            View(kFolderView,
-                 Table("owns_folder", Pair("icon_rsc", kInCloudIcon) + Pair("title", kFolderTitle) +
-                                          (signedIn && !account.empty()
-                                               ? Pair("info", CutText(account, kInfoMaxBytes))
-                                               : std::string())),
-                 FolderItem("owns_folder", ViewSource(place, xmbMenuFile, kMenuView)))));
+        Document(View(
+            CSU_FOLDER_VIEW,
+            Table(CSU_FOLDER_KEY,
+                  Pair("icon", place.folderIcon) + Pair("title", kFolderTitle) +
+                      (signedIn && !account.empty() ? Pair("info", CutText(account, kInfoMaxBytes))
+                                                    : std::string())),
+            FolderItem(CSU_FOLDER_KEY, ViewSource(place, xmbMenuFile, kMenuView)))));
     AddSelectFiles(place, rows, add);
-    add(xmbRowsFile, (menu.cloud ? CloudIndexLine(freeSpace) + UploadIndexLine() : std::string()) +
-                         RowsIndex(rows));
+    add(xmbRowsFile, (menu.cloud ? CloudIndexLine(freeSpace) : std::string()) + RowsIndex(rows));
     return lists;
 }
 
@@ -718,43 +736,7 @@ std::string XmbScriptText(const XmbPlace &place, const XmbScript &script)
 
 std::string XmbCategoryEntry(const XmbPlace &place)
 {
-    return std::string("<Query class=\"type:x-xmb/folder-pixmap\" key=\"") + kCategoryKey +
-           "\" src=\"" + Escaped(ViewSource(place, xmbFolderFile, kFolderView)) + "\"/>";
-}
-
-bool AddXmbCategoryEntry(std::string &category, const std::string &entry)
-{
-    if (category.find(std::string("key=\"") + kCategoryKey + "\"") != std::string::npos)
-    {
-        return false;
-    }
-    const std::string line = (category.find("\r\n") != std::string::npos ? "\r\n" : "\n") +
-                             std::string("\t\t\t") + entry;
-    bool added = false;
-    // Every view of the Game column that lists the utility, as the XMB shows one or another.
-    for (std::size_t utility = category.find(kSavedDataUtilityKey); utility != std::string::npos;
-         utility = category.find(kSavedDataUtilityKey, utility + 1))
-    {
-        const std::size_t end = category.find("/>", utility);
-        if (end != std::string::npos)
-        {
-            category.insert(end + 2, line);
-            added = true;
-        }
-    }
-    if (added)
-    {
-        return true;
-    }
-    const std::size_t root = category.find("<View id=\"root\">");
-    const std::size_t items =
-        root == std::string::npos ? std::string::npos : category.find("<Items>", root);
-    if (items == std::string::npos)
-    {
-        return false;
-    }
-    category.insert(items + std::string("<Items>").size(), line);
-    return true;
+    return XmbCategoryElement(Escaped(ViewSource(place, xmbFolderFile, CSU_FOLDER_VIEW)));
 }
 
 std::vector<XmbGame> XmbGames(SaveBrowser &browser, const LocalStorage &storage,
@@ -776,7 +758,7 @@ std::vector<XmbGame> XmbGames(SaveBrowser &browser, const LocalStorage &storage,
                                 ? name
                                 : CutText(cloudSave.texts.subtitle, kSubtitleMaxBytes);
             save.updated = ShownTime(cloudSave.modified, style);
-            save.size = ShownSize(cloudSave.size);
+            save.size = SizeText(cloudSave.size);
             // As the Saved Data Utility's save rows show a save: when it was stored, two spaces,
             // its size; the sub-title shows in the info panel. The game's ID is on its folder's
             // row.

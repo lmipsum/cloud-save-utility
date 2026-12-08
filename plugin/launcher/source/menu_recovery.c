@@ -13,12 +13,13 @@
 
 #include "batch_flow.h"
 #include "button_hints.h"
+#include "explore_menu_look.h"
 #include "heap_address.h"
 #include "menu_release.h"
 #include "option_menu_close.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_text.h"
 #include "paf.h"
 #include "vshcommon.h"
 #include "xmb_backdrop.h"
@@ -27,21 +28,23 @@
 // What is known of a vsh::MessageDialog's size: its vtable word.
 #define MESSAGE_DIALOG_BYTES 4
 
-/** Takes away the dialog the view left open, which OWNS_DIALOG_OPEN names. */
+/** Takes away the dialog the view left open, which CSU_DIALOG_OPEN names. */
 static void hide_dialog(void)
 {
-    void *dialog = heap_address_read(OWNS_DIALOG_OPEN, MESSAGE_DIALOG_BYTES);
-    cellFsUnlink(OWNS_DIALOG_OPEN);
+    void *dialog = heap_address_read(CSU_DIALOG_OPEN, MESSAGE_DIALOG_BYTES);
+    cellFsUnlink(CSU_DIALOG_OPEN);
     if (dialog != NULL)
     {
         MessageDialog_HideDelete(dialog);
-        owns_log_value("dialog taken away", (uint32_t)(uintptr_t)dialog);
+        csu_log_value("dialog taken away", (uint32_t)(uintptr_t)dialog);
     }
 }
 
 void menu_recover(void)
 {
     hide_dialog();
+    // Before the closes below, whose own hide of the look then finds none to change.
+    explore_menu_look_drop();
     // A batch's own dialogs and list go with it; it is freed a whole round later (batch_ended.h).
     // A flow that paf's job ended meanwhile is still named open until batch_flow_end takes its
     // file away; it is taken down, released and handed over already, and twice would free it twice.
@@ -50,16 +53,16 @@ void menu_recover(void)
     {
         batch_flow_take_down(flow);
     }
-    const int view = View_Find(OWNS_MENU_VIEW);
+    const int view = View_Find(CSU_MENU_VIEW);
     if (view != 0)
     {
         option_menu_close(view);
-        View_PageClose(view, OWNS_DIALOG_PAGE);
-        View_PageClose(view, OWNS_DELETE_PAGE);
-        View_PageClose(view, OWNS_INFO_PAGE);
-        View_PageClose(view, OWNS_CONFLICT_PAGE);
-        View_PageClose(view, OWNS_FRAME_PAGE);
-        View_PageClose(view, OWNS_LIST_PAGE);
+        View_PageClose(view, CSU_DIALOG_PAGE);
+        View_PageClose(view, CSU_DELETE_PAGE);
+        View_PageClose(view, CSU_INFO_PAGE);
+        View_PageClose(view, CSU_CONFLICT_PAGE);
+        View_PageClose(view, CSU_FRAME_PAGE);
+        View_PageClose(view, CSU_LIST_PAGE);
     }
     if (flow != NULL)
     {
@@ -71,7 +74,7 @@ void menu_recover(void)
     xmb_backdrop_clear(XMB_BACKDROP_INFO);
     xmb_backdrop_clear(XMB_BACKDROP_UTILITY);
     xmb_state_restore();
-    cellFsUnlink(OWNS_MENU_TARGET);
+    cellFsUnlink(CSU_MENU_TARGET);
     if (view != 0)
     {
         menu_release_request(MENU_RELEASE_ONLY);

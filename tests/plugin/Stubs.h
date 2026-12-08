@@ -2,8 +2,9 @@
 // The console's file calls and the VSH's allocator for the plugins' code on the PC, with what a
 // test needs to see: a console path such as /dev_hdd0/... is a file under a folder of the PC's,
 // reads can come in small parts, and the allocator counts its blocks and bytes.
-#ifndef OWNS_TEST_STUBS_H
-#define OWNS_TEST_STUBS_H
+
+#ifndef CSU_TEST_STUBS_H
+#define CSU_TEST_STUBS_H
 
 #include <stddef.h>
 

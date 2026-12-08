@@ -2,8 +2,8 @@
 // What the conflict page (conflict_page.h) needs done on the flow's tick (batch_tick.h): its
 // button column is placed by its labels' widths, which paf measures only after the page shows.
 
-#ifndef OWNS_CONFLICT_TICK_H
-#define OWNS_CONFLICT_TICK_H
+#ifndef CSU_CONFLICT_TICK_H
+#define CSU_CONFLICT_TICK_H
 
 #include "batch_flow.h"
 

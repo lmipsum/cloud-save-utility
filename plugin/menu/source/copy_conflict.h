@@ -2,15 +2,15 @@
 // What a copy does with a save the destination has under the same name already, as the Saved Data
 // Utility decides it per destination.
 
-#ifndef OWNS_COPY_CONFLICT_H
-#define OWNS_COPY_CONFLICT_H
+#ifndef CSU_COPY_CONFLICT_H
+#define CSU_COPY_CONFLICT_H
 
 #include "destination.h"
 #include "save_batch.h"
 
 /**
  * Whether a save of a batch conflicts at the destination: the destination has one under the same
- * name. The system refuses it at another user, whoever owns the save; its rule for a USB device and
+ * name. The system refuses it at another user, whoever has the save; its rule for a USB device and
  * for the logged-in user is not traced yet, so they refuse it too. The cloud takes a save of the
  * user's over its own once the user chose so on the conflict page (conflict_page.h).
  */

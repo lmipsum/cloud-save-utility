@@ -4,8 +4,8 @@
 // them, so that no path, line or markup can hide in one. A game's ID keeps to it too. C and C++
 // include it alike.
 
-#ifndef OWNS_SAVE_FOLDER_NAME_H
-#define OWNS_SAVE_FOLDER_NAME_H
+#ifndef CSU_SAVE_FOLDER_NAME_H
+#define CSU_SAVE_FOLDER_NAME_H
 
 #include <stddef.h>
 

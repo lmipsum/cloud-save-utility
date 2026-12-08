@@ -16,7 +16,7 @@ const std::string jsonMime = "application/json";
  * The property of a stored file that marks it as kept in the cloud only: no sync downloads it
  * by itself. Public, so a sign-in with a Google client of the user's own sees it too.
  */
-const std::string cloudOnlyProperty = "ownStorageCloudOnly";
+const std::string cloudOnlyProperty = "cloudSaveUtilityCloudOnly";
 /** What cloudOnlyProperty holds on a file with the mark, and on one without. */
 const std::string cloudOnlyMarked = "yes";
 const std::string cloudOnlyUnmarked = "no";

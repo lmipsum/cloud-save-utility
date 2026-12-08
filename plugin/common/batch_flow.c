@@ -7,9 +7,10 @@
 #include "batch_ended.h"
 #include "button_hints.h"
 #include "heap_address.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_text.h"
+#include "pad.h"
 #include "paf.h"
 #include "paf_surface.h"
 #include "row_info.h"
@@ -70,11 +71,12 @@ batch_flow *batch_flow_start(int view, enum batch_kind kind, save_batch *saves)
     flow->kind = kind;
     flow->saves = saves;
     flow->info_row = -1;
+    flow->pad = pad_kept();
     // Kept only once it is whole: the launcher's thread may read it from then on (recovery).
-    if (!heap_address_write(OWNS_BATCH_OPEN, flow))
+    if (!heap_address_write(CSU_BATCH_OPEN, flow))
     {
-        owns_log("batch not kept");
-        cellFsUnlink(OWNS_BATCH_OPEN);
+        csu_log("batch not kept");
+        cellFsUnlink(CSU_BATCH_OPEN);
         vsh_delete(flow);
         save_batch_free(saves);
         return NULL;
@@ -95,17 +97,27 @@ void batch_flow_hide_xmb_list(const batch_flow *flow)
 
 batch_flow *batch_flow_open(void)
 {
-    return read_flow(OWNS_BATCH_OPEN);
+    return read_flow(CSU_BATCH_OPEN);
 }
 
 void batch_flow_take_down(batch_flow *flow)
 {
     // No timer of the flow may come after it is freed.
-    void *list_page = View_FindWidget(flow->view, OWNS_LIST_PAGE);
+    void *list_page = View_FindWidget(flow->view, CSU_LIST_PAGE);
     if (list_page != NULL)
     {
         PhHandler_KillTimerCB(list_page, BATCH_TICK_TIMER);
+        PhHandler_KillTimerCB(list_page, BATCH_FINISH_TIMER);
     }
+    // An answered dialog still fading calls no handler of the menu once it is deleted, and lays
+    // nothing out.
+    if (flow->question.answered != NULL)
+    {
+        MessageDialog_SetDeleteHandler(flow->question.answered, NULL, NULL);
+        flow->question.answered = NULL;
+    }
+    flow->overwrite.dialog = NULL;
+    flow->question.waiting = 0;
     row_info_close(flow);
     if (flow->dialog != NULL)
     {
@@ -122,11 +134,6 @@ void batch_flow_take_down(batch_flow *flow)
     {
         MessageDialog_HideDelete(flow->frame);
         flow->frame = NULL;
-    }
-    if (flow->destination_file[0] != '\0')
-    {
-        cellFsUnlink(flow->destination_file);
-        flow->destination_file[0] = '\0';
     }
     // The thumbnail lets go of its icon; it goes with its page, before its pool is freed.
     if (flow->thumbnail != NULL)
@@ -161,7 +168,7 @@ void batch_flow_end(batch_flow *flow)
     // A file of its own, so that a flow that ends before the launcher freed the last one is freed
     // too. Not handed over, it is lost rather than left to seem open.
     batch_ended_hand_over(flow);
-    cellFsUnlink(OWNS_BATCH_OPEN);
+    cellFsUnlink(CSU_BATCH_OPEN);
 }
 
 void batch_flow_free_ended(void)
@@ -171,6 +178,6 @@ void batch_flow_free_ended(void)
 
 void batch_flow_forget(void)
 {
-    cellFsUnlink(OWNS_BATCH_OPEN);
+    cellFsUnlink(CSU_BATCH_OPEN);
     batch_ended_forget();
 }

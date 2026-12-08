@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Setting a text part of a paf widget, as explore_plugin sets its lists' row texts.
 
-#ifndef OWNS_WIDGET_TEXT_H
-#define OWNS_WIDGET_TEXT_H
+#ifndef CSU_WIDGET_TEXT_H
+#define CSU_WIDGET_TEXT_H
 
 #include "vsh_types.h"
 

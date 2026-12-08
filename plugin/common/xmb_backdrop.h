@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The XMB as a full-screen page's backdrop, as explore_plugin's Information shows it.
 
-#ifndef OWNS_XMB_BACKDROP_H
-#define OWNS_XMB_BACKDROP_H
+#ifndef CSU_XMB_BACKDROP_H
+#define CSU_XMB_BACKDROP_H
 
 /** The XMB's looks behind a full-screen page, as xmb_plugin's display mode sets them. */
 enum xmb_backdrop
@@ -11,6 +11,9 @@ enum xmb_backdrop
     XMB_BACKDROP_INFO,
     // The Saved Data Utility's pages, its delete question among them.
     XMB_BACKDROP_UTILITY,
+    // The wallpaper alone, without the XMB's items: the Saved Data Utility's question whether to
+    // overwrite the save its copy of one save finds at the destination.
+    XMB_BACKDROP_NONE,
 };
 
 /**

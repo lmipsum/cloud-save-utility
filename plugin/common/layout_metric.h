@@ -4,8 +4,8 @@
 // as the system's RCOs and plugins write them, names a size in its lower half and a step in its
 // upper half, the step counting as many times as its offset says.
 
-#ifndef OWNS_LAYOUT_METRIC_H
-#define OWNS_LAYOUT_METRIC_H
+#ifndef CSU_LAYOUT_METRIC_H
+#define CSU_LAYOUT_METRIC_H
 
 #include <stdint.h>
 

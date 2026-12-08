@@ -5,8 +5,8 @@
 // file cannot hold them in the form the row reads; and the panel is laid out only once paf has
 // measured its labels.
 
-#ifndef OWNS_SELECT_TICK_H
-#define OWNS_SELECT_TICK_H
+#ifndef CSU_SELECT_TICK_H
+#define CSU_SELECT_TICK_H
 
 #include "batch_flow.h"
 

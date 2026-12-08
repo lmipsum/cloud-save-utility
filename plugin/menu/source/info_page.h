@@ -2,8 +2,8 @@
 // The save menu's full-screen information page, as explore_plugin's Information shows a save:
 // a label and a value a row, over the XMB's wallpaper.
 
-#ifndef OWNS_INFO_PAGE_H
-#define OWNS_INFO_PAGE_H
+#ifndef CSU_INFO_PAGE_H
+#define CSU_INFO_PAGE_H
 
 #include "menu_text.h"
 #include "xmb_backdrop.h"
@@ -18,7 +18,7 @@ typedef struct
 
 /**
  * Opens the page on the view with its rows, the XMB behind it as the backdrop says, and its list
- * focused; the page's Owns::cbInfoCancel, or a question's answer, closes it.
+ * focused; the page's Csu::cbInfoCancel, or a question's answer, closes it.
  * @return 1 when it opened; else nothing is shown
  */
 int info_page_open(int view, const info_row *rows, int count, enum xmb_backdrop backdrop);

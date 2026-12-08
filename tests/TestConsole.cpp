@@ -54,7 +54,7 @@ void RemoveTree(const std::string &path)
 
 TestConsole::TestConsole()
 {
-    char pattern[] = "/tmp/own-storage-test-XXXXXX";
+    char pattern[] = "/tmp/cloud-save-utility-test-XXXXXX";
     if (mkdtemp(pattern) == nullptr)
     {
         throw std::runtime_error("cannot create a temporary directory");
@@ -95,9 +95,28 @@ void TestConsole::MakeDirectories(const std::string &path)
     MakePcDirectories(Map(path));
 }
 
+bool TestConsole::Rename(const std::string &from, const std::string &to)
+{
+    if (to == m_failingRename || Exists(to) || !Exists(from))
+    {
+        return false;
+    }
+    return std::rename(Map(from).c_str(), Map(to).c_str()) == 0;
+}
+
+void TestConsole::FailRenamesTo(const std::string &path)
+{
+    m_failingRename = path;
+}
+
 void TestConsole::RemoveDirectory(const std::string &path)
 {
     rmdir(Map(path).c_str());
+}
+
+void TestConsole::ForgetFreeBytes()
+{
+    m_freeKnown = false;
 }
 
 void TestConsole::SetFreeBytes(unsigned long long bytes)

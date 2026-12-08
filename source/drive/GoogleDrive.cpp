@@ -41,7 +41,7 @@ const std::size_t kMaxLoggedReplyLength = 200;
 // resumable session.
 const long kMultipartUploadLimit = 5 * 1024 * 1024;
 // Separates metadata and content in a multipart upload; a file that holds it is uploaded resumable.
-const std::string kMultipartBoundary = "own_storage_part_7d1c4f0b9a2e";
+const std::string kMultipartBoundary = "cloud_save_utility_part_7d1c4f0b9a2e";
 
 /**
  * Quotes a value for the Drive query language, where ' ends a string and \ escapes.
@@ -270,7 +270,7 @@ QueuedRequest GoogleDrive::BuildFolderRequest(const std::string &title, const st
     request.body = BuildMetadata(FileToStore{title, std::string(), parentId, std::string(), false},
                                  folderMime);
     // A create sent twice makes two folders, so a lost answer is left to the next run, which
-    // looks up the Own Storage folder at every start.
+    // looks up the Cloud Save Utility folder at every start.
     request.retry = Retry::OnlyRefused;
     return request;
 }

@@ -2,8 +2,8 @@
 // The VSH's paf library, as the plugin modules import it by NID (stubs/paf/exports.yml). A view is
 // paf's handle of a loaded plugin; widgets are paf's objects, passed as they are.
 
-#ifndef OWNS_PAF_H
-#define OWNS_PAF_H
+#ifndef CSU_PAF_H
+#define CSU_PAF_H
 
 /** paf::View::Find: a loaded plugin's view; 0 when the plugin is not loaded. */
 int View_Find(const char *name);
@@ -63,6 +63,18 @@ void *PhXmList_GetItemWidget(void *list, int item);
  *         whether it was built
  */
 void *View_PageOpen(int view, const char *page, int a2, int a3, int priority, int a5, int a6);
+
+// The view's own draw priority, as explore_plugin opens its pages at.
+#define VIEW_OWN_PRIORITY (-1)
+
+/**
+ * Opens one of the view's RCO pages other than its first, at the view's own draw priority, as
+ * explore_plugin does: only the first is built as the view loads.
+ */
+static inline void view_page_open(int view, const char *page)
+{
+    View_PageOpen(view, page, 0, 0, VIEW_OWN_PRIORITY, 0, 0);
+}
 /** paf::View::PageClose: closes one of the view's pages, which destroys its widgets. */
 int View_PageClose(int view, const char *page);
 /** paf::View::PageActivate(void *): activates a page by its node, as View +0x180 keeps it. */
@@ -157,8 +169,21 @@ void PhWidget_SetObjectFlags(void *widget, int flags);
 /**
  * paf_8ABAE2F3, which the NID lists leave unnamed: a textured plane's constructor, as the Saved
  * Data Utility makes its thumbnail's stack (0x25210: 0x290 bytes from paf_new, a parent, NULL).
+ * The plane draws its texture in slices: the edges at their own size, the middle fitted to what
+ * is left, so a texture bigger than the plane loses its middle (measured on RPCS3).
+ */
+void PhSlicedPlane_ctor(void *plane, void *parent, void *appear);
+/**
+ * paf::PhPlane's constructor: a plane that draws its texture whole at the plane's size, as the
+ * Saved Data Utility makes the media and the arrow of its overwrite question (0x3cf44: 0x290 bytes
+ * from paf_new, a parent, NULL).
  */
 void PhPlane_ctor(void *plane, void *parent, void *appear);
+/**
+ * paf::PhText's constructor: a text as a child of a widget, as the Saved Data Utility makes the
+ * texts of its overwrite question (0x3d4d8: 0x2a4 bytes from paf_new, a parent, NULL).
+ */
+void PhText_ctor(void *text, void *parent, void *appear);
 /** paf::PhWidget::ReorderChildren: moves a child in its parent's drawing order next to another. */
 int PhWidget_ReorderChildren(void *parent, const void *child, const void *next_to, int flags);
 

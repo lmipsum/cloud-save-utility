@@ -27,12 +27,14 @@
 #include <sys/thread.h>
 
 #include "db_field.h"
+#include "destination_user.h"
 #include "heap_address.h"
 #include "mms_db.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_text.h"
 #include "save_folder_name.h"
+#include "savedata_keys.h"
 #include "vsh_types.h"
 
 // The database's entries, by their byte offsets in its table.
@@ -62,13 +64,6 @@ enum database_entry
 #define DEVICE "/dev_hdd0"
 #define HOME "/dev_hdd0/home/"
 #define SAVEDATA "/savedata"
-#define OWNER_KEY "Ps3SaveData:Common.owner"
-#define DIR_KEY "Ps3SaveData:Common.dirPath"
-#define ATTRIBUTE_KEY "Ps3SaveData:Ps3SaveData.attribute"
-#define BROKEN_KEY "Ps3SaveData:Ps3SaveData.broken"
-#define STATUS_KEY "Ps3SaveData:Common.stat.contentsStatus"
-#define NAME_KEY "Ps3SaveData:Common.fileName"
-#define SIZE_KEY "Ps3SaveData:Common.size"
 #define USER_DIGITS 8
 #define PATH_BYTES 64
 // As many records as ps3_savedata_plugin takes (0x25978), as many as its list shows.
@@ -83,9 +78,7 @@ enum database_entry
 // steps; a query is told by this word.
 #define STOP_WAIT_MICROSECONDS 6000000u
 #define WAIT_STEP_MICROSECONDS 10000u
-#define QUERY_MARK 0x6f777371u
-#define USER_FIRST 1
-#define USER_LAST 99999999
+#define QUERY_MARK 0x63737571u
 
 /** The device a query is run on. */
 typedef struct
@@ -121,7 +114,6 @@ typedef struct
 struct save_query
 {
     uint32_t mark;
-    int32_t user;
     /** The user's savedata folder, which the saves' folders are in, and their owner's text. */
     char folder[PATH_BYTES];
     char owner[USER_DIGITS + 1];
@@ -231,7 +223,7 @@ static int open_database(database *db)
     db->table = core != NULL ? xCB_GetInterface(core) : NULL;
     if (db->table == NULL)
     {
-        owns_log("no database interface");
+        csu_log("no database interface");
         return 0;
     }
     typedef int32_t (*connect)(void **connection);
@@ -279,17 +271,17 @@ static void close_database(database *db)
 static int add_conditions(const database *db, const save_query *query)
 {
     const condition conditions[] = {
-        {OWNER_KEY, KIND_EQUAL, query->owner, {0, 0}},
-        {DIR_KEY, KIND_STARTS_WITH, query->folder, {0, 0}},
-        {ATTRIBUTE_KEY, KIND_EQUAL, "0", {0, 0}},
-        {BROKEN_KEY, KIND_EQUAL, "0", {0, 0}},
-        {STATUS_KEY, KIND_EQUAL, "1", {0, 0}},
+        {SAVEDATA_KEY_OWNER, KIND_EQUAL, query->owner, {0, 0}},
+        {SAVEDATA_KEY_DIR_PATH, KIND_STARTS_WITH, query->folder, {0, 0}},
+        {SAVEDATA_KEY_ATTRIBUTE, KIND_EQUAL, "0", {0, 0}},
+        {SAVEDATA_KEY_BROKEN, KIND_EQUAL, "0", {0, 0}},
+        {SAVEDATA_KEY_STATUS, KIND_EQUAL, "1", {0, 0}},
     };
     for (size_t i = 0; i < sizeof conditions / sizeof conditions[0]; ++i)
     {
         if (call2(db, DB_ADD_CONDITION, db->conditions, &conditions[i]) != 0)
         {
-            owns_log_value("condition refused", (uint32_t)i);
+            csu_log_value("condition refused", (uint32_t)i);
             return 0;
         }
     }
@@ -313,11 +305,14 @@ static int run(save_query *query, const database *db)
     {
         // The callback may still come, into the query and its semaphore: both are kept.
         query->unanswered = 1;
-        owns_log("database's answer not come");
+        csu_log("database's answer not come");
         return 0;
     }
     sysSemDestroy(query->answered);
-    owns_log_value("database's answer", (uint32_t)query->answer);
+    if (answered && query->answer != 0)
+    {
+        csu_log_value("database's answer refused", (uint32_t)query->answer);
+    }
     return answered && query->answer == 0;
 }
 
@@ -335,17 +330,16 @@ static int read_record(const save_query *query, const database *db, uint64_t id,
     field_bytes name = {{0, 0}, NULL, 0, {0, 0, 0, 0}};
     field_bytes size = {{0, 0}, NULL, 0, {0, 0, 0, 0}};
     if (((load)entry(db, DB_LOAD_RECORD))(db->connection, id, db->fields) != 0 ||
-        get(db->connection, db->fields, DIR_KEY, &folder) != 0 ||
-        get(db->connection, db->fields, NAME_KEY, &name) != 0 ||
+        get(db->connection, db->fields, SAVEDATA_KEY_DIR_PATH, &folder) != 0 ||
+        get(db->connection, db->fields, SAVEDATA_KEY_FILE_NAME, &name) != 0 ||
         !db_field_is(folder.bytes, folder.length, query->folder) ||
         db_field_name(name.bytes, name.length, save->name) == 0)
     {
         return 0;
     }
-    // The size the system's rows show, when the record has one (row_data.h); else the folder's.
-    save->sized = get(db->connection, db->fields, SIZE_KEY, &size) == 0 &&
+    // The size the system's rows show, when the record has one (row_data.h); else none (0 KB).
+    save->sized = get(db->connection, db->fields, SAVEDATA_KEY_SIZE, &size) == 0 &&
                   db_field_kilobytes(size.bytes, size.length, &save->kilobytes);
-    owns_log_value(save->name, save->sized ? save->kilobytes : 0xffffffffu);
     return 1;
 }
 
@@ -359,7 +353,6 @@ static int read_records(save_query *query, const database *db)
         return 0;
     }
     const uint32_t count = counted.count > RECORDS_MAX ? RECORDS_MAX : counted.count;
-    owns_log_value("records", count);
     query->saves = count > 0 ? (queried_save *)vsh_new(count * sizeof(queried_save)) : NULL;
     if (count > 0 && query->saves == NULL)
     {
@@ -386,8 +379,9 @@ static void work(void *data)
 {
     save_query *query = (save_query *)data;
     database db = {NULL, NULL, NULL, NULL, NULL, NULL};
-    static const field kFields[] = {
-        {DIR_KEY, {0, 0, 0}}, {NAME_KEY, {0, 0, 0}}, {SIZE_KEY, {0, 0, 0}}};
+    static const field kFields[] = {{SAVEDATA_KEY_DIR_PATH, {0, 0, 0}},
+                                    {SAVEDATA_KEY_FILE_NAME, {0, 0, 0}},
+                                    {SAVEDATA_KEY_SIZE, {0, 0, 0}}};
     int answered = open_database(&db) && call2(&db, DB_ADD_FIELD, db.fields, &kFields[0]) == 0 &&
                    call2(&db, DB_ADD_FIELD, db.fields, &kFields[1]) == 0 &&
                    call2(&db, DB_ADD_FIELD, db.fields, &kFields[2]) == 0 &&
@@ -401,20 +395,11 @@ static void work(void *data)
     sysThreadExit(0);
 }
 
-/** The calling thread's id, for the log. */
-static uint32_t thread_id(void)
-{
-    sys_ppu_thread_t id = 0;
-    sysThreadGetId(&id);
-    return (uint32_t)id;
-}
-
 save_query *save_query_start(int32_t user)
 {
     // One query at a time: a kept one is let go first, or, still running or never answered, keeps
     // its place, and no other starts.
-    owns_log_value("query start's thread", thread_id());
-    if (user < USER_FIRST || user > USER_LAST || !save_query_end_open(0))
+    if (user < DESTINATION_USER_FIRST || user > DESTINATION_USER_LAST || !save_query_end_open(0))
     {
         return NULL;
     }
@@ -425,24 +410,23 @@ save_query *save_query_start(int32_t user)
     }
     *query = (save_query){0};
     query->mark = QUERY_MARK;
-    query->user = user;
     query->state = SAVE_QUERY_RUNNING;
-    owns_text_put_decimal(query->owner, 0, sizeof query->owner, (uint32_t)user, USER_DIGITS);
-    size_t length = owns_text_append(query->folder, 0, sizeof query->folder, HOME);
-    length = owns_text_put_decimal(query->folder, length, sizeof query->folder, (uint32_t)user,
-                                   USER_DIGITS);
-    owns_text_append(query->folder, length, sizeof query->folder, SAVEDATA);
+    csu_text_put_decimal(query->owner, 0, sizeof query->owner, (uint32_t)user, USER_DIGITS);
+    size_t length = csu_text_append(query->folder, 0, sizeof query->folder, HOME);
+    length = csu_text_put_decimal(query->folder, length, sizeof query->folder, (uint32_t)user,
+                                  USER_DIGITS);
+    csu_text_append(query->folder, length, sizeof query->folder, SAVEDATA);
     // Kept before the worker starts, so that the module never stops under a worker it lost.
-    if (!heap_address_write(OWNS_QUERY_OPEN, query))
+    if (!heap_address_write(CSU_QUERY_OPEN, query))
     {
-        cellFsUnlink(OWNS_QUERY_OPEN);
+        cellFsUnlink(CSU_QUERY_OPEN);
         vsh_delete(query);
         return NULL;
     }
     if (sysThreadCreate(&query->worker, work, query, WORKER_PRIORITY, WORKER_STACK_BYTES,
-                        THREAD_JOINABLE, (char *)"owns_query") != 0)
+                        THREAD_JOINABLE, (char *)"csu_query") != 0)
     {
-        cellFsUnlink(OWNS_QUERY_OPEN);
+        cellFsUnlink(CSU_QUERY_OPEN);
         vsh_delete(query);
         return NULL;
     }
@@ -483,7 +467,7 @@ int save_query_end(save_query *query, uint32_t wait_microseconds)
     {
         return 0;
     }
-    cellFsUnlink(OWNS_QUERY_OPEN);
+    cellFsUnlink(CSU_QUERY_OPEN);
     query->mark = 0;
     if (query->saves != NULL)
     {
@@ -495,10 +479,10 @@ int save_query_end(save_query *query, uint32_t wait_microseconds)
 
 int save_query_end_open(uint32_t wait_microseconds)
 {
-    save_query *query = (save_query *)heap_address_read(OWNS_QUERY_OPEN, sizeof(save_query));
+    save_query *query = (save_query *)heap_address_read(CSU_QUERY_OPEN, sizeof(save_query));
     if (query == NULL || query->mark != QUERY_MARK)
     {
-        cellFsUnlink(OWNS_QUERY_OPEN);
+        cellFsUnlink(CSU_QUERY_OPEN);
         return 1;
     }
     return save_query_end(query, wait_microseconds);
@@ -506,6 +490,5 @@ int save_query_end_open(uint32_t wait_microseconds)
 
 int save_query_stop(void)
 {
-    owns_log_value("query stop's thread", thread_id());
     return save_query_end_open(STOP_WAIT_MICROSECONDS);
 }

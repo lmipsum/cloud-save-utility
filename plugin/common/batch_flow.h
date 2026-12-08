@@ -1,47 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A copy or a delete of several saves in the cloud, or a copy of the logged-in user's saves to the
-// cloud, from the first of its full-screen pages to its end: the selection page, the destination
-// chooser, the conflict page. Its state lives on the
-// VSH's heap and is found through a file, as the modules write no globals (their one segment is
-// read-only): the save menu's view runs the pages and their timers in paf's job, and the
-// launcher's thread, which stays, frees the state once the pages are gone, or takes them away
-// when the view is stuck (menu_recovery.h).
+// A copy or a delete of several saves in the cloud, or a copy of the console's own saves (the
+// logged-in user's or a USB device's, several or one) to the cloud, from the first of its
+// full-screen pages or questions to its end: the selection page, the destination chooser, the
+// conflict page, the question whether to overwrite. Its state lives on the VSH's heap and is found
+// through a file, as the modules write no globals (their one segment is read-only): the save
+// menu's view runs the pages and their timers in paf's job, and the launcher's thread, which
+// stays, frees the state once the pages are gone, or takes them away when the view is stuck
+// (menu_recovery.h).
 
-#ifndef OWNS_BATCH_FLOW_H
-#define OWNS_BATCH_FLOW_H
+#ifndef CSU_BATCH_FLOW_H
+#define CSU_BATCH_FLOW_H
 
 #include <stdint.h>
 
 #include "destination.h"
 #include "list_dialog.h"
+#include "local_saves.h"
 #include "made_rows.h"
+#include "sfo.h"
+#include "pad.h"
 #include "paf_surface.h"
 #include "row_texts.h"
 #include "save_batch.h"
 
 // The list dialogs' names, as explore_plugin knows them while they are open.
-#define BATCH_SELECT_DIALOG "owns_select_dialog"
-#define BATCH_DESTINATION_DIALOG "owns_destination_dialog"
-// The logged-in user's saves on this PS3, as the Saved Data Utility lists them to choose several
-// from (ps3_savedata_plugin's own query for its selection_src_dialog, 0x706e0): the system's
-// database's saves of the user's savedata, in the order the user chose there, 2048 at most.
-#define BATCH_LOCAL_SAVES_QUERY                                                                    \
-    "xcb://localhost/query?ssort=root.sort_selected.savedata_ps3_all&cond=Ap+Ps3SaveData:"         \
-    "Common.dirPath %xUserHomeDir/savedata+Ae+Ps3SaveData:Common.owner %xUserId&limit=2048"
-// Room for the destination chooser's list file, for the view of the saves to choose from that the
-// selection page shows, and for a list dialog's address: "xmb://localhost", the file, '#' and the
-// view, for the longest view, or the query of the user's saves.
+#define BATCH_SELECT_DIALOG "csu_select_dialog"
+#define BATCH_DESTINATION_DIALOG "csu_destination_dialog"
+// Room for the query an upload's selection list shows its saves from (upload_query.h), as
+// explore_plugin keeps a list's (sdu_options_hook.h).
+#define BATCH_QUERY_BYTES 512
+// Room for the title of an upload's USB device; a longer one is left out, and the device named by
+// its number.
+#define BATCH_DEVICE_BYTES 64
+// Room for a savedata folder's path, and for the selection list's address of the saves in the
+// cloud: "xmb://localhost", the view's file, '#' and the view, for the longest view.
 #define BATCH_FILE_BYTES 64
 #define BATCH_VIEW_BYTES SAVE_BATCH_VIEW_BYTES
-#define BATCH_VIEW_URI_BYTES                                                                       \
-    (sizeof "xmb://localhost" - 1 + SAVE_BATCH_VIEW_FILE_BYTES - 1 + 1 + BATCH_VIEW_BYTES)
 #define BATCH_URI_BYTES                                                                            \
-    (BATCH_VIEW_URI_BYTES > sizeof BATCH_LOCAL_SAVES_QUERY ? BATCH_VIEW_URI_BYTES                  \
-                                                           : sizeof BATCH_LOCAL_SAVES_QUERY)
+    (sizeof "xmb://localhost" - 1 + SAVE_BATCH_VIEW_FILE_BYTES - 1 + 1 + BATCH_VIEW_BYTES)
 // Room for an XMB command the flow hands explore_plugin, which reads it after the call.
 #define BATCH_COMMAND_BYTES 40
-// The id of the flow's tick, a timer on the list page (OWNS_LIST_PAGE).
+// The id of the flow's tick, a timer on the list page (CSU_LIST_PAGE).
 #define BATCH_TICK_TIMER 0x7e
+// The id of the timer on the list page that ends the flow once its answered dialog is deleted.
+#define BATCH_FINISH_TIMER 0x7f
+// Room for a question's text while it waits to open; more is left out.
+#define BATCH_QUESTION_UNITS 192
 // The texture slot of the thumbnail's icon.
 #define BATCH_THUMBNAIL_ICON_SLOT 0
 // The planes stacked behind the thumbnail of more than one save, as the Saved Data Utility's.
@@ -59,10 +63,16 @@ enum batch_kind
     /** Deletes the saves ticked on the selection page, after a question. */
     BATCH_DELETE_SELECTED,
     /**
-     * Copies the logged-in user's saves ticked on the selection page to the cloud, after a
-     * question, then the conflict page for each the cloud has.
+     * Copies the logged-in user's saves, or a USB device's, ticked on the selection page to the
+     * cloud, after a question, then the conflict page for each the cloud has.
      */
     BATCH_UPLOAD_SELECTED,
+    /**
+     * Copies a save of the logged-in user's, or a USB device's, to the cloud after the question
+     * whether to copy it; then the question whether to overwrite, when the cloud has a save of its
+     * name.
+     */
+    BATCH_UPLOAD_SAVE,
 };
 
 /** The page a flow shows. */
@@ -75,11 +85,62 @@ enum batch_step
     /** The conflict page of one save. */
     BATCH_STEP_CONFLICT,
     /**
-     * A dialog over the pages: the delete or the copy question, whether to cancel the copy, or the
-     * refusal of a single save's copy.
+     * A dialog over the pages: the delete or the copy question, whether to cancel the copy, the
+     * refusal of a single save's copy, or whether to overwrite (after the conflict page, or for a
+     * single save's copy to the cloud).
      */
     BATCH_STEP_QUESTION,
 };
+
+/** A flow's questions over its pages (batch_question.h). */
+typedef struct
+{
+    /**
+     * A question waiting to open until X and O are up, as the Saved Data Utility's input is locked
+     * until it asks: its kind (enum question_kind), its answer's handler and its text; none waits
+     * while waiting is 0.
+     */
+    uint8_t waiting;
+    uint8_t kind;
+    void (*answer)(int result, void *data);
+    unsigned short text[BATCH_QUESTION_UNITS];
+    /** The open question's dialog until it answers; NULL when none is open. */
+    void *open;
+    /**
+     * The answered question's dialog while it fades out, its widgets with their callbacks and
+     * textures still there; NULL once it is deleted.
+     */
+    void *answered;
+    /** The widgets on the question's page while the last question's dialog is there. */
+    int32_t page_widgets;
+    /**
+     * A page of the view and its widget, or the open list dialog, to get the input once the
+     * answered dialog is gone; NULL and 0 when none is waiting.
+     */
+    const char *refocus_page;
+    void *refocus_widget;
+    uint8_t refocus_list_dialog;
+} batch_question;
+
+/** A flow waiting to end once its answered question's dialog is deleted (batch_question.h). */
+typedef struct
+{
+    /** Whether it waits, how it ends then (enum menu_end), and the ticks it has waited. */
+    uint8_t waiting;
+    uint8_t end;
+    uint8_t ticks;
+} batch_finish;
+
+/** The overwrite question's dialog (overwrite_dialog.h). */
+typedef struct
+{
+    /** The dialog until it is deleted; NULL when none is there. */
+    void *dialog;
+    /** The number of the flow's overwrite question it is, which its layout is handed. */
+    uint32_t number;
+    /** Whether its contents are laid out. */
+    uint8_t laid_out;
+} batch_overwrite;
 
 /** A flow's state. */
 typedef struct
@@ -126,6 +187,12 @@ typedef struct
     /** The dialog that draws the frame's lines, and the conflict page's message; NULL when gone. */
     void *frame;
     void *message;
+    /** The question waiting, open or answered, and the page that gets the input after it. */
+    batch_question question;
+    /** Whether and how the flow ends once its answered question's dialog is deleted. */
+    batch_finish finish;
+    /** The overwrite question's dialog and its layout. */
+    batch_overwrite overwrite;
     /** Whether the selection's button panel is laid out, which waits for its labels' widths. */
     uint8_t panel_placed;
     /**
@@ -135,19 +202,8 @@ typedef struct
     uint8_t column_placed;
     /** Whether the selection's buttons, not its list, have the input. */
     uint8_t in_panel;
-    /**
-     * A page of the view and its widget to get the input once the flow's tick finds the answered
-     * dialog gone: a dialog that answered takes the input back to its own page after its answer's
-     * handler. NULL when none is waiting.
-     */
-    const char *refocus_page;
-    void *refocus_widget;
-    /** Whether the open list dialog gets the input then, likewise. */
-    uint8_t refocus_list_dialog;
     /** Set as the flow ends (batch_flow_end): a callback that still comes does nothing. */
     uint8_t ended;
-    /** The widgets on the question's page while its dialog is there (batch_tick_dialog_opened). */
-    int32_t dialog_widgets;
     /** The conflict page's "Apply to All". */
     uint8_t apply_to_all;
     /** The save the conflict page shows. */
@@ -160,11 +216,21 @@ typedef struct
     surface_pool thumbnail_pool;
     /** The planes behind the thumbnail when it stands for more saves; NULL when not shown. */
     void *thumbnail_stack[BATCH_THUMBNAIL_STACK];
-    /** The chooser's destinations in its rows' order, its list file, and the one chosen. */
-    destination destinations[DESTINATIONS_MAX];
-    uint32_t destination_count;
-    char destination_file[BATCH_FILE_BYTES];
+    /**
+     * Where an upload's saves are, the logged-in user's or a USB device's, and the query its
+     * selection list shows them from (select_page.h). Unused by the other kinds, and the query by
+     * a single save's upload.
+     */
+    destination source;
+    char source_query[BATCH_QUERY_BYTES];
+    /** The title of an upload's USB device, as the Saved Data Utility names it; "" if not known. */
+    char source_device[BATCH_DEVICE_BYTES];
+    /** The title of the upload's save the page shows, read as it shows it (list_page.h). */
+    char save_title[SFO_TITLE_MAX + 1];
+    /** The destination chosen. */
     destination chosen;
+    /** The VSH's pad state, which a waiting question watches, as the launcher kept it. */
+    vsh_pad pad;
 } batch_flow;
 
 /**
@@ -191,7 +257,7 @@ batch_flow *batch_flow_live(void *data);
 
 /**
  * Takes away what a flow shows outside the save menu's pages: its timers and its sub-title's
- * scroll, its list dialog, its frame and message, its hints and the chooser's list file; the XMB's
+ * scroll, its list dialog, its frame and message and its hints; the XMB's
  * list shows again, its category with explore_plugin's focus. The thumbnail lets go of its icon.
  */
 void batch_flow_take_down(batch_flow *flow);

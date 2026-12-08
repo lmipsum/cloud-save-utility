@@ -159,6 +159,11 @@ void ConsoleStorage::Remove(const std::string &path)
     sysFsUnlink(path.c_str());
 }
 
+bool ConsoleStorage::Rename(const std::string &from, const std::string &to)
+{
+    return sysLv2FsRename(from.c_str(), to.c_str()) == 0;
+}
+
 void ConsoleStorage::MakeDirectory(const std::string &path)
 {
     sysFsMkdir(path.c_str(), kDirectoryMode);

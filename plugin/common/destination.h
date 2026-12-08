@@ -2,8 +2,8 @@
 // Where a copy of saves in the cloud goes, as the Saved Data Utility offers it: a user of this
 // PS3, or a USB device; and where a copy of the logged-in user's saves goes, the cloud.
 
-#ifndef OWNS_DESTINATION_H
-#define OWNS_DESTINATION_H
+#ifndef CSU_DESTINATION_H
+#define CSU_DESTINATION_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -39,10 +39,6 @@ typedef struct
     save_batch *saves;
 } destination;
 
-// More destinations than the chooser lists are left out: the logged-in user first, then USB
-// devices, then the other users.
-#define DESTINATIONS_MAX 24
-
 /**
  * A user's home folder, or a USB device's folder.
  * @return its bytes
@@ -55,7 +51,30 @@ size_t destination_root(const destination *where, char *path, size_t room);
  */
 size_t destination_save_folder(const destination *where, const char *name, char *path, size_t room);
 
+/**
+ * The destination's savedata folder, without its last slash, as a save's own row tells it
+ * (Ps3SaveData:Common.dirPath).
+ * @return its bytes; 0, and the path empty, for the cloud, which has no folder here, or when it
+ * does not fit
+ */
+size_t destination_savedata_folder(const destination *where, char *path, size_t room);
+
 /** Whether the destination has a save folder of a name already; the cloud, a save of the name. */
 int destination_has_save(const destination *where, const char *name);
+
+/**
+ * The USB device of its folder, as a row of the system's storage media tells it
+ * (StorageMedia:Common.dirPath): "/dev_usb" and the device's 3 digits.
+ * @return 0 when the folder is no USB device's
+ */
+int destination_usb_device(const char *root, destination *where);
+
+/**
+ * Whose saved data a savedata folder is, as a save's own row tells it (Ps3SaveData:Common.dirPath):
+ * a user's or a USB device's, the folder exactly as destination_save_folder has it, without its
+ * last slash.
+ * @return 0 when it is neither
+ */
+int destination_of_savedata(const char *savedata, destination *where);
 
 #endif

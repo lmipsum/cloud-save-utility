@@ -28,11 +28,15 @@ class TestConsole : public LocalStorage
     void MakeDirectories(const std::string &path);
     /** Sets the room the disks have left, which FreeBytes() then tells of every directory. */
     void SetFreeBytes(unsigned long long bytes);
+    /** Makes FreeBytes() fail again, as for a disk that cannot tell. */
+    void ForgetFreeBytes();
     /**
      * Makes every write under a directory fail after a number of them, as a disk that fails
      * halfway; an empty directory makes writes work again.
      */
     void FailWritesIn(const std::string &directory, int writesBefore);
+    /** Makes every rename to a path fail, as a disk that refuses it; empty for none. */
+    void FailRenamesTo(const std::string &path);
     /** Whether a file or directory is there. */
     bool Exists(const std::string &path) const;
     /** A directory on the PC for files outside the console, such as the sync state. */
@@ -49,6 +53,8 @@ class TestConsole : public LocalStorage
     bool Write(const std::string &path, const std::string &content) override;
     bool Append(const std::string &path, const std::string &content) override;
     void Remove(const std::string &path) override;
+    /** Refuses a name a file has already, as a console's file system may, not replace it. */
+    bool Rename(const std::string &from, const std::string &to) override;
     void MakeDirectory(const std::string &path) override;
     void RemoveDirectory(const std::string &path) override;
     /** False until SetFreeBytes() is called, as for a disk that cannot tell. */
@@ -62,6 +68,7 @@ class TestConsole : public LocalStorage
     unsigned long long m_freeBytes = 0;
     std::string m_failingDirectory;
     int m_writesBeforeFailure = 0;
+    std::string m_failingRename;
 
     /** Whether a write to a path is one FailWritesIn() makes fail, counting it. */
     bool WriteFails(const std::string &path);

@@ -3,8 +3,8 @@
 // unloads it when asked. The launcher, which stays loaded, also switches the XMB's list to a new
 // view then, as explore_plugin may still read the command it is handed after the view is gone.
 
-#ifndef OWNS_MENU_RELEASE_H
-#define OWNS_MENU_RELEASE_H
+#ifndef CSU_MENU_RELEASE_H
+#define CSU_MENU_RELEASE_H
 
 /** What the launcher does once the view is unloaded. */
 enum menu_release_then

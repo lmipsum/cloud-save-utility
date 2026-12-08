@@ -3,8 +3,8 @@
 // Utility lists the saves of the system's database, not the folders, so a save the app wrote as
 // files shows there only once explore_plugin's "metagen_sync directory <folder> 1" has added it.
 
-#ifndef OWNS_SAVE_REGISTER_H
-#define OWNS_SAVE_REGISTER_H
+#ifndef CSU_SAVE_REGISTER_H
+#define CSU_SAVE_REGISTER_H
 
 #include <stdint.h>
 

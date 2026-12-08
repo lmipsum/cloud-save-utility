@@ -20,11 +20,8 @@ const unsigned long long kPieceBytes = 1024 * 1024;
 // More than a PARAM.SFO or a PARAM.PFD ever holds; a larger one would fill the console's memory.
 const unsigned long long kSigningFileLimit = 64 * 1024;
 
-/**
- * A time as Drive writes modifiedDate.
- * @param time seconds since 1970, UTC
- * @return the time, such as "2026-11-14T10:56:21.000Z"; empty when it is not known
- */
+} // namespace
+
 std::string CloudTime(std::time_t time)
 {
     const std::tm *utc = time > 0 ? std::gmtime(&time) : nullptr;
@@ -35,14 +32,13 @@ std::string CloudTime(std::time_t time)
     }
     return text;
 }
-} // namespace
 
 SaveArchives::SaveArchives(CloudStorage &cloud, SyncState &state, LocalStorage &storage,
                            SaveRegistry &registry, SyncDisplay &display,
-                           const std::string &savedata, const std::string &ownSave,
-                           const std::string &workDirectory, const SaveTarget *target)
+                           const std::string &savedata, const std::string &workDirectory,
+                           const SaveTarget *target)
     : m_cloud(cloud), m_state(state), m_storage(storage), m_registry(registry), m_display(display),
-      m_scanner(storage, savedata, ownSave), m_savedata(savedata), m_workDirectory(workDirectory),
+      m_scanner(storage, savedata), m_savedata(savedata), m_workDirectory(workDirectory),
       m_target(target)
 {
 }

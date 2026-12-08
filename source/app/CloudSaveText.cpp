@@ -87,7 +87,7 @@ bool ReadField(const std::string &time, std::size_t at, std::size_t length, long
 }
 } // namespace
 
-std::string ShownSize(unsigned long long bytes)
+std::string SizeText(unsigned long long bytes)
 {
     const unsigned long long kilobytes = bytes / kBytesPerKilobyte;
     std::ostringstream text;
@@ -108,7 +108,7 @@ const unsigned long long kBytesPerMegabyte = 1024 * 1024;
 const unsigned long long kBytesPerGigabyte = 1024 * kBytesPerMegabyte;
 
 /** A storage size: whole megabytes below a gigabyte, gigabytes to one decimal from there on. */
-std::string ShownStorageSize(unsigned long long bytes)
+std::string StorageSizeText(unsigned long long bytes)
 {
     std::ostringstream text;
     if (bytes < kBytesPerGigabyte)
@@ -133,7 +133,7 @@ std::string ShownFreeSpace(unsigned long long used, unsigned long long total)
     {
         return std::string();
     }
-    return ShownStorageSize(used < total ? total - used : 0) + " / " + ShownStorageSize(total);
+    return StorageSizeText(used < total ? total - used : 0) + " / " + StorageSizeText(total);
 }
 
 namespace

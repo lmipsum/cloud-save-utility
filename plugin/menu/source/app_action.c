@@ -4,9 +4,10 @@
 #include <cell/fs/cell_fs_file_api.h>
 #include <stddef.h>
 
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_file.h"
+#include "csu_text.h"
 #include "save_folder_name.h"
 #include "vsh_types.h"
 
@@ -27,14 +28,13 @@ static int name_valid(const char *name)
 /** Replaces the action file with a text, as a row's script deletes an older action first. */
 static int write_action(const char *text)
 {
-    cellFsUnlink(OWNS_ACTION_FILE);
-    if (!owns_write_file(OWNS_ACTION_FILE, text))
+    cellFsUnlink(CSU_ACTION_FILE);
+    if (!csu_write_file(CSU_ACTION_FILE, text))
     {
-        owns_log("action not written");
-        cellFsUnlink(OWNS_ACTION_FILE);
+        csu_log("action not written");
+        cellFsUnlink(CSU_ACTION_FILE);
         return 0;
     }
-    owns_log(text);
     return 1;
 }
 
@@ -43,19 +43,35 @@ size_t app_action_copy_line(const destination *where, char *text, size_t room)
     const int usb = where->kind == DESTINATION_USB;
     const char *action = usb ? APP_ACTION_COPY_TO_USB : APP_ACTION_COPY_TO_USER;
     const int digits = usb ? DESTINATION_USB_DIGITS : DESTINATION_USER_DIGITS;
-    const size_t length = owns_text_append(text, 0, room, action);
-    const size_t whole = owns_text_put_decimal(text, length, room, where->number, digits);
-    return length == owns_text_length(action) && whole == length + (size_t)digits ? whole : 0;
+    const size_t length = csu_text_append(text, 0, room, action);
+    const size_t whole = csu_text_put_decimal(text, length, room, where->number, digits);
+    return length == csu_text_length(action) && whole == length + (size_t)digits ? whole : 0;
+}
+
+size_t app_action_upload_line(const destination *source, char *text, size_t room)
+{
+    if (source->kind != DESTINATION_USB)
+    {
+        const size_t length = csu_text_append(text, 0, room, APP_ACTION_UPLOAD_SAVES);
+        return length == csu_text_length(APP_ACTION_UPLOAD_SAVES) ? length : 0;
+    }
+    const size_t length = csu_text_append(text, 0, room, APP_ACTION_UPLOAD_FROM_USB);
+    const size_t whole =
+        csu_text_put_decimal(text, length, room, source->number, DESTINATION_USB_DIGITS);
+    return length == csu_text_length(APP_ACTION_UPLOAD_FROM_USB) &&
+                   whole == length + DESTINATION_USB_DIGITS
+               ? whole
+               : 0;
 }
 
 int app_action_write_batch(const char *first_line, const save_batch *saves)
 {
-    size_t room = owns_text_length(first_line) + 1;
+    size_t room = csu_text_length(first_line) + 1;
     for (uint32_t i = 0; i < saves->count; ++i)
     {
         if (saves->saves[i].selected && !name_valid(saves->saves[i].name))
         {
-            owns_log("no action: a name not valid");
+            csu_log("no action: a name not valid");
             return 0;
         }
         room +=
@@ -66,17 +82,17 @@ int app_action_write_batch(const char *first_line, const save_batch *saves)
     {
         return 0;
     }
-    size_t length = owns_text_append(text, 0, room, first_line);
+    size_t length = csu_text_append(text, 0, room, first_line);
     for (uint32_t i = 0; i < saves->count; ++i)
     {
         if (saves->saves[i].selected)
         {
-            length = owns_text_append(text, length, room, "\n");
+            length = csu_text_append(text, length, room, "\n");
             if (saves->saves[i].overwrite)
             {
-                length = owns_text_append(text, length, room, APP_ACTION_OVERWRITE_MARK);
+                length = csu_text_append(text, length, room, APP_ACTION_OVERWRITE_MARK);
             }
-            length = owns_text_append(text, length, room, saves->saves[i].name);
+            length = csu_text_append(text, length, room, saves->saves[i].name);
         }
     }
     const int written = write_action(text);

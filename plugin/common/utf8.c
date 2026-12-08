@@ -103,24 +103,83 @@ unsigned int utf16_next(const unsigned short *units, size_t count, size_t *index
         code = PLANE_1 + ((code - SURROGATE_HIGH) << 10) + (units[*index] - SURROGATE_LOW);
         ++*index;
     }
+    // A surrogate without its pair is no character, and UTF-8 may not carry it.
+    else if (code >= SURROGATE_HIGH && code < SURROGATE_END)
+    {
+        code = REPLACEMENT;
+    }
     return code;
 }
 
-size_t utf8_from_utf16(const unsigned short *units, char *text, size_t room)
+size_t utf16_length(const unsigned short *units)
 {
     size_t count = 0;
     while (units[count] != 0)
     {
         ++count;
     }
-    size_t length = 0;
-    if (room > 0)
+    return count;
+}
+
+size_t utf16_copy(unsigned short *units, size_t room, const unsigned short *text)
+{
+    if (room == 0)
     {
-        text[0] = '\0';
+        return 0;
     }
+    size_t length = 0;
+    for (; text != NULL && text[length] != 0 && length + 1 < room; ++length)
+    {
+        units[length] = text[length];
+    }
+    units[length] = 0;
+    return length;
+}
+
+size_t utf8_append_utf16(char *text, size_t length, size_t room, const unsigned short *units,
+                         size_t count)
+{
     for (size_t at = 0; at < count;)
     {
-        length = utf8_put(text, length, room, utf16_next(units, count, &at));
+        const size_t grown = utf8_put(text, length, room, utf16_next(units, count, &at));
+        // A shorter character after one that did not fit would leave a gap in the text.
+        if (grown == length)
+        {
+            break;
+        }
+        length = grown;
     }
+    // utf8_put() keeps a byte free for the NUL, so length is below room here.
+    if (length < room)
+    {
+        text[length] = '\0';
+    }
+    return length;
+}
+
+size_t utf8_from_utf16(const unsigned short *units, char *text, size_t room)
+{
+    return utf8_append_utf16(text, 0, room, units, utf16_length(units));
+}
+
+size_t utf16_from_utf8(const char *text, unsigned short *units, size_t room)
+{
+    size_t bytes = 0;
+    while (text[bytes] != '\0')
+    {
+        ++bytes;
+    }
+    size_t length = 0;
+    for (size_t at = 0; at < bytes;)
+    {
+        const size_t grown = utf16_put(units, length, room, utf8_next(text, bytes, &at));
+        // A single unit after a surrogate pair that did not fit would leave a gap in the text.
+        if (grown == length)
+        {
+            break;
+        }
+        length = grown;
+    }
+    units[length] = 0;
     return length;
 }

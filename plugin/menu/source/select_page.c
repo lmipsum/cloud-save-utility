@@ -1,38 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ps3_savedata_plugin (4.82/4.88): X on a row flips its box (0x20a84), Right gives the panel the
-// focus (0x20458), the panel's buttons push and Left on them returns to the list. Its rows of the
-// user's saves are its database's (BATCH_LOCAL_SAVES_QUERY), in the order the user chose there,
-// which its row callbacks build (0x206d4) and let go (0x20600): which save a row is, its data
-// names (row_data.h) as it is made. Its Copy Multiple gives a made row its box (0x136f0), the box
-// of a save that cannot be copied when its data says so, and then (0x134a8) stops the row's
-// colour timers 0x100002b and 0x100002c and sets its colour styles 0x51 and 0x52 to grey 0.35 for
-// such a save, white otherwise.
+// focus (0x20458), the panel's buttons push and Left on them returns to the list. Its rows are
+// those of the save's list (batch_flow.h source_query, upload_query.h), the user's saves, a game's
+// group of them or a USB device's, which its row callbacks build (0x206d4) and let go (0x20600):
+// which save a row is, its data names (row_data.h) as it is made. Its Copy Multiple gives a made
+// row its box (0x136f0), the box of a save that cannot be copied when its data says so, and then
+// (0x134a8) stops the row's colour timers 0x100002b and 0x100002c and sets its colour styles 0x51
+// and 0x52 to grey 0.35 for such a save, white otherwise.
 #include "select_page.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
 #include "batch_menu.h"
+#include "batch_question.h"
 #include "check_box.h"
 #include "explore_command.h"
 #include "list_page.h"
 #include "menu_text.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_text.h"
 #include "paf.h"
 #include "local_saves.h"
 #include "row_data.h"
 #include "row_info.h"
 #include "save_query.h"
+#include "savedata_keys.h"
+#include "flow_images.h"
 #include "save_thumbnail.h"
+#include "upload_query.h"
 #include "utf8.h"
-#include "vtable.h"
 #include "widget_look.h"
 #include "xmb_list.h"
 #include "xsetting.h"
 
-#define FOCUS_MODE 2
 // A view's file holds that view alone, which its URI still names.
 #define SELECT_URI_HOST "xmb://localhost"
 #define SELECT_URI_VIEW "#"
@@ -50,10 +52,6 @@
 #define ROW_FOCUS_STYLE_VALUE 3
 #define ROW_BLINK_MILLISECONDS 20.0f
 #define ROW_BLINK_END_MILLISECONDS 200.0f
-#define ROW_DATA_INTERFACE_SLOT 0x20
-#define ROW_DATA_FOCUS_INTERFACE 0x5f4253f120862463ULL
-#define ROW_DATA_FOCUS_IN_SLOT 0x24
-#define ROW_DATA_FOCUS_OUT_SLOT 0x28
 #define FOCUS_ROW_COMMAND "focus_segment_index -1 "
 // The rows either side of the focused one that the list may have made (it shows 8 at most).
 #define SELECT_ROWS_MADE 16
@@ -144,14 +142,14 @@ static void on_row_made(void *item_data, void *untraced, void *untraced_too, voi
     (void)untraced;
     (void)untraced_too;
     batch_flow *flow = batch_flow_open();
-    void *heap = flow != NULL ? save_thumbnail_view_heap(flow->view) : NULL;
-    void *pool = flow != NULL ? save_thumbnail_pool(flow) : NULL;
+    void *heap = flow != NULL ? flow_image_heap(flow->view) : NULL;
+    void *pool = flow != NULL ? flow_image_pool(flow) : NULL;
     if (heap == NULL || pool == NULL || !row_data_build(item_data, item, heap, pool))
     {
         return;
     }
     const uint32_t index =
-        save_batch_index(flow->saves, row_data_text(item_data, ROW_DATA_FILE_NAME));
+        save_batch_index(flow->saves, row_data_text(item_data, SAVEDATA_KEY_FILE_NAME));
     batch_save *save = made_rows_note(&flow->made, flow->saves, item, index);
     if (save == NULL && index < flow->saves->count)
     {
@@ -208,21 +206,6 @@ static void on_row_gone(void *untraced, void *untraced_too, void *built, void *i
     row_data_release(built, item);
 }
 
-/** The row data's focus interface; NULL when it has none. */
-static void *row_focus_interface(void *item_data)
-{
-    if (item_data == NULL)
-    {
-        return NULL;
-    }
-    typedef int (*query)(void *object, uint64_t interface_id, void **found);
-    // The system's caller hands it a 16-byte aligned word.
-    void *found __attribute__((aligned(16))) = NULL;
-    ((query)virtual_function(item_data, ROW_DATA_INTERFACE_SLOT))(item_data,
-                                                                  ROW_DATA_FOCUS_INTERFACE, &found);
-    return found;
-}
-
 /** The row of a PhXmItem in the selection list; -1 when it is none of the list's made rows. */
 static int32_t row_of_item(const batch_flow *flow, void *item)
 {
@@ -255,8 +238,8 @@ static int32_t focused_save(batch_flow *flow, void *item_data, void *item)
     }
     if (flow->kind == BATCH_UPLOAD_SELECTED)
     {
-        const char *subtitle = row_data_text(item_data, ROW_DATA_SUBTITLE);
-        const char *detail = row_data_text(item_data, ROW_DATA_DETAIL);
+        const char *subtitle = row_data_text(item_data, SAVEDATA_KEY_SUBTITLE);
+        const char *detail = row_data_text(item_data, SAVEDATA_KEY_DETAIL);
         row_texts_keep(&flow->row_texts, save->name, subtitle != NULL ? subtitle : "",
                        detail != NULL ? detail : "");
     }
@@ -269,12 +252,7 @@ static void on_row_focus_in(void *item_data, void *untraced, void *untraced_too,
     (void)untraced;
     (void)untraced_too;
     batch_flow *flow = batch_flow_open();
-    void *data = row_focus_interface(item_data);
-    if (data != NULL)
-    {
-        typedef void (*focus_in)(void *object, int focused, void *item, int zero);
-        ((focus_in)virtual_function(data, ROW_DATA_FOCUS_IN_SLOT))(data, 1, item, 0);
-    }
+    row_data_focus_in(item_data, item);
     if (item == NULL)
     {
         return;
@@ -312,12 +290,7 @@ static void on_row_focus_out(void *item_data, void *untraced, void *untraced_too
     {
         row_info_focus_out(flow);
     }
-    void *data = row_focus_interface(item_data);
-    if (data != NULL)
-    {
-        typedef void (*focus_out)(void *object, void *item);
-        ((focus_out)virtual_function(data, ROW_DATA_FOCUS_OUT_SLOT))(data, item);
-    }
+    row_data_focus_out(item_data, item);
 }
 /** O on the list. */
 static void on_back(void *item_data, void *user, void *unused)
@@ -372,35 +345,34 @@ static void focus_start_row(batch_flow *flow)
     }
     char *command = flow->focus_command;
     const size_t length =
-        owns_text_append(command, 0, sizeof flow->focus_command, FOCUS_ROW_COMMAND);
-    if (owns_text_put_decimal(command, length, sizeof flow->focus_command, flow->start_row, 1) ==
+        csu_text_append(command, 0, sizeof flow->focus_command, FOCUS_ROW_COMMAND);
+    if (csu_text_put_decimal(command, length, sizeof flow->focus_command, flow->start_row, 1) ==
             length ||
         !explore_command(command))
     {
-        owns_log("start row not focused");
+        csu_log("start row not focused");
     }
 }
 
 /**
- * The selection list's address: the query of the user's saves, or "xmb://localhost", the file of
+ * The selection list's address: an upload's query of its saves, or "xmb://localhost", the file of
  * the view of the saves to choose from, '#' and the view, as the view's file holds that view alone.
- * @return 0 when it does not fit
+ * @return 0 when it does not fit, or an upload has no query
  */
 static int set_list_address(batch_flow *flow)
 {
     if (flow->kind == BATCH_UPLOAD_SELECTED)
     {
-        return owns_text_append(flow->uri, 0, sizeof flow->uri, BATCH_LOCAL_SAVES_QUERY) ==
-               owns_text_length(BATCH_LOCAL_SAVES_QUERY);
+        return flow->source_query[0] != '\0';
     }
     char file[SAVE_BATCH_VIEW_FILE_BYTES];
     const size_t file_length = save_batch_view_file(flow->select_view, file, sizeof file);
-    size_t length = owns_text_append(flow->uri, 0, sizeof flow->uri, SELECT_URI_HOST);
-    length = owns_text_append(flow->uri, length, sizeof flow->uri, file);
-    length = owns_text_append(flow->uri, length, sizeof flow->uri, SELECT_URI_VIEW);
-    length = owns_text_append(flow->uri, length, sizeof flow->uri, flow->select_view);
-    const size_t whole = owns_text_length(SELECT_URI_HOST) + file_length +
-                         owns_text_length(SELECT_URI_VIEW) + owns_text_length(flow->select_view);
+    size_t length = csu_text_append(flow->uri, 0, sizeof flow->uri, SELECT_URI_HOST);
+    length = csu_text_append(flow->uri, length, sizeof flow->uri, file);
+    length = csu_text_append(flow->uri, length, sizeof flow->uri, SELECT_URI_VIEW);
+    length = csu_text_append(flow->uri, length, sizeof flow->uri, flow->select_view);
+    const size_t whole = csu_text_length(SELECT_URI_HOST) + file_length +
+                         csu_text_length(SELECT_URI_VIEW) + csu_text_length(flow->select_view);
     return file_length > 0 && length == whole;
 }
 
@@ -410,7 +382,7 @@ int select_page_open(batch_flow *flow)
     flow->in_panel = 0;
     if (!set_list_address(flow))
     {
-        owns_log("selection list address too long");
+        csu_log("selection list address too long");
         return 0;
     }
     const menu_label *prompt = flow->kind == BATCH_DELETE_SELECTED ? &kDeletePrompt : &kCopyPrompt;
@@ -421,10 +393,12 @@ int select_page_open(batch_flow *flow)
         on_push, on_back, on_right, on_row_focus_in, on_row_focus_out, on_row_made, on_row_gone};
     const list_page_dialog_keys *keys =
         flow->kind == BATCH_UPLOAD_SELECTED ? &kUserSavesKeys : &kKeys;
-    if (!list_page_open_dialog(flow, BATCH_SELECT_DIALOG, LIST_DIALOG_SAVES, menu_text(prompt),
-                               keys))
+    const char *const address[] = {flow->kind == BATCH_UPLOAD_SELECTED ? flow->source_query
+                                                                       : flow->uri};
+    if (!list_page_open_dialog(flow, BATCH_SELECT_DIALOG, LIST_DIALOG_SAVES, address, 1,
+                               menu_text(prompt), keys))
     {
-        owns_log("selection list not opened");
+        csu_log("selection list not opened");
         return 0;
     }
     focus_start_row(flow);
@@ -432,7 +406,11 @@ int select_page_open(batch_flow *flow)
     list_page_show_counts(flow->view, flow->saves);
     // As the Saved Data Utility's Select All takes the saves its database lists for a copy; until
     // they are known, or when they cannot be, the saves the list has shown.
-    if (flow->kind == BATCH_UPLOAD_SELECTED && flow->query == NULL && !flow->saves->query_known)
+    // The database is asked of all the user's saves only (save_query.h): a group takes the saves
+    // its list has shown, as a USB device's list does.
+    if (flow->kind == BATCH_UPLOAD_SELECTED && flow->source.kind == DESTINATION_USER &&
+        !upload_query_is_group(flow->source_query) && flow->query == NULL &&
+        !flow->saves->query_known)
     {
         flow->query = save_query_start(xsetting_users()->GetCurrentUserNumber());
     }
@@ -448,7 +426,7 @@ void select_page_resume(batch_flow *flow)
     list_page_show_counts(flow->view, flow->saves);
     select_page_back_to_list(flow);
     // The question's dialog takes the input back to its own page once its answer is handled.
-    flow->refocus_list_dialog = 1;
+    batch_question_refocus_list_dialog(flow);
 }
 
 void select_page_push_button(batch_flow *flow, void *button)
@@ -474,7 +452,7 @@ void select_page_back_to_list(batch_flow *flow)
     void *list = list_page_dialog_list(flow);
     if (list != NULL)
     {
-        PhWidget_SetFocus(list, NULL, FOCUS_MODE);
+        PhWidget_SetFocus(list, NULL, WIDGET_FOCUS_MODE);
         flow->in_panel = 0;
         row_info_list_focus(flow);
     }
@@ -498,14 +476,13 @@ void select_page_note_query(batch_flow *flow)
         queried_save *saves = save_query_saves(flow->query, &count);
         save_batch_place_query(flow->saves, saves, count);
         save_batch_note_query(flow->saves, saves, count);
-        owns_log_value("saves to copy", count);
     }
     select_page_end_query(flow);
 }
 
 void select_page_end_query(batch_flow *flow)
 {
-    // Without waiting: one not let go stays named in OWNS_QUERY_OPEN, which the next query or the
+    // Without waiting: one not let go stays named in CSU_QUERY_OPEN, which the next query or the
     // module's stop takes up again.
     if (flow->query != NULL)
     {

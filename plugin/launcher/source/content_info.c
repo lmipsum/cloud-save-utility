@@ -12,6 +12,7 @@
 #include "vsh_types.h"
 #include "vshmain_ext.h"
 #include "widget_text.h"
+#include "vsh_plugins.h"
 
 #define CONTENT_INFO_BYTES 0x104
 #define CONTENT_INFO_FLAGS 0x100
@@ -24,7 +25,7 @@ static const int kClearedImageParts[] = {4, 1, 0};
 /** explore_plugin's pages now; NULL ones when it or they are not there. */
 static content_info_pages explore_pages(void)
 {
-    const int explore = View_Find("explore_plugin");
+    const int explore = View_Find(VSH_EXPLORE_PLUGIN);
     const content_info_pages pages = {explore != 0 ? View_PageRoot(explore, BACK_PAGE) : NULL,
                                       explore != 0 ? View_PageRoot(explore, FRONT_PAGE) : NULL};
     return pages;

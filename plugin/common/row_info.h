@@ -5,8 +5,8 @@
 // when wider than its box while the list has the input and "..." after a detail its box cuts
 // short; faded out as the row loses the focus or the list is hidden. Their state is the flow's.
 
-#ifndef OWNS_ROW_INFO_H
-#define OWNS_ROW_INFO_H
+#ifndef CSU_ROW_INFO_H
+#define CSU_ROW_INFO_H
 
 #include <stdint.h>
 

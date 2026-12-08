@@ -8,8 +8,8 @@
 // explore_plugin fills the panel for its own rows: on xmb_plugin's page, which stays while the
 // XMB is up, whatever explore_plugin rebuilds.
 
-#ifndef OWNS_ROW_PANEL_H
-#define OWNS_ROW_PANEL_H
+#ifndef CSU_ROW_PANEL_H
+#define CSU_ROW_PANEL_H
 
 #include <stdint.h>
 
@@ -66,6 +66,13 @@ typedef struct
     uint8_t in_menu;
     /** Whether the option guide was asked for the focused row. */
     uint8_t guided;
+    /** Set by the launcher's thread while another game is in front: the timer hides the panel and
+     * stops itself, and row_panel_round arms it again once the game ended. */
+    volatile uint8_t game_in_front;
+    /** Set by the launcher's thread as it tears down: the timer's next call is its last. */
+    volatile uint8_t stopping;
+    /** Set by the timer's last call, once the panel is deleted and the timer stopped. */
+    volatile uint8_t stopped;
 } row_panel;
 
 /** A state that shows for no row, before the timer is armed. */
@@ -78,5 +85,26 @@ void row_panel_init(row_panel *panel);
  * which it deletes once its pages are gone. The state must stay as long as the page may.
  */
 void row_panel_round(row_panel *panel);
+
+/**
+ * From the launcher's thread: while another game is in front, the timer hides the panel and stops
+ * itself at its next call, in paf's job, where it may be stopped without a race; row_panel_round
+ * arms it again once the game ended.
+ */
+void row_panel_game_in_front(row_panel *panel, int in_front);
+
+/**
+ * From the launcher's thread, as it tears down, each round until done: has the timer's next call
+ * delete the panel and stop the timer, and the cancel hint's (cancel_hint.h); arms the timer again
+ * on its page when it is missing there before that call ran. The state must stay until then.
+ * @return 1 once no timer of the panel's can call it any more: stopped, or gone with its page
+ */
+int row_panel_stop(row_panel *panel);
+
+/**
+ * Whether the list the user is on is one of the app's, whose unfocused rows the panel keeps
+ * without texts, as the system's save lists.
+ */
+int row_panel_hides_other_labels(void);
 
 #endif

@@ -4,8 +4,8 @@
 // its name; so the file name in the query's URL is changed to the chosen view's file, which is as
 // long, then reload_list is run.
 
-#ifndef OWNS_LIST_SWITCH_H
-#define OWNS_LIST_SWITCH_H
+#ifndef CSU_LIST_SWITCH_H
+#define CSU_LIST_SWITCH_H
 
 #include "list_files.h"
 
@@ -17,7 +17,7 @@
 enum list_file list_switch_current(xmb_view *shown);
 
 /**
- * Switches the list the user is on to the view kept in OWNS_VIEW_FILE. Nothing is written unless
+ * Switches the list the user is on to the view kept in CSU_VIEW_FILE. Nothing is written unless
  * the URL names one of the app's list files, and the view's file name is as long and another. A
  * game's folder is switched within the views by title, which it belongs to; a view of all saves
  * in one list switches its parent instead and closes the folder. Blocks while it waits for

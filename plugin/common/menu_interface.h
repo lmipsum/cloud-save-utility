@@ -2,22 +2,22 @@
 // The save menu's view's own interface, which its module sets on the view as xmb_plugin sets its
 // 'XMB2' (paf::View::SetInterface) and the launcher gets from the view by its id
 // (plugin_GetInterface), as explore_plugin's and xmb_plugin's are got: what the launcher has the
-// view open for a row other than through its option menu.
+// view open other than its option menu.
 
-#ifndef OWNS_MENU_INTERFACE_H
-#define OWNS_MENU_INTERFACE_H
+#ifndef CSU_MENU_INTERFACE_H
+#define CSU_MENU_INTERFACE_H
 
-// The interface's id: "OWNS".
-#define MENU_INTERFACE_ID 0x4f574e53
+// The interface's id: "CSUT".
+#define MENU_INTERFACE_ID 0x43535554
 
 /** The interface's entries. */
 enum menu_interface_entry
 {
     /**
-     * X on the row that copies the user's saves to the cloud (menu_interface_open): the selection
-     * of the user's saves opens, and the menu ends itself.
+     * The app's Copy or Copy Multiple in the Options menu of a save of the system's Saved Data
+     * Utility, which the target names (local_menu.h; menu_interface_open).
      */
-    MENU_INTERFACE_OPEN_UPLOAD,
+    MENU_INTERFACE_OPEN_LOCAL,
     MENU_INTERFACE_ENTRIES
 };
 

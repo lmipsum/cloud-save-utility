@@ -20,8 +20,8 @@
 #include <stdint.h>
 
 #include "layout_metric.h"
-#include "owns_log.h"
-#include "owns_paths.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
 #include "paf.h"
 #include "save_batch.h"
 #include "vsh_types.h"
@@ -58,7 +58,7 @@ static void *page_text(int view, const char *name)
     void *text = View_FindWidget(view, name);
     if (text == NULL)
     {
-        owns_log(name);
+        csu_log(name);
     }
     return text;
 }
@@ -66,9 +66,10 @@ static void *page_text(int view, const char *name)
 /** The list page's root widget, whose timer brings the row's texts. */
 static void *list_page(int view)
 {
-    return View_FindWidget(view, OWNS_LIST_PAGE);
+    return View_FindWidget(view, CSU_LIST_PAGE);
 }
 
+/** Whether a text widget is busy with its text, as its state says: not still, nor laid out, yet. */
 static int text_busy(const void *text)
 {
     return (object_word(text, TEXT_STATE) & TEXT_STATE_BUSY) != 0;
@@ -197,7 +198,7 @@ static void on_info_due(void *page, void *untraced, void *untraced_too, void *da
         row_texts_of(&flow->row_texts, flow->saves->saves[flow->info_row].name);
     if (texts == NULL)
     {
-        owns_log("row texts not read");
+        csu_log("row texts not read");
         return;
     }
     const info_target target = {flow, page};

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/DebugLog.h"
+
 #include <cstddef>
 #include <ctime>
 #include <string>
@@ -98,6 +100,13 @@ class LocalStorage
     virtual bool Append(const std::string &path, const std::string &content) = 0;
     /** Deletes a file; one that is not there is fine. */
     virtual void Remove(const std::string &path) = 0;
+    /**
+     * Gives a file another name in its directory.
+     * @param from the file
+     * @param to its new name; there must be no file of that name
+     * @return false when the file keeps its name
+     */
+    virtual bool Rename(const std::string &from, const std::string &to) = 0;
     /** Creates a directory; one that exists already stays as it is. */
     virtual void MakeDirectory(const std::string &path) = 0;
     /** Deletes an empty directory; one that is not there, or not empty, stays as it is. */
@@ -110,3 +119,45 @@ class LocalStorage
      */
     virtual bool FreeBytes(const std::string &directory, unsigned long long &bytes) const = 0;
 };
+
+/**
+ * Whether a file or directory is there.
+ * @param storage the disk
+ * @param path the file
+ */
+inline bool FileExists(const LocalStorage &storage, const std::string &path)
+{
+    FileStatus status;
+    return storage.Status(path, status);
+}
+
+/**
+ * Deletes files; one that is not there is fine.
+ * @param storage the disk
+ * @param paths the files
+ * @return false when one of them is still there
+ */
+inline bool RemoveFiles(LocalStorage &storage, const std::vector<std::string> &paths)
+{
+    bool removed = true;
+    for (const std::string &path : paths)
+    {
+        storage.Remove(path);
+        if (FileExists(storage, path))
+        {
+            debugPrintf("RemoveFiles: %s cannot be deleted\n", path.c_str());
+            removed = false;
+        }
+    }
+    return removed;
+}
+
+/**
+ * A directory's path as MakeDirectory() and RemoveDirectory() take it.
+ * @param directory the path, ending in a slash
+ * @return the path without that slash
+ */
+inline std::string WithoutTrailingSlash(const std::string &directory)
+{
+    return directory.substr(0, directory.size() - 1);
+}

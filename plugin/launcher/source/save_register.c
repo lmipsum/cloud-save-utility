@@ -5,15 +5,17 @@
 #include <stddef.h>
 #include <sys/systime.h>
 
+#include "explore_command_wait.h"
 #include "explore_query.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_file.h"
+#include "csu_text.h"
 #include "save_folder_name.h"
 #include "vsh_types.h"
 
 // The request while its batch is registered: the app's file renamed, so the app writes a new one.
-#define REGISTER_TAKING OWNS_REGISTER_REQUEST ".taking"
+#define REGISTER_TAKING CSU_REGISTER_REQUEST ".taking"
 // Far more than one run of the app downloads; what lies beyond is left out.
 #define REQUEST_MAX_BYTES (64 * 1024)
 // The commands one round sends: each waits for explore_plugin, and Triangle waits for the round.
@@ -38,13 +40,13 @@
 static void log_line(const char *note, const char *line, uint32_t length)
 {
     char text[LOGGED_LINE_BYTES];
-    size_t used = owns_text_append(text, 0, sizeof text, note);
+    size_t used = csu_text_append(text, 0, sizeof text, note);
     for (uint32_t i = 0; i < length && used + 1 < sizeof text; ++i)
     {
         text[used++] = line[i];
     }
     text[used] = '\0';
-    owns_log(text);
+    csu_log(text);
 }
 
 /** Whether a text follows at a line's offset; the offset then moves past it. */
@@ -122,7 +124,7 @@ static int take_request(save_register *registry)
 {
     CellFsStat status;
     if (cellFsStat(REGISTER_TAKING, &status) != 0 &&
-        (cellFsRename(OWNS_REGISTER_REQUEST, REGISTER_TAKING) != 0 ||
+        (cellFsRename(CSU_REGISTER_REQUEST, REGISTER_TAKING) != 0 ||
          cellFsStat(REGISTER_TAKING, &status) != 0))
     {
         return 0;
@@ -134,7 +136,7 @@ static int take_request(save_register *registry)
         // Kept for the next round, when the heap may have room again.
         return 0;
     }
-    const int64_t read = owns_read_file(REGISTER_TAKING, batch, bytes + 1);
+    const int64_t read = csu_read_file(REGISTER_TAKING, batch, bytes + 1);
     // A line the app wrote ends in '\n'; one cut short by the size limit would name another folder.
     uint32_t whole = 0;
     for (int64_t i = 0; i < read; ++i)
@@ -154,7 +156,6 @@ static int take_request(save_register *registry)
     registry->length = whole;
     registry->next = 0;
     registry->refusals = 0;
-    owns_log_value("register request bytes", whole);
     return 1;
 }
 
@@ -167,13 +168,13 @@ static int take_request(save_register *registry)
 static int send_command(save_register *registry, const char *folder, uint32_t length)
 {
     char *command = registry->commands[registry->slot];
-    size_t used = owns_text_append(command, 0, SAVE_REGISTER_COMMAND_BYTES, COMMAND_START);
+    size_t used = csu_text_append(command, 0, SAVE_REGISTER_COMMAND_BYTES, COMMAND_START);
     for (uint32_t i = 0; i < length && used + 1 < SAVE_REGISTER_COMMAND_BYTES; ++i)
     {
         command[used++] = folder[i];
     }
     command[used] = '\0';
-    owns_text_append(command, used, SAVE_REGISTER_COMMAND_BYTES, COMMAND_END);
+    csu_text_append(command, used, SAVE_REGISTER_COMMAND_BYTES, COMMAND_END);
     if (!explore_command_wait(command))
     {
         return 0;
@@ -195,12 +196,10 @@ static int register_line(save_register *registry, const char *line, uint32_t len
     }
     if (seen_before(registry->batch, (uint32_t)(line - registry->batch), length))
     {
-        log_line("listed before: ", line, length);
         return 1;
     }
     if (send_command(registry, line, length))
     {
-        log_line("save registered: ", line, length);
         ++*sent;
         sysUsleep(PACE_MICROSECONDS);
         return 1;
@@ -224,8 +223,8 @@ void save_register_init(save_register *registry)
 
 int save_register_waiting(const save_register *registry)
 {
-    return registry->batch != NULL || owns_file_exists(REGISTER_TAKING) ||
-           owns_file_exists(OWNS_REGISTER_REQUEST);
+    return registry->batch != NULL || csu_file_exists(REGISTER_TAKING) ||
+           csu_file_exists(CSU_REGISTER_REQUEST);
 }
 
 void save_register_round(save_register *registry)

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The save menu's copies and deletes of several saves, and the copy of the logged-in user's saves
-// to the cloud, from the first of their full-screen pages to the action left for the app: which
-// page follows which, as in the Saved Data Utility. The pages tell it what the user did; it runs
-// in paf's job.
+// The save menu's copies and deletes of several saves, and the copies of the console's own saves to
+// the cloud, from the first of their full-screen pages to the action left for the app: which page
+// follows which, as in the Saved Data Utility. The pages tell it what the user did; it runs in
+// paf's job.
 
-#ifndef OWNS_BATCH_MENU_H
-#define OWNS_BATCH_MENU_H
+#ifndef CSU_BATCH_MENU_H
+#define CSU_BATCH_MENU_H
 
 #include "batch_flow.h"
 #include "menu_finish.h"
@@ -34,12 +34,32 @@ enum menu_end batch_menu_copy_game(int view, const menu_target *target);
 enum menu_end batch_menu_select(int view, enum batch_kind kind, const menu_target *target);
 
 /**
- * X on the row that copies the user's saves to the cloud: the selection page of the user's saves
- * on this PS3, then the system's question whether to copy them, then the conflict page for each
- * save the cloud has already.
+ * The app's Copy on a save of the console's own: the save goes to the cloud. The system's question
+ * whether to copy the saved data shows first, as Copy Multiple asks it; after Yes, when the cloud
+ * has a save of the name, the system's question whether to overwrite it, as the Saved Data
+ * Utility's copy asks it. The app asks it again only of a save the cloud got since its saves were
+ * listed, or when they could not be read.
+ * @param view the save menu's view
+ * @param source the save's place: the logged-in user's saves or a USB device's
+ * @param name the save's folder name
+ * @param device a USB device's title, which the overwrite question names it by; "" when not known
+ * @return as batch_menu_copy_save: the app starts once the flow ends with the copy left for it
+ */
+enum menu_end batch_menu_upload_save(int view, const destination *source, const char *name,
+                                     const char *device);
+
+/**
+ * The app's Copy Multiple on a save of the console's own: the selection page of the saves of its
+ * place, then the system's question whether to copy them, then the conflict page for each save
+ * the cloud has already.
+ * @param view the save menu's view
+ * @param source the saves' place: the logged-in user's or a USB device's
+ * @param query the system's query the selection lists them from; BATCH_QUERY_BYTES at most
+ * @param device a USB device's title, which the overwrite question names it by; "" when not known
  * @return as batch_menu_copy_save
  */
-enum menu_end batch_menu_upload(int view);
+enum menu_end batch_menu_upload(int view, const destination *source, const char *query,
+                                const char *device);
 
 /** OK on the selection page, with saves ticked. */
 void batch_menu_selection_done(batch_flow *flow);
@@ -58,6 +78,12 @@ void batch_menu_destination_chosen(batch_flow *flow);
  * or left out.
  */
 void batch_menu_conflict_answered(batch_flow *flow, int overwrite, int apply_to_all);
+
+/**
+ * "Overwrite and Save" on the conflict page: the system's question whether to overwrite, for the
+ * save or, with "Apply to All", for all; Yes answers the page so, No and O show it again.
+ */
+void batch_menu_ask_overwrite(batch_flow *flow);
 
 /** O on the conflict page: the system's question whether to cancel the copy. */
 void batch_menu_ask_cancel(batch_flow *flow);

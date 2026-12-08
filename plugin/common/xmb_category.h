@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The XMB's category, as explore_plugin keeps which one has the input.
 
-#ifndef OWNS_XMB_CATEGORY_H
-#define OWNS_XMB_CATEGORY_H
+#ifndef CSU_XMB_CATEGORY_H
+#define CSU_XMB_CATEGORY_H
 
 /**
  * Gives explore_plugin's focus back to the category the XMB's bar shows, with the call xmb_plugin

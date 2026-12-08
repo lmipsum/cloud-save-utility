@@ -2,10 +2,11 @@
 // The system's dialog over a full-screen page, as the Saved Data Utility shows its questions and
 // messages: on an empty page of its own, answered through a callback in paf's job.
 
-#ifndef OWNS_QUESTION_DIALOG_H
-#define OWNS_QUESTION_DIALOG_H
+#ifndef CSU_QUESTION_DIALOG_H
+#define CSU_QUESTION_DIALOG_H
 
 #include "vsh_types.h"
+#include "vshcommon.h"
 
 /** What a dialog is, which sets its buttons as the Saved Data Utility's own of the kind. */
 enum question_kind
@@ -18,6 +19,8 @@ enum question_kind
     QUESTION_COPY,
     /** A message with no answer but O. */
     QUESTION_NOTICE,
+    /** Yes and No, before a save is overwritten, with room for the copy's media under the text. */
+    QUESTION_OVERWRITE,
 };
 
 // The answer of Yes, and of O; the Saved Data Utility tells No by neither (its 0x1e8d0).
@@ -25,9 +28,10 @@ enum question_kind
 #define QUESTION_BACK (-1)
 
 /**
- * A dialog's answer, in paf's job once the dialog has gone by itself.
+ * A dialog's answer, in paf's job, as the dialog starts to go by itself: it fades out, and is
+ * deleted once faded (MessageDialog_SetDeleteHandler).
  * @param result QUESTION_YES for Yes
- * @param data the view, as an integer
+ * @param data the view, as an integer; or the data given to question_dialog_open_with_room
  */
 typedef void (*question_answer)(int result, void *data);
 
@@ -47,7 +51,20 @@ vsh_wstring question_dialog_text(unsigned short *units);
 void *question_dialog_open(int view, const unsigned short *text, enum question_kind kind,
                            question_answer on_answer);
 
-/** To be called by an answer's handler first: the dialog is gone, and recovery leaves it alone. */
+/** Lays widgets of the caller's own out in a dialog's room, once the dialog has laid itself out. */
+typedef void (*question_layout)(message_dialog_room room, void *data);
+
+/**
+ * Opens a dialog as question_dialog_open does, with room under its text for widgets of the
+ * caller's own (vsh::MessageDialog's open with room).
+ * @param room the room's height; 0 or less adds none
+ * @param data the dialog's data, which on_layout and on_answer get, in place of the view
+ */
+void *question_dialog_open_with_room(int view, const unsigned short *text, enum question_kind kind,
+                                     question_answer on_answer, float room,
+                                     question_layout on_layout, void *data);
+
+/** To be called by an answer's handler first: the dialog is going, and recovery leaves it alone. */
 void question_dialog_answered(void);
 
 #endif

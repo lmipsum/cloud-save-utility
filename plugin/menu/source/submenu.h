@@ -3,8 +3,8 @@
 // Utility's Sort By and Group Content: a section's submenu opens on the next plane, its choices on
 // its upper list; O or Left closes it again.
 
-#ifndef OWNS_SUBMENU_H
-#define OWNS_SUBMENU_H
+#ifndef CSU_SUBMENU_H
+#define CSU_SUBMENU_H
 
 #include <stdint.h>
 

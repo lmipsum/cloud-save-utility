@@ -3,8 +3,8 @@
 // round: a mark, so that no other text passes for one, then the address as hex. An address read
 // back is taken only when it is an aligned one on the VSH's heap with room for the object.
 
-#ifndef OWNS_HEAP_ADDRESS_H
-#define OWNS_HEAP_ADDRESS_H
+#ifndef CSU_HEAP_ADDRESS_H
+#define CSU_HEAP_ADDRESS_H
 
 #include <stddef.h>
 #include <stdint.h>

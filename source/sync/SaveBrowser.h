@@ -10,6 +10,7 @@
 #include "sync/SyncDisplay.h"
 #include "sync/SyncState.h"
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -51,7 +52,7 @@ enum class RemoveResult
 enum class Uploaded
 {
     Done,
-    /** The save's game forbids copying it, or it is the app's own. */
+    /** The save's game forbids copying it. */
     NotAllowed,
     /** The console has no such save, its archive could not be written, or the cloud refused it. */
     Failed
@@ -70,17 +71,16 @@ class SaveBrowser
      * @param state the base of every save
      * @param storage the console's hard disk
      * @param registry where each save folder copied whole to the user is registered
-     * @param rootFolderId the cloud id of the Own Storage folder
+     * @param rootFolderId the cloud id of the Cloud Save Utility folder
      * @param savedata the user's savedata directory
-     * @param ownSave a save folder of the app itself, which is never backed up
      * @param workDirectory where archives are kept while they move
      * @param target whom a save copied to the user is made to belong to; null when the user's ids
      *        cannot be read, which refuses such a copy
      */
     SaveBrowser(CloudStorage &cloud, SyncState &state, LocalStorage &storage,
                 SaveRegistry &registry, const std::string &rootFolderId,
-                const std::string &savedata, const std::string &ownSave,
-                const std::string &workDirectory, const SaveTarget *target);
+                const std::string &savedata, const std::string &workDirectory,
+                const SaveTarget *target);
     SaveBrowser(const SaveBrowser &) = delete;
     SaveBrowser &operator=(const SaveBrowser &) = delete;
 
@@ -111,21 +111,53 @@ class SaveBrowser
     /**
      * Copies one of the user's saves to the cloud, as the sync uploads one: it replaces the cloud's
      * archive of the name, and gets its base, so that the next sync finds the two the same. Not
-     * one whose game forbids copying it, nor the app's own. It asks nothing; Has() and Save() still
-     * tell the listing of before until Refresh().
+     * one whose game forbids copying it. It asks nothing; Has() and Save() still tell the listing
+     * of before until Refresh().
      */
     Uploaded Upload(const std::string &name);
+    /**
+     * Copies a save of another savedata folder, a USB device's, to the cloud, kept there only:
+     * it is not this user's, so no sync takes it down by itself, and it gets no base; a base the
+     * user's own save of the name had goes, as that save is not the cloud's any more. It replaces
+     * the cloud's archive of the name, and is refused as Upload() refuses one. It asks nothing.
+     * @param folder the savedata folder the save is in
+     * @param name the save's folder name
+     * @return as Upload()
+     */
+    Uploaded UploadFrom(const std::string &folder, const std::string &name);
     /** The title of the user's save's game, as its PARAM.SFO has it; empty when not known. */
     std::string LocalTitle(const std::string &name) const;
+    /**
+     * The title of a save's game in another savedata folder, as LocalTitle() tells it.
+     * @param folder the savedata folder the save is in
+     * @param name the save's folder name
+     */
+    std::string TitleIn(const std::string &folder, const std::string &name) const;
 
   private:
+    /**
+     * Upload()'s and UploadFrom()'s steps: scans the save, refuses one whose game forbids copying
+     * it, and uploads its archive in place of the cloud's of the name.
+     * @param scanner reads the save in its savedata folder
+     * @param archives writes and uploads the save's archive, from the same folder
+     * @param name the save's folder name
+     * @param cloudOnly whether the archive is marked as kept in the cloud only
+     * @param stored takes the scanned save and what the cloud says of its stored archive, once it
+     *        is stored
+     * @return as Upload()
+     */
+    Uploaded UploadWith(const SaveScanner &scanner, SaveArchives &archives, const std::string &name,
+                        bool cloudOnly,
+                        const std::function<void(const LocalSave &, const Json &)> &stored);
+
     SyncState &m_state;
     CloudStorage &m_cloud;
+    LocalStorage &m_storage;
     const SaveScanner m_scanner;
     /** The archives' progress, which nothing shows: a copy shows its own bar for each save. */
     NoSyncDisplay m_noDisplay;
     SaveArchives m_archives;
     const std::string m_rootFolderId;
-    const std::string m_ownSave;
+    const std::string m_workDirectory;
     std::map<std::string, CloudSave> m_saves;
 };

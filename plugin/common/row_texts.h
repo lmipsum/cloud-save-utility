@@ -5,8 +5,8 @@
 // No other save's texts are kept. A row of the system's database brings its save's texts itself,
 // which are kept the same way (row_texts_keep).
 
-#ifndef OWNS_ROW_TEXTS_H
-#define OWNS_ROW_TEXTS_H
+#ifndef CSU_ROW_TEXTS_H
+#define CSU_ROW_TEXTS_H
 
 /** A save's texts, in one block on the VSH's heap with the save's name. */
 typedef struct

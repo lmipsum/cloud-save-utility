@@ -7,21 +7,35 @@
 #include "focused_row.h"
 #include "menu_target.h"
 #include "menu_view.h"
-#include "owns_paths.h"
-#include "owns_text.h"
-#include "row_record.h"
+#include "plugin_paths.h"
+#include "csu_file.h"
 #include "vsh_types.h"
 
-/**
- * Leaves the target for the XMB item the user is on and loads the save menu's view, when the item
- * is one of the app's rows of a kind the button opens it for.
- * @param opens whether the button opens the view for a row of a kind (row_record.h)
- */
-static void open_for(int (*opens)(char kind))
+/** Whether the save menu is open or loading: its target is there from its request to its end. */
+static int menu_busy(void)
 {
-    // The target is there from the menu's request until its end: a second press while the view
-    // still loads must not load it again.
-    if (menu_view_loaded() || owns_file_exists(OWNS_MENU_TARGET))
+    return menu_view_loaded() || csu_file_exists(CSU_MENU_TARGET);
+}
+
+int item_menu_open_for_record(launcher_state *state, enum menu_place place, xmb_view shown,
+                              const char *record)
+{
+    // A second press while the view still loads must not load it again.
+    if (menu_busy() || !menu_target_write(place, shown, record))
+    {
+        return 0;
+    }
+    if (!menu_view_load(state))
+    {
+        cellFsUnlink(CSU_MENU_TARGET);
+        return 0;
+    }
+    return 1;
+}
+
+void item_menu_open_for_focused_item(launcher_state *state)
+{
+    if (menu_busy())
     {
         return;
     }
@@ -32,36 +46,6 @@ static void open_for(int (*opens)(char kind))
     {
         return;
     }
-    const int written = opens(record[0]) && menu_target_write(place, shown, record);
+    item_menu_open_for_record(state, place, shown, record);
     vsh_delete(record);
-    if (written && !menu_view_load())
-    {
-        cellFsUnlink(OWNS_MENU_TARGET);
-    }
-}
-
-/** Whether a row has an options menu: every row of the app's but the one X acts on. */
-static int has_options(char kind)
-{
-    return kind != ROW_RECORD_UPLOAD;
-}
-
-/** Whether a row is the one that copies the user's saves to the cloud. */
-static int is_upload(char kind)
-{
-    return kind == ROW_RECORD_UPLOAD;
-}
-
-void item_menu_open_for_focused_item(void)
-{
-    open_for(has_options);
-}
-
-void item_menu_open_for_upload_row(void)
-{
-    // X is pressed on every row of the XMB; the row index is read only on the app's lists.
-    if (focused_row_on_app_list())
-    {
-        open_for(is_upload);
-    }
 }

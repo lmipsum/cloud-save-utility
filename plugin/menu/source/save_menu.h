@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The save menu's actions for one of the app's save rows.
 
-#ifndef OWNS_SAVE_MENU_H
-#define OWNS_SAVE_MENU_H
+#ifndef CSU_SAVE_MENU_H
+#define CSU_SAVE_MENU_H
 
 #include "menu_finish.h"
 #include "menu_rows.h"

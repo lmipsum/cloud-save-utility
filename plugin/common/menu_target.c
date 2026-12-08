@@ -4,9 +4,10 @@
 #include <cell/fs/cell_fs_file_api.h>
 #include <stdint.h>
 
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_file.h"
+#include "csu_text.h"
 #include "save_folder_name.h"
 #include "vsh_types.h"
 
@@ -76,7 +77,7 @@ static menu_head head_of(const char *text, size_t length)
  */
 static char *target_text(enum menu_place place, xmb_view shown, const char *record, size_t *length)
 {
-    const size_t record_length = owns_text_length(record);
+    const size_t record_length = csu_text_length(record);
     char *text = (char *)vsh_new((unsigned int)(RECORD_START + record_length + 1));
     if (text == NULL)
     {
@@ -102,12 +103,12 @@ int menu_target_write(enum menu_place place, xmb_view shown, const char *record)
     {
         return 0;
     }
-    const int written = owns_write_file(OWNS_MENU_TARGET, text);
+    const int written = csu_write_file(CSU_MENU_TARGET, text);
     vsh_delete(text);
     if (!written)
     {
-        owns_log("target not written");
-        cellFsUnlink(OWNS_MENU_TARGET);
+        csu_log("target not written");
+        cellFsUnlink(CSU_MENU_TARGET);
     }
     return written;
 }
@@ -118,12 +119,9 @@ int menu_target_is(enum menu_place place, xmb_view shown, const char *record)
     char *expected = target_text(place, shown, record, &length);
     // A byte more than expected is read, so that a longer target does not match.
     char *read = expected != NULL ? (char *)vsh_new((unsigned int)length + 2) : NULL;
-    int same =
-        read != NULL && owns_read_file(OWNS_MENU_TARGET, read, length + 2) == (int64_t)length;
-    for (size_t i = 0; same && i < length; ++i)
-    {
-        same = read[i] == expected[i];
-    }
+    const int same = read != NULL &&
+                     csu_read_file(CSU_MENU_TARGET, read, length + 2) == (int64_t)length &&
+                     csu_text_equals_n(read, length, expected);
     if (read != NULL)
     {
         vsh_delete(read);
@@ -138,7 +136,7 @@ int menu_target_is(enum menu_place place, xmb_view shown, const char *record)
 int menu_target_peek(menu_head *head)
 {
     char text[PEEK_BYTES];
-    const int64_t read = owns_read_file(OWNS_MENU_TARGET, text, sizeof text);
+    const int64_t read = csu_read_file(CSU_MENU_TARGET, text, sizeof text);
     if (!head_valid(text, read))
     {
         return 0;
@@ -151,7 +149,7 @@ int menu_target_read(menu_target *target)
 {
     target->text = NULL;
     CellFsStat status;
-    if (cellFsStat(OWNS_MENU_TARGET, &status) != 0 || status.st_size > TARGET_MAX_BYTES)
+    if (cellFsStat(CSU_MENU_TARGET, &status) != 0 || status.st_size > TARGET_MAX_BYTES)
     {
         return 0;
     }
@@ -160,7 +158,7 @@ int menu_target_read(menu_target *target)
     {
         return 0;
     }
-    int64_t length = owns_read_file(OWNS_MENU_TARGET, text, status.st_size + 1);
+    int64_t length = csu_read_file(CSU_MENU_TARGET, text, status.st_size + 1);
     // The record is one line; a line end the file may keep is not part of its last field.
     while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == '\r'))
     {

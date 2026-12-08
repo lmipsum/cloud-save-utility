@@ -15,15 +15,15 @@
 #include "check_box.h"
 #include "layout_metric.h"
 #include "list_dialog.h"
-#include "owns_text.h"
+#include "list_page.h"
+#include "csu_text.h"
 #include "paf.h"
 #include "select_page.h"
 #include "widget_look.h"
 #include "widget_text.h"
-#include "xmb_focus.h"
+#include "xmb_item_text.h"
 #include "xmb_list.h"
 
-#define PANEL_PLANE "plane_src_cmdbtn"
 #define METRIC_SCREEN_WIDTH 9
 #define METRIC_BUTTON_PADDING 0x1cc
 #define METRIC_PANEL_MARGIN 0xd0d
@@ -43,8 +43,8 @@
 #define LINE_BYTES 96
 
 // The panel's buttons in the order of the index ps3_savedata_plugin places them by.
-static const char *const kButtonsByIndex[] = {"cmdbtn_decide_src", "cmdbtn_deselect_all",
-                                              "cmdbtn_select_all"};
+static const char *const kButtonsByIndex[] = {LIST_PAGE_OK, LIST_PAGE_CLEAR_ALL,
+                                              LIST_PAGE_SELECT_ALL};
 #define BUTTONS (sizeof kButtonsByIndex / sizeof kButtonsByIndex[0])
 static const int kStyledParts[] = {0, 2, 3};
 
@@ -70,7 +70,7 @@ static int lay_out_panel(batch_flow *flow)
         return 0;
     }
     layout_metrics metrics;
-    void *panel = View_FindWidget(view, PANEL_PLANE);
+    void *panel = View_FindWidget(view, LIST_PAGE_PANEL);
     if (panel == NULL || !layout_metrics_find(&metrics, LAYOUT_SIZES))
     {
         return 1;
@@ -106,9 +106,9 @@ static void show_focused_line(void *list, const save_batch *saves)
         return;
     }
     char line[LINE_BYTES];
-    size_t length = owns_text_append(line, 0, sizeof line, saves->saves[row].updated);
-    length = owns_text_append(line, length, sizeof line, LINE_SEPARATOR);
-    length = owns_text_append(line, length, sizeof line, saves->saves[row].size);
+    size_t length = csu_text_append(line, 0, sizeof line, saves->saves[row].updated);
+    length = csu_text_append(line, length, sizeof line, LINE_SEPARATOR);
+    length = csu_text_append(line, length, sizeof line, saves->saves[row].size);
     char shown[LINE_BYTES];
     const size_t shown_length = xmb_item_text(item, ITEM_INFO_PART, shown, sizeof shown);
     size_t same = 0;

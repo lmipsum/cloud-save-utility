@@ -3,14 +3,15 @@
 
 #include <stddef.h>
 
+#include "csu_text.h"
 #include "explore_query.h"
 #include "list_files.h"
 #include "list_row_key.h"
 #include "list_switch.h"
-#include "owns_paths.h"
+#include "plugin_paths.h"
 #include "row_index.h"
 #include "vsh_types.h"
-#include "xmb_focus.h"
+#include "xmb_item_text.h"
 #include "xmb_list.h"
 
 // Room for an item's title and description as UTF-8.
@@ -38,19 +39,14 @@ static enum menu_place focused_place(xmb_view *shown)
  */
 static int app_list_url(char *text)
 {
-    static const char kAppLists[] = "xmb://localhost" OWNS_LIST_DIR;
+    static const char kAppLists[] = "xmb://localhost" CSU_LIST_DIR;
     explore_url url;
     if (!explore_query_url(&url))
     {
         return 0;
     }
     explore_url_copy(&url, text);
-    size_t at = 0;
-    while (kAppLists[at] != '\0' && text[at] == kAppLists[at])
-    {
-        ++at;
-    }
-    return kAppLists[at] == '\0';
+    return csu_text_starts_with(text, kAppLists, NULL);
 }
 
 /** The key of the focused row of a list of the app's the user is on, by its place in its file. */
@@ -58,12 +54,6 @@ static int focused_key(const void *list, char *key)
 {
     char text[EXPLORE_URL_MAX];
     return app_list_url(text) && list_row_key(text, xmb_list_focused_index(list), key);
-}
-
-int focused_row_on_app_list(void)
-{
-    char text[EXPLORE_URL_MAX];
-    return app_list_url(text);
 }
 
 char *focused_row_find(const void *list, void *item)

@@ -2,8 +2,8 @@
 // The system's "Options" guide by a focused XMB row that has a Triangle menu: xmb_plugin shows it a
 // second after a row asks for it, in the VSH's operation guide box, for three seconds.
 
-#ifndef OWNS_OPTION_GUIDE_H
-#define OWNS_OPTION_GUIDE_H
+#ifndef CSU_OPTION_GUIDE_H
+#define CSU_OPTION_GUIDE_H
 
 /**
  * Asks xmb_plugin for the guide of the row the focus just moved to, as explore_plugin asks for its

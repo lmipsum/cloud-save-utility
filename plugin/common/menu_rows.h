@@ -4,8 +4,8 @@
 // sections that change the list's view, each opening a submenu of its choices on that submenu's
 // upper list.
 
-#ifndef OWNS_MENU_ROWS_H
-#define OWNS_MENU_ROWS_H
+#ifndef CSU_MENU_ROWS_H
+#define CSU_MENU_ROWS_H
 
 #include <stdint.h>
 

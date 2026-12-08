@@ -14,8 +14,8 @@
 #include "button_hints.h"
 #include "menu_finish.h"
 #include "menu_target.h"
-#include "owns_log.h"
-#include "owns_paths.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
 #include "paf.h"
 #include "question_dialog.h"
 #include "widget_look.h"
@@ -28,7 +28,7 @@
 #define TITLE_STYLE 0x13
 #define TITLE_STYLE_VALUE 0x20
 
-// The page's text widgets, as owns_menu.json names them after ps3_savedata_plugin's.
+// The page's text widgets, as csu_menu.json names them after ps3_savedata_plugin's.
 static const char *const kTextWidgets[CONFIRM_TEXTS] = {
     [CONFIRM_TITLE] = "text_delete_title",
     [CONFIRM_DATE] = "text_delete_create_date",
@@ -43,21 +43,20 @@ static void open_page(int view, const confirm_value *values)
 {
     xmb_backdrop_set(XMB_BACKDROP_UTILITY);
     View_Activate(view);
-    // Only an RCO's first page is built as the view loads; this one must be opened first. What
-    // PageOpen returns does not tell: it is 0 for the information page too, which opens; whether
-    // the page was built shows by its root.
-    View_PageOpen(view, OWNS_DELETE_PAGE, 0, 0, -1, 0, 0);
-    if (View_PageRoot(view, OWNS_DELETE_PAGE) == NULL)
+    // Whether the page was built shows by its root, not by what PageOpen returns: that is 0 for
+    // the information page too, which opens.
+    view_page_open(view, CSU_DELETE_PAGE);
+    if (View_PageRoot(view, CSU_DELETE_PAGE) == NULL)
     {
-        owns_log("delete page not built");
+        csu_log("delete page not built");
     }
-    View_PageActivateByName(view, OWNS_DELETE_PAGE);
+    View_PageActivateByName(view, CSU_DELETE_PAGE);
     for (int i = 0; i < CONFIRM_TEXTS; ++i)
     {
         void *widget = View_FindWidget(view, kTextWidgets[i]);
         if (widget == NULL)
         {
-            owns_log(kTextWidgets[i]);
+            csu_log(kTextWidgets[i]);
             continue;
         }
         if (i == CONFIRM_TITLE)
@@ -87,10 +86,9 @@ void confirm_page_open(int view, const confirm_value *values, const unsigned sho
     }
 }
 
-void confirm_page_finish(int view, int result, confirm_batch batch_of, int field)
+void confirm_page_finish(int view, int result, confirm_batch batch_of, enum row_field field)
 {
     question_dialog_answered();
-    owns_log_value("answer", (uint32_t)result);
     enum menu_end end = MENU_END_CLOSE;
     menu_target target;
     if (result == QUESTION_YES && menu_target_read(&target))

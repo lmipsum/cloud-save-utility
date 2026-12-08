@@ -3,8 +3,8 @@
 // widgets: whether it is shown, its place and size by the system's layout metrics, and its
 // textures.
 
-#ifndef OWNS_WIDGET_LOOK_H
-#define OWNS_WIDGET_LOOK_H
+#ifndef CSU_WIDGET_LOOK_H
+#define CSU_WIDGET_LOOK_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -62,6 +62,9 @@ void widget_set_layout_position(void *widget, int x, int y, int z, float offset_
 /** The width of a button's label as laid out; 0 until paf has laid it out. */
 float widget_label_width(void *button);
 
+/** The height of a button's label as laid out; 0 until paf has laid it out. */
+float widget_label_height(void *button);
+
 /**
  * The widest label of the shown buttons of a column, which the Saved Data Utility lays its button
  * columns out by once paf has measured them all.
@@ -71,6 +74,19 @@ float widget_widest_label(void *const *buttons, size_t count);
 
 /** Sizes a widget; the arguments are as widget_set_layout_position's. */
 void widget_set_layout_size(void *widget, int x, int y, int z, float offset_x, float offset_y);
+
+/**
+ * Lays one of a widget's parts out by layout metrics (vtable +0xf0), with no size given, as
+ * explore_plugin lays an XMB row's icon (part 0x64) out.
+ */
+void widget_set_part_layout(void *widget, int part, int x, int y, int z);
+
+/**
+ * Lays one of a widget's parts out by layout metrics and a size (vtable +0xf0), as explore_plugin
+ * sizes a game folder's icon by the image's aspect (its 0xe6434, metrics 0x50000).
+ */
+void widget_set_part_layout_sized(void *widget, int part, int x, int y, int z, float width,
+                                  float height);
 
 /** Sets a surface into a widget's texture slot, which keeps its own reference; NULL empties it. */
 void widget_set_texture(void *widget, void *surface, int slot);
@@ -84,6 +100,9 @@ int widget_set_plugin_texture(void *widget, const char *plugin, const char *text
 /** Sets one of a widget's styles (vtable +0xa8), as the system's code does. */
 void widget_set_style(void *widget, int style, int value);
 
+/** Sets one of a widget's style flags (vtable +0xa4), as the system's code does. */
+void widget_set_style_flag(void *widget, int style, int value);
+
 /** Sets a style flag of one of a widget's parts (vtable +0xb8), as the system's code does. */
 void widget_set_part_style(void *widget, int part, int style, int value);
 
@@ -93,6 +112,9 @@ void widget_set_colour_style(void *widget, int style, const float *colour);
 /** Sets one of a widget part's colour styles (vtable +0xc0) to a vec4, 16-byte aligned. */
 void widget_set_part_colour_style(void *widget, int part, int style, const float *colour);
 
+// The mode the system's code hands PhWidget's SetFocus.
+#define WIDGET_FOCUS_MODE 2
+
 /** Gives a widget the input through its own SetFocus (vtable +0x130), as the system's code does. */
 void widget_set_focus(void *widget);
 
@@ -101,5 +123,14 @@ void widget_set_flags(void *widget, uint32_t flags, int set);
 
 /** Sets one of a widget's styles that takes a value and a float (vtable +0xec). */
 void widget_set_style_with_float(void *widget, int style, int value, float number);
+
+/**
+ * Sets a style of one of a widget's parts by a layout metric (vtable +0xf4), as explore_plugin
+ * sizes and spaces its Info list's columns.
+ * @param mode which of the part's styles the metric sets
+ * @param metric the layout metric's id
+ * @param value an offset in the metric's own units
+ */
+void widget_set_part_metric_style(void *widget, int part, int mode, int metric, float value);
 
 #endif

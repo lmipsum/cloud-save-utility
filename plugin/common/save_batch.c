@@ -6,9 +6,9 @@
 #include <stddef.h>
 
 #include "file_lines.h"
-#include "owns_log.h"
-#include "owns_paths.h"
-#include "owns_text.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
+#include "csu_text.h"
 #include "row_record.h"
 #include "save_folder_name.h"
 #include "vsh_types.h"
@@ -18,7 +18,7 @@
 #define NAME_START_BYTES (sizeof NAME_START - 1)
 #define NAME_END '<'
 #define NAME_BYTES (SAVE_FOLDER_NAME_MAX + 1)
-// A megabyte's size line ends in this unit; every other is in KB (the app's ShownSize).
+// A megabyte's size line ends in this unit; every other is in KB (the app's SizeText).
 #define MEGABYTE_UNIT 'M'
 #define KILOBYTES_PER_MEGABYTE 1024
 // The texts a save of a batch keeps.
@@ -51,22 +51,6 @@ typedef struct
     char *text;
     char *text_end;
 } index_pass;
-
-/** Two texts' order, as strcmp gives it. */
-static int text_order(const char *a, const char *b)
-{
-    while (*a != '\0' && *a == *b)
-    {
-        ++a;
-        ++b;
-    }
-    return (unsigned char)*a - (unsigned char)*b;
-}
-
-static int texts_equal(const char *a, const char *b)
-{
-    return text_order(a, b) == 0;
-}
 
 /** Where a text first is in [from, end); NULL when it is not there. */
 static const char *find_text(const char *from, const char *end, const char *text)
@@ -159,7 +143,7 @@ static int store_name(char *line, size_t length, void *data)
     {
         return 0;
     }
-    owns_text_append(view->names[view->count++], 0, NAME_BYTES, name);
+    csu_text_append(view->names[view->count++], 0, NAME_BYTES, name);
     return 1;
 }
 
@@ -173,7 +157,7 @@ static void sort_by_name(view_names *view)
             const uint32_t place = view->by_name[i];
             uint32_t at = i;
             for (; at >= gap &&
-                   text_order(view->names[view->by_name[at - gap]], view->names[place]) > 0;
+                   csu_text_order(view->names[view->by_name[at - gap]], view->names[place]) > 0;
                  at -= gap)
             {
                 view->by_name[at] = view->by_name[at - gap];
@@ -225,7 +209,7 @@ static int32_t view_place(const view_names *view, const char *name)
     while (low < high)
     {
         const uint32_t middle = low + (high - low) / 2;
-        const int order = text_order(view->names[view->by_name[middle]], name);
+        const int order = csu_text_order(view->names[view->by_name[middle]], name);
         if (order == 0)
         {
             return (int32_t)view->by_name[middle];
@@ -250,22 +234,23 @@ static int32_t batch_place(const index_pass *pass, const char *name, const char 
         return view_place(pass->view, name);
     }
     // No action is for a save of a name no save folder can have (save_folder_name.h).
-    const int kept = (pass->all || (pass->name != NULL ? texts_equal(name, pass->name)
-                                                       : texts_equal(game_id, pass->game_id))) &&
-                     save_folder_name_valid(name, owns_text_length(name));
+    const int kept =
+        (pass->all || (pass->name != NULL ? csu_text_equals(name, pass->name)
+                                          : csu_text_equals(game_id, pass->game_id))) &&
+        save_folder_name_valid(name, csu_text_length(name));
     return kept ? (int32_t)pass->kept : NO_PLACE;
 }
 
 /** Copies a text to the batch's next text; NULL when the batch has no room left for it. */
 static const char *copy_text(index_pass *pass, const char *text)
 {
-    const size_t bytes = owns_text_length(text) + 1;
+    const size_t bytes = csu_text_length(text) + 1;
     if ((size_t)(pass->text_end - pass->text) < bytes)
     {
         return NULL;
     }
     char *copy = pass->text;
-    owns_text_append(copy, 0, bytes, text);
+    csu_text_append(copy, 0, bytes, text);
     pass->text += bytes;
     return copy;
 }
@@ -319,7 +304,7 @@ static int on_record(char *line, size_t length, void *data)
                                                ROW_FIELD_UPDATED, ROW_FIELD_SIZE};
         for (int i = 0; i < SAVE_TEXTS; ++i)
         {
-            pass->text_bytes += owns_text_length(fields[kTexts[i]]) + 1;
+            pass->text_bytes += csu_text_length(fields[kTexts[i]]) + 1;
         }
         return 1;
     }
@@ -338,9 +323,9 @@ static int on_record(char *line, size_t length, void *data)
  */
 static save_batch *read_saves(index_pass *pass, uint32_t count, int none_kept)
 {
-    if (!file_lines_read(OWNS_ROWS_FILE, on_record, pass))
+    if (!file_lines_read(CSU_ROWS_FILE, on_record, pass))
     {
-        owns_log("row index not read");
+        csu_log("row index not read");
         return NULL;
     }
     if (count == 0)
@@ -349,7 +334,7 @@ static save_batch *read_saves(index_pass *pass, uint32_t count, int none_kept)
     }
     if ((count == 0 && !none_kept) || pass->kept != count)
     {
-        owns_log("row index has not the saves");
+        csu_log("row index has not the saves");
         return NULL;
     }
     const size_t saves_bytes = sizeof(save_batch) + count * sizeof(batch_save);
@@ -368,9 +353,9 @@ static save_batch *read_saves(index_pass *pass, uint32_t count, int none_kept)
     pass->text = bytes + saves_bytes;
     pass->text_end = pass->text + pass->text_bytes;
     pass->kept = 0;
-    if (count > 0 && (!file_lines_read(OWNS_ROWS_FILE, on_record, pass) || pass->kept != count))
+    if (count > 0 && (!file_lines_read(CSU_ROWS_FILE, on_record, pass) || pass->kept != count))
     {
-        owns_log("row index changed");
+        csu_log("row index changed");
         vsh_delete(batch);
         return NULL;
     }
@@ -398,30 +383,30 @@ save_batch *save_batch_of_cloud(void)
 size_t save_batch_view_id(char sort, const char *game_id, char *view_id, size_t room)
 {
     const char letter[2] = {sort, '\0'};
-    size_t length = owns_text_append(view_id, 0, room, OWNS_SELECT_VIEW_STEM);
-    length = owns_text_append(view_id, length, room, letter);
-    size_t whole = owns_text_length(OWNS_SELECT_VIEW_STEM) + 1;
+    size_t length = csu_text_append(view_id, 0, room, CSU_SELECT_VIEW_STEM);
+    length = csu_text_append(view_id, length, room, letter);
+    size_t whole = csu_text_length(CSU_SELECT_VIEW_STEM) + 1;
     if (game_id != NULL)
     {
-        const size_t id_length = owns_text_length(game_id);
+        const size_t id_length = csu_text_length(game_id);
         if (!save_folder_name_valid(game_id, id_length))
         {
             return 0;
         }
-        length = owns_text_append(view_id, length, room, OWNS_SELECT_GAME_SEPARATOR);
-        length = owns_text_append(view_id, length, room, game_id);
-        whole += owns_text_length(OWNS_SELECT_GAME_SEPARATOR) + id_length;
+        length = csu_text_append(view_id, length, room, CSU_SELECT_GAME_SEPARATOR);
+        length = csu_text_append(view_id, length, room, game_id);
+        whole += csu_text_length(CSU_SELECT_GAME_SEPARATOR) + id_length;
     }
     return length == whole ? length : 0;
 }
 
 size_t save_batch_view_file(const char *view_id, char *path, size_t room)
 {
-    size_t length = owns_text_append(path, 0, room, OWNS_LIST_DIR);
-    length = owns_text_append(path, length, room, view_id);
-    length = owns_text_append(path, length, room, OWNS_LIST_SUFFIX);
-    const size_t whole = owns_text_length(OWNS_LIST_DIR) + owns_text_length(view_id) +
-                         owns_text_length(OWNS_LIST_SUFFIX);
+    size_t length = csu_text_append(path, 0, room, CSU_LIST_DIR);
+    length = csu_text_append(path, length, room, view_id);
+    length = csu_text_append(path, length, room, CSU_LIST_SUFFIX);
+    const size_t whole =
+        csu_text_length(CSU_LIST_DIR) + csu_text_length(view_id) + csu_text_length(CSU_LIST_SUFFIX);
     return length == whole ? length : 0;
 }
 
@@ -430,7 +415,7 @@ save_batch *save_batch_of_view(const char *view_id)
     view_names view;
     if (!read_view_names(view_id, &view))
     {
-        owns_log("no saves in the selection view");
+        csu_log("no saves in the selection view");
         return NULL;
     }
     index_pass pass = {.view = &view};
@@ -498,7 +483,7 @@ uint32_t save_batch_selected(const save_batch *batch, uint32_t *kilobytes)
 uint32_t save_batch_index(const save_batch *batch, const char *name)
 {
     uint32_t i = 0;
-    while (i < batch->count && (name == NULL || !texts_equal(batch->saves[i].name, name)))
+    while (i < batch->count && (name == NULL || !csu_text_equals(batch->saves[i].name, name)))
     {
         ++i;
     }
@@ -533,7 +518,7 @@ static int on_texts_record(char *line, size_t length, void *data)
     texts_search *search = (texts_search *)data;
     const char *fields[ROW_FIELDS_MAX];
     if (line == NULL || !save_record(line, fields) ||
-        !texts_equal(fields[ROW_FIELD_SAVE_NAME], search->name))
+        !csu_text_equals(fields[ROW_FIELD_SAVE_NAME], search->name))
     {
         return 1;
     }
@@ -545,6 +530,6 @@ static int on_texts_record(char *line, size_t length, void *data)
 int save_batch_read_texts(const char *name, save_texts_handler handler, void *data)
 {
     texts_search search = {name, handler, data, 0};
-    file_lines_read(OWNS_ROWS_FILE, on_texts_record, &search);
+    file_lines_read(CSU_ROWS_FILE, on_texts_record, &search);
     return search.found;
 }

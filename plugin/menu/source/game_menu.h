@@ -2,8 +2,8 @@
 // The save menu's actions for one of the app's game folder rows, which take all of the game's
 // saves in the cloud at once.
 
-#ifndef OWNS_GAME_MENU_H
-#define OWNS_GAME_MENU_H
+#ifndef CSU_GAME_MENU_H
+#define CSU_GAME_MENU_H
 
 #include "menu_finish.h"
 #include "menu_rows.h"

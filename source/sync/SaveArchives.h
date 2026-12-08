@@ -10,9 +10,17 @@
 #include "sync/SyncDisplay.h"
 #include "sync/SyncState.h"
 
+#include <ctime>
 #include <functional>
 #include <string>
 #include <vector>
+
+/**
+ * A time as Drive writes modifiedDate.
+ * @param time seconds since 1970, UTC
+ * @return the time, such as "2026-11-14T10:56:21.000Z"; empty when it is not known
+ */
+std::string CloudTime(std::time_t time);
 
 /** What downloading a save came to. */
 enum class Downloaded
@@ -76,15 +84,13 @@ class SaveArchives
      * @param registry where each save folder a download wrote whole is registered
      * @param display what the user sees of a download
      * @param savedata the user's savedata directory
-     * @param ownSave a save folder of the app itself, which is never backed up
      * @param workDirectory where archives are kept while they move
      * @param target whom a save downloaded is made to belong to; null to leave downloads as they
      *        are, and to refuse copies to the user
      */
     SaveArchives(CloudStorage &cloud, SyncState &state, LocalStorage &storage,
                  SaveRegistry &registry, SyncDisplay &display, const std::string &savedata,
-                 const std::string &ownSave, const std::string &workDirectory,
-                 const SaveTarget *target);
+                 const std::string &workDirectory, const SaveTarget *target);
     SaveArchives(const SaveArchives &) = delete;
     SaveArchives &operator=(const SaveArchives &) = delete;
 

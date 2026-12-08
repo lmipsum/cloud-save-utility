@@ -2,8 +2,8 @@
 // The VSH's own C++ strings, as paf takes and fills them, and the allocator they live on (stubs/
 // allocator/exports.yml). Both are Dinkumware's: a short text in place, a longer one on the heap.
 
-#ifndef OWNS_VSH_TYPES_H
-#define OWNS_VSH_TYPES_H
+#ifndef CSU_VSH_TYPES_H
+#define CSU_VSH_TYPES_H
 
 #include <stdint.h>
 

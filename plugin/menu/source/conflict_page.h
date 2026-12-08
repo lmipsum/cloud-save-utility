@@ -5,16 +5,30 @@
 // Do Not Save, where it takes it over its own, as the cloud does for the user's saves, and the
 // "Apply to All" box (a copy of ps3_savedata_plugin's page_plugin_select_ow_cnf).
 
-#ifndef OWNS_CONFLICT_PAGE_H
-#define OWNS_CONFLICT_PAGE_H
+#ifndef CSU_CONFLICT_PAGE_H
+#define CSU_CONFLICT_PAGE_H
 
 #include "batch_flow.h"
+
+// The page's button column and its buttons, as csu_menu.json names them after
+// ps3_savedata_plugin's.
+#define CONFLICT_PAGE_COLUMN "plane_cnf_cmdbtn"
+#define CONFLICT_PAGE_OVERWRITE "cmdbtn_overwrite"
+#define CONFLICT_PAGE_OK "cmdbtn_nosave"
+#define CONFLICT_PAGE_APPLY "cmdbtn_chk_applyall"
 
 /** Shows the page for the save flow->conflict, opening it the first time; 0 if it did not. */
 int conflict_page_show(batch_flow *flow);
 
 /** Hides the page's message, buttons and save for a question over it. */
 void conflict_page_hide(batch_flow *flow);
+
+/**
+ * Hides the page's buttons and takes the save's thumbnail and texts away for the question whether
+ * to overwrite, which shows over the page's message; O's hint is Back while it does.
+ * conflict_page_resume shows them again.
+ */
+void conflict_page_hide_for_overwrite(batch_flow *flow);
 
 /** Shows the page again and gives it the input, as after the question whether to cancel. */
 void conflict_page_resume(batch_flow *flow);

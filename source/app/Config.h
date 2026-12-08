@@ -8,7 +8,7 @@ struct Config
 {
     /** The Google refresh token; empty when nobody has signed in. */
     std::string refreshToken;
-    /** The Drive id of the Own Storage folder; "root" until it is known. */
+    /** The Drive id of the Cloud Save Utility folder; "root" until it is known. */
     std::string rootFolderId = "root";
 };
 

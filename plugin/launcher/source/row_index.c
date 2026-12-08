@@ -5,8 +5,8 @@
 #include <stdint.h>
 
 #include "file_lines.h"
-#include "owns_log.h"
-#include "owns_paths.h"
+#include "csu_log.h"
+#include "plugin_paths.h"
 #include "row_record.h"
 #include "vsh_types.h"
 
@@ -108,11 +108,10 @@ static void free_unless(char *copy, const char *kept)
 char *row_index_find(const char *title, const char *info, const char *key)
 {
     index_search search = {title, info, key, 0, 0, NULL, NULL};
-    const int read = file_lines_read(OWNS_ROWS_FILE, on_record, &search);
-    owns_log_value("rows matching", search.matches);
+    const int read = file_lines_read(CSU_ROWS_FILE, on_record, &search);
     if (!read)
     {
-        owns_log("no row index");
+        csu_log("no row index");
     }
     char *record = NULL;
     if (read && search.matches == 1)

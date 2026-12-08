@@ -13,7 +13,7 @@
 		HG
 	</value>
 	<value name="LICENSE" type="string">
-		Own Storage is free software under the GNU General Public License, built with the PSL1GHT SDK. It is not associated with Sony Interactive Entertainment.
+		Cloud Save Utility is free software under the GNU General Public License, built with the PSL1GHT SDK. It is not associated with Sony Interactive Entertainment.
 	</value>
 	<value name="PARENTAL_LEVEL" type="integer">
 		0
@@ -28,10 +28,10 @@
 		279
 	</value>
 	<value name="TITLE" type="string">
-		Own Storage
+		Cloud Save Utility
 	</value>
 	<value name="TITLE_ID" type="string">
-		OWNS00001
+		CSUT00001
 	</value>
 	<value name="VERSION" type="string">
 		01.00

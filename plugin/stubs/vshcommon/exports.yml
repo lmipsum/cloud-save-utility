@@ -32,6 +32,12 @@ exports:
   - name: MessageDialog_HideDelete
     nid: '0x5a6c0db6'
     signature: 'void MessageDialog_HideDelete(void *dialog);'
+  - name: MessageDialog_SetDeleteHandler
+    nid: '0x3a8d0e1c'
+    signature: 'void MessageDialog_SetDeleteHandler(void *dialog, void (*handler)(void *data), void *data);'
+  - name: MessageDialog_GetBasePlane
+    nid: '0x9cb87b0d'
+    signature: 'void *MessageDialog_GetBasePlane(void *dialog);'
   - name: ShowButtonNavigation_Back
     nid: '0x9bd8429e'
     signature: 'int ShowButtonNavigation_Back(int show);'
@@ -55,7 +61,7 @@ exports:
     signature: 'void FormatFileSizeString_KB(unsigned short *text, int units, unsigned int kilobytes);'
   - name: MessageDialog_OpenAt
     nid: '0x459c02b6'
-    signature: 'void *MessageDialog_OpenAt(void *parent, const void *text, int type, void *on_answer, int icon, int buttons, void *data, float offset, long a9, long a10);'
+    signature: 'void *MessageDialog_OpenAt(void *parent, const void *text, int type, void *on_answer, int icon, int buttons, void (*on_layout)(message_dialog_room room, void *data), float room, void *data, long a10);'
   - name: MessageDialog_SetBgAlpha
     nid: '0x425277fa'
     signature: 'void MessageDialog_SetBgAlpha(void *dialog, float alpha);'

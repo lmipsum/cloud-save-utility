@@ -3,7 +3,8 @@
 
 #include <stddef.h>
 
-#include "owns_paths.h"
+#include "explore_menu_look.h"
+#include "plugin_paths.h"
 #include "vshcommon.h"
 
 // The option menu's levels: the first and its submenus (plane_menu0..2).
@@ -16,5 +17,7 @@ int option_menu_close(int view)
     {
         OptionMenu_CloseChild(view);
     }
-    return OptionMenu_Close(view, OWNS_MENU_PAGE, NULL);
+    const int result = OptionMenu_Close(view, CSU_MENU_PAGE, NULL);
+    explore_menu_look_hide();
+    return result;
 }

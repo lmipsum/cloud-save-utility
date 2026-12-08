@@ -6,8 +6,8 @@
 // list need not show every save folder the batch has, and as many rows as saves are not the same
 // saves.
 
-#ifndef OWNS_MADE_ROWS_H
-#define OWNS_MADE_ROWS_H
+#ifndef CSU_MADE_ROWS_H
+#define CSU_MADE_ROWS_H
 
 #include <stdint.h>
 

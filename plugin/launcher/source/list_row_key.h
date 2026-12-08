@@ -2,8 +2,8 @@
 // The key of an app list's row by its place in the list, from the list file the app wrote: one
 // element a line, a view's rows in its Items in the order the XMB shows them.
 
-#ifndef OWNS_LIST_ROW_KEY_H
-#define OWNS_LIST_ROW_KEY_H
+#ifndef CSU_LIST_ROW_KEY_H
+#define CSU_LIST_ROW_KEY_H
 
 #include <stddef.h>
 #include <stdint.h>

@@ -6,13 +6,10 @@
 #include "info_page.h"
 
 #include <stddef.h>
-#include <stdint.h>
 
 #include "button_hints.h"
-#include "owns_log.h"
-#include "owns_paths.h"
+#include "plugin_paths.h"
 #include "paf.h"
-#include "vtable.h"
 #include "widget_look.h"
 #include "widget_text.h"
 
@@ -24,12 +21,7 @@
 // The list's label and value columns, as its style calls name them.
 #define LABEL_COLUMN 0x64
 #define VALUE_COLUMN 0x65
-// PhWidget's layout setters and its style setters, by vtable slot, with explore_plugin's values.
-#define SET_LAYOUT_POS_SLOT 0x58
-#define SET_LAYOUT_SIZE_SLOT 0x5c
-#define SET_STYLE_INT_SLOT 0xa8
-#define SET_STYLE_FLAG_SLOT 0xb8
-#define SET_STYLE_METRIC_SLOT 0xf4
+// The list's layout and styles, with explore_plugin's values.
 #define LAYOUT_POS_X_METRIC 0x1da
 #define LAYOUT_POS_Y_METRIC 0x1db
 #define LAYOUT_POS_ANCHOR 6
@@ -62,26 +54,21 @@ static void set_row(void *list, int index, const info_row *row)
     }
 }
 
-/** Places and styles the list as explore_plugin's Info does (its vec4 arguments are zero). */
+/** Places and styles the list as explore_plugin's Info does (its offsets are zero). */
 static void style_list(void *list)
 {
-    typedef int (*set_layout)(void *widget, int x, int y, int z, uint64_t vec_xy, uint64_t vec_zw);
-    typedef int (*set_style_int)(void *widget, int style, int value);
-    typedef int (*set_style_flag)(void *widget, int part, int style, int on);
-    typedef int (*set_style_metric)(void *widget, int part, int mode, int metric, float value);
-    ((set_layout)virtual_function(list, SET_LAYOUT_SIZE_SLOT))(list, 0, LAYOUT_SIZE_METRIC, 0, 0,
-                                                               0);
-    ((set_layout)virtual_function(list, SET_LAYOUT_POS_SLOT))(
-        list, LAYOUT_POS_X_METRIC, LAYOUT_POS_Y_METRIC, LAYOUT_POS_ANCHOR, 0, 0);
-    const set_style_metric metric = (set_style_metric)virtual_function(list, SET_STYLE_METRIC_SLOT);
-    metric(list, LABEL_COLUMN, COLUMN_MARGIN_MODE, COLUMN_MARGIN_METRIC, 0.0f);
-    metric(list, VALUE_COLUMN, COLUMN_MARGIN_MODE, COLUMN_MARGIN_METRIC, 0.0f);
-    ((set_style_int)virtual_function(list, SET_STYLE_INT_SLOT))(list, LIST_STYLE, LIST_STYLE_VALUE);
-    const set_style_flag flag = (set_style_flag)virtual_function(list, SET_STYLE_FLAG_SLOT);
-    flag(list, LABEL_COLUMN, COLUMN_FLAG_STYLE, 1);
-    flag(list, VALUE_COLUMN, COLUMN_FLAG_STYLE, 1);
-    metric(list, LABEL_COLUMN, COLUMN_WIDTH_MODE, LABEL_WIDTH_METRIC, 0.0f);
-    metric(list, VALUE_COLUMN, COLUMN_WIDTH_MODE, VALUE_WIDTH_METRIC, 0.0f);
+    widget_set_layout_size(list, 0, LAYOUT_SIZE_METRIC, 0, 0.0f, 0.0f);
+    widget_set_layout_position(list, LAYOUT_POS_X_METRIC, LAYOUT_POS_Y_METRIC, LAYOUT_POS_ANCHOR,
+                               0.0f, 0.0f);
+    widget_set_part_metric_style(list, LABEL_COLUMN, COLUMN_MARGIN_MODE, COLUMN_MARGIN_METRIC,
+                                 0.0f);
+    widget_set_part_metric_style(list, VALUE_COLUMN, COLUMN_MARGIN_MODE, COLUMN_MARGIN_METRIC,
+                                 0.0f);
+    widget_set_style(list, LIST_STYLE, LIST_STYLE_VALUE);
+    widget_set_part_style(list, LABEL_COLUMN, COLUMN_FLAG_STYLE, 1);
+    widget_set_part_style(list, VALUE_COLUMN, COLUMN_FLAG_STYLE, 1);
+    widget_set_part_metric_style(list, LABEL_COLUMN, COLUMN_WIDTH_MODE, LABEL_WIDTH_METRIC, 0.0f);
+    widget_set_part_metric_style(list, VALUE_COLUMN, COLUMN_WIDTH_MODE, VALUE_WIDTH_METRIC, 0.0f);
 }
 
 int info_page_open(int view, const info_row *rows, int count, enum xmb_backdrop backdrop)
@@ -89,15 +76,13 @@ int info_page_open(int view, const info_row *rows, int count, enum xmb_backdrop 
     // As explore_plugin's Info opens: the XMB's bar and columns go first.
     xmb_backdrop_set(backdrop);
     View_Activate(view);
-    // Only an RCO's first page is built as the view loads; this one must be opened first.
-    owns_log_value("info page opened",
-                   (uint32_t)(uintptr_t)View_PageOpen(view, OWNS_INFO_PAGE, 0, 0, -1, 0, 0));
-    View_PageActivateByName(view, OWNS_INFO_PAGE);
-    void *plane = View_FindWidget(view, OWNS_INFO_PLANE);
+    view_page_open(view, CSU_INFO_PAGE);
+    View_PageActivateByName(view, CSU_INFO_PAGE);
+    void *plane = View_FindWidget(view, CSU_INFO_PLANE);
     void *list = plane != NULL ? paf_new(INFO_LIST_BYTES) : NULL;
     if (list == NULL)
     {
-        View_PageClose(view, OWNS_INFO_PAGE);
+        View_PageClose(view, CSU_INFO_PAGE);
         xmb_backdrop_clear(backdrop);
         return 0;
     }

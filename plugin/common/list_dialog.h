@@ -4,8 +4,8 @@
 // explore_plugin's own, so its rows look and move as the XMB's; who opens it gets its keys through
 // callbacks, in paf's job.
 
-#ifndef OWNS_LIST_DIALOG_H
-#define OWNS_LIST_DIALOG_H
+#ifndef CSU_LIST_DIALOG_H
+#define CSU_LIST_DIALOG_H
 
 #include <stdint.h>
 
@@ -62,6 +62,9 @@ typedef void (*list_dialog_row_gone)(void *untraced, void *untraced_too, void *b
 /** The ready callback, which gets the dialog's user word last; it returns 1 to go on. */
 typedef int (*list_dialog_ready)(int unused, void *unused_too, void *user);
 
+// The most addresses a dialog's rows come from, as the Saved Data Utility's chooser has several.
+#define LIST_DIALOG_URIS 2
+
 /**
  * What an open dialog shows and calls. explore_plugin keeps pointers into it, so it must stay
  * where it is until the dialog is closed. A callback explore_plugin queued before the close may
@@ -71,8 +74,12 @@ typedef int (*list_dialog_ready)(int unused, void *unused_too, void *user);
 typedef struct
 {
     uint32_t callbacks[LIST_DIALOG_CALLBACKS];
-    /** The XMB list address of the rows, such as "xmb://localhost/<file>#<view>". */
-    const char *uris[1];
+    /**
+     * The addresses of the rows, in their order: an XMB list's, such as
+     * "xmb://localhost/<file>#<view>", or a system source's, such as "user://localhost/users".
+     */
+    const char *uris[LIST_DIALOG_URIS];
+    uint32_t uri_count;
 } list_dialog_source;
 
 /** Sets one of a source's callbacks. */

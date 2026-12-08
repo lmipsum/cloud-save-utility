@@ -2,8 +2,8 @@
 // Closing the save menu's option menu from whichever of its levels is open, the same way for every
 // path that ends the menu.
 
-#ifndef OWNS_OPTION_MENU_CLOSE_H
-#define OWNS_OPTION_MENU_CLOSE_H
+#ifndef CSU_OPTION_MENU_CLOSE_H
+#define CSU_OPTION_MENU_CLOSE_H
 
 /**
  * Closes the open submenus, the deepest first as O closes them, then the menu.
