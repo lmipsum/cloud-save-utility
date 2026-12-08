@@ -7,7 +7,7 @@
 
 namespace
 {
-const char kPublishedUrl[] = "https://lmipsum.github.io/own-storage/clients.json";
+const char kPublishedUrl[] = "https://lmipsum.github.io/cloud-save-utility/clients.json";
 
 // scripts/obfuscate-client.py reads this line; keep it on one line.
 const char kObfuscationKey[] = "ba3b3c5e8ff3d58002d71e609e327025560933c50e9972ff4bddd266ccac600a";
