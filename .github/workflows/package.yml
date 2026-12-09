@@ -1,7 +1,7 @@
 name: package
 
 # Builds the PS3 package; ci.yml runs it on every push, build.yml by hand to keep the .pkg and
-# its .elf.
+# its .elf, and release.yml for a version tag's release.
 on:
   workflow_call:
     inputs:
