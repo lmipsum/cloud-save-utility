@@ -25,6 +25,8 @@ struct XmbPlace
     std::string cloudIcon;
     /** The app's picture of its folder, which its row in the Game column shows. */
     std::string folderIcon;
+    /** The file the launcher plugin keeps the user's view in (ParseXmbView()). */
+    std::string viewFile;
 };
 
 /** A save as the XMB lists it, like the Saved Data Utility. */
@@ -89,8 +91,8 @@ struct XmbView
 };
 
 /**
- * Reads the view the launcher plugin keeps, in the app's folder as xmbViewFile: two letters, the
- * sort's (d newest first, t title) and the group's (t by title, a all).
+ * Reads the view the launcher plugin keeps (XmbPlace::viewFile): two letters, the sort's
+ * (d newest first, t title) and the group's (t by title, a all).
  * @param text the file's content; a line end after the letters is allowed
  * @return the view; newest first by title when the text is no two letters, as before the user
  *         chose one. A letter that is none of its kind's, as of a sort no longer offered, gives
@@ -177,9 +179,6 @@ const char xmbGamesFile[] = CSU_GAMES_LIST_FILE;
  */
 const char xmbRowsFile[] = CSU_ROWS_FILE_NAME;
 
-// The view the launcher plugin keeps in the app's folder, which ParseXmbView() reads.
-const char xmbViewFile[] = CSU_VIEW_FILE_NAME;
-
 /** The list files and the rows' scripts. */
 struct XmbLists
 {
@@ -195,20 +194,11 @@ struct XmbLists
 /**
  * The files of older lists that these lists no longer have: a selection view of a game gone from
  * the cloud, the one file of every selection view that came before, or a view of a sort the lists
- * no longer offer. Only names the lists make are ever counted, so nothing else in
- * XmbPlace::directory is touched.
+ * no longer offer. Only names the lists make are ever counted.
  * @param present the files in XmbPlace::directory
  */
 std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
                                        const XmbLists &lists);
-
-/**
- * The files of the lists' naming in a directory, of these lists or of any lists before, which go
- * when the app is taken off the console. Nothing else in XmbPlace::directory, such as webMAN MOD's
- * own lists, is ever counted.
- * @param present the files in XmbPlace::directory
- */
-std::vector<std::string> AppXmbFiles(const std::vector<std::string> &present);
 
 // What a row asks the app to do, as the action file holds it.
 const char xmbSync[] = "sync";

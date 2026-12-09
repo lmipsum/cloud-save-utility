@@ -22,16 +22,17 @@ extern "C"
 
 namespace
 {
-const XmbPlace kPlace{CSU_LIST_DIR,       CSU_SCRIPT_DIR,      CSU_ACTION_FILE,
-                      CSU_LAUNCH_REQUEST, CSU_APP_DIR "c.png", CSU_APP_DIR "f.png"};
+const XmbPlace kPlace{CSU_LIST_DIR,       CSU_SCRIPT_DIR,       CSU_ACTION_FILE,
+                      CSU_LAUNCH_REQUEST, CSU_DATA_DIR "c.png", CSU_DATA_DIR "f.png",
+                      CSU_VIEW_FILE};
 const xmb_script_files kFiles{csu_remove_file, csu_append_line};
 
-/** The console's files with the app's folder, where the action file goes. */
+/** The console's files with the app's game data, where the action file goes. */
 struct AppFiles : ConsoleFiles
 {
     AppFiles()
     {
-        std::filesystem::create_directories(root + CSU_APP_DIR);
+        std::filesystem::create_directories(root + CSU_DATA_DIR);
     }
 };
 
@@ -361,9 +362,10 @@ TEST(EveryListOfTheAppsIsOneOfItsLists)
     CHECK_EQUAL(static_cast<int>(sizeof names / sizeof names[0]), lists);
 }
 
-TEST(AListOfWebmansBesideTheAppsIsNoneOfItsLists)
+TEST(AListOfWebmansIsNoneOfTheAppsLists)
 {
-    const int webman = list_file_is_apps("xmb://localhost" CSU_LIST_DIR "mygames.xml#seg_mygames");
+    const int webman =
+        list_file_is_apps("xmb://localhost/dev_hdd0/xmlhost/game_plugin/mygames.xml#seg_mygames");
 
     CHECK(!webman);
 }

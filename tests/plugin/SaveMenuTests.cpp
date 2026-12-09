@@ -91,7 +91,7 @@ TEST(AUsbDevicesRootIsItsFolderByItsThreeDigits)
 TEST(TheViewThePluginKeepsIsReadBackAsItWasKept)
 {
     const ConsoleFiles files;
-    std::filesystem::create_directories(files.root + CSU_APP_DIR);
+    std::filesystem::create_directories(files.root + CSU_DATA_DIR);
     CHECK(xmb_view_write(xmb_view{'t', 'a'}));
 
     const xmb_view read = xmb_view_read();
@@ -111,7 +111,7 @@ TEST(NoViewKeptIsReadAsNewestFirstInAFolderPerGame)
 TEST(AViewLetterOfNoneOfItsSetGivesWayToTheSetsFirstAndTheOtherStays)
 {
     const ConsoleFiles files;
-    std::filesystem::create_directories(files.root + CSU_APP_DIR);
+    std::filesystem::create_directories(files.root + CSU_DATA_DIR);
     files.Put(CSU_VIEW_FILE, "xa");
 
     const xmb_view read = xmb_view_read();

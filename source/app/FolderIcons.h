@@ -22,6 +22,8 @@ struct FolderIcon
 {
     /** The PNG file. */
     std::string file;
+    /** The package's own picture, which goes in its place when it cannot be drawn. */
+    std::string packageFile;
     /** Its square canvas's side, in pixels. */
     unsigned side;
     /** Where the folder's left and top edges go on the canvas, and how wide it is drawn. */
@@ -48,8 +50,8 @@ Picture DrawFolderIcon(const Picture &folder, const FolderIcon &icon);
 
 /**
  * Draws the app's folder pictures on the system's folder texture and writes those that are not
- * so already. Without the texture, or a PNG of a picture, the pictures stay as they are, the
- * package's own at first.
+ * so already. Without the texture, or a PNG of a picture, the package's own picture is put there
+ * instead. When neither can be had, the picture stays as it is.
  * @param rco the system RCO the texture is in, and label its label there
  * @param compress makes the PNGs' zlib streams
  */

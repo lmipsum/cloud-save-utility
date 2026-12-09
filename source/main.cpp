@@ -78,12 +78,8 @@
 #include "ui/SyncDialog.h"
 #include "ui/TransferBar.h"
 
-#include "app_picture_files.h"
 #include "csu_paths.h"
 
-const std::string appPath = APP_DIR;
-// A Google client of the user's own, which takes the place of the published one.
-const std::string userClientFile = APP_DIR "client.json";
 // Uploads that run at once; Drive takes about a second to answer each, and these waits
 // overlap. Eight went 1.5 times as fast as four, with no request refused.
 const unsigned int parallelUploads = 8;
@@ -104,25 +100,29 @@ NetworkStart networkStart(exitapp);
 const char targetUnknownMessage[] = "This PS3's or the user's ids cannot be read, so saves of "
                                     "other users are downloaded as they are.";
 
-// Where the XMB's lists go, beside webMAN MOD's own, and how their rows start the app: the launch
+// Where the XMB's lists go, in the app's game data, and how their rows start the app: the launch
 // request is the file plugin/launcher waits for.
-const XmbPlace xmbPlace{CSU_LIST_DIR,       CSU_SCRIPT_DIR,          CSU_ACTION_FILE,
-                        CSU_LAUNCH_REQUEST, APP_DIR CLOUD_ICON_FILE, APP_DIR FOLDER_ICON_FILE};
+const XmbPlace xmbPlace{CSU_LIST_DIR,      CSU_SCRIPT_DIR,     CSU_ACTION_FILE, CSU_LAUNCH_REQUEST,
+                        CSU_CLOUD_PICTURE, CSU_FOLDER_PICTURE, CSU_VIEW_FILE};
 // The app's folder pictures on the system's own folder, as the XMB's group view draws a game's
 // folder with the game's icon on it: the Cloud Storage row's cloud pressed into it, the Game
 // column row's cut out of it.
 const char systemFolderRco[] = "/dev_flash/vsh/resource/explore_category_game.rco";
 const char systemFolderTexture[] = "item_tex_plain_folder";
 const std::vector<FolderIcon> folderIcons{
-    {APP_DIR CLOUD_ICON_FILE, 178, 29, 41, 121, CloudLook::Pressed},
-    {APP_DIR FOLDER_ICON_FILE, 128, 20, 29, 88, CloudLook::Cut}};
+    {CSU_CLOUD_PICTURE, APP_DIR CSU_CLOUD_PICTURE_NAME, 178, 29, 41, 121, CloudLook::Pressed},
+    {CSU_FOLDER_PICTURE, APP_DIR CSU_FOLDER_PICTURE_NAME, 128, 20, 29, 88, CloudLook::Cut}};
 // The plugin the rows start the app through, which Cobra loads as the console starts.
-const LauncherPlace launcherPlace{APP_DIR "plugins/" CSU_LAUNCHER_FILE, CSU_LAUNCHER_INSTALLED,
-                                  "/dev_hdd0/boot_plugins.txt", APP_DIR "boot_plugins.bak"};
+const LauncherPlace launcherPlace{CSU_LAUNCHER_BUNDLED, "/dev_hdd0/boot_plugins.txt",
+                                  CSU_BACKUP_DIR, CSU_LAUNCHER_LOADED};
 // The states the launcher plugin keeps in CSU_TMP_DIRECTORY, which it deletes itself once the
-// uninstall removed it and it tore all down: while it runs, the uninstall leaves them, and waits
-// for that before it offers the restart, at most so long.
-const std::vector<std::string> launcherStates{CSU_LAUNCHER_STATE, CSU_PAD_STATE};
+// uninstall's request came and it tore all down: while it runs, the uninstall leaves them, and
+// waits for that before it offers the restart, at most so long.
+const std::vector<std::string> launcherStates{CSU_LAUNCHER_STATE, CSU_PAD_STATE,
+                                              CSU_LAUNCHER_LOADED};
+// What the launcher deletes as it tears down: its states and the uninstall's request.
+const std::vector<std::string> launcherFiles{CSU_LAUNCHER_STATE, CSU_PAD_STATE, CSU_LAUNCHER_LOADED,
+                                             CSU_UNINSTALL_REQUEST};
 const unsigned int launcherTeardownPollMicroseconds = 100000;
 const unsigned int launcherTeardownWaitMicroseconds = 10 * microsecondsPerSecond;
 // What the app asks before it takes its part of the system off the console, and before a restart.
@@ -133,8 +133,6 @@ const char restartQuestion[] = "Restart the PS3 now?";
 // What shows while the uninstall waits for the launcher to tear down.
 const char teardownWaiting[] = "Please wait.";
 const char launcherSetUp[] = "Cloud Save Utility has set up its XMB helper. ";
-// Kept once the user has been told the console lacks Cobra, so it is told once.
-const char cobraMissingTold[] = APP_DIR "cobra_missing.txt";
 // The dialog's hard disk, for its ask for "Cancel".
 ConsoleStorage dialogStorage;
 CancelHintRequest cancelHint(dialogStorage, CSU_CANCEL_HINT_REQUEST);
@@ -443,7 +441,7 @@ void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::
     }
     // Without the file, as before the user chose a view, the default one is listed.
     std::string view;
-    storage.Read(appPath + xmbViewFile, view);
+    storage.Read(xmbPlace.viewFile, view);
     WriteXmbLists(
         storage, xmbPlace,
         MakeXmbLists(xmbPlace, signedIn, rowsRun, freeSpace, games, ParseXmbView(view), account));
@@ -621,14 +619,14 @@ bool setUpLauncher(ConsoleStorage &storage)
     if (!CobraRuns())
     {
         FileStatus told;
-        if (!storage.Status(cobraMissingTold, told))
+        if (!storage.Status(COBRA_MISSING_TOLD, told))
         {
             syncDialog.ShowInfo("The XMB rows of Cloud Save Utility need a CFW with Cobra.");
-            storage.Write(cobraMissingTold, "");
+            storage.Write(COBRA_MISSING_TOLD, "");
         }
         return false;
     }
-    const LauncherSetup setup = SetUpLauncher(storage, launcherPlace);
+    const LauncherSetup setup = SetUpLauncher(storage, launcherPlace, systemClock.Seconds());
     // Unchanged, the plugin has run since the console started; changed, only from the next start.
     launcherRuns = setup == LauncherSetup::Unchanged;
     return setup == LauncherSetup::Changed;
@@ -648,7 +646,7 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
         stopWith("Cloud Save Utility needs a network connection.");
         return;
     }
-    ClientCredentials client = LoadUserCredentials(userClientFile, "google");
+    ClientCredentials client = LoadUserCredentials(USER_CLIENT_FILE, "google");
     if (!client.IsComplete())
     {
         client = FetchPublishedCredentials(http, "google");
@@ -666,14 +664,7 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
         stopWith(unknownUserMessage);
         return;
     }
-    // Without its game data the app has nowhere to keep the user's sign-in.
-    const std::optional<std::string> data = OpenGameData(consoleStorage);
-    if (!data)
-    {
-        stopWith(localFileMessage);
-        return;
-    }
-    const std::string profile = MakeProfileDirectory(consoleStorage, *data, *user);
+    const std::string profile = MakeProfileDirectory(consoleStorage, PROFILES_DIR, *user);
     const std::string savedata = SavedataDirectory(*user);
     // Saves of another user or console are made this user's as they are downloaded.
     const std::optional<SaveTarget> target = ReadSaveTarget(*user);
@@ -729,14 +720,27 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
 }
 
 /**
- * Takes the app's part of the system off the console, once the user agreed, so that the app itself
- * can then be deleted. The folder in the Game column goes first, as it alone is on the flash: when
- * it stays, nothing else goes, and the user is told. Every step can be done again after one that
- * stopped (UninstallXmbFolder(), RemoveXmbLists(), RemoveLauncher(), RemoveFilesNamed()). The XMB's
- * open lists stay open: closing them is explore_plugin's command, in the VSH, which the app cannot
- * call. The restart is offered only once the launcher let go of its states
- * (AwaitLauncherTeardown()). The game data with the users' sign-ins stays, for a reinstall: the
- * user deletes it in the Game Data Utility.
+ * Asks the launcher that runs to tear down, with the request it takes (CSU_UNINSTALL_REQUEST).
+ * @param storage the console's hard disk
+ */
+void AskLauncherToTearDown(LocalStorage &storage)
+{
+    if (!storage.Write(CSU_UNINSTALL_REQUEST, ""))
+    {
+        debugPrintf("AskLauncherToTearDown: the launcher cannot be asked\n");
+    }
+}
+
+/**
+ * Takes off the console what neither deleting the app nor the Game Data Utility takes, once the
+ * user agreed: the app's lines in the system's files and the requests in CSU_TMP_DIRECTORY. The
+ * folder in the Game column goes first, as it alone is on the flash: when it stays, nothing else
+ * goes, and the user is told. Then the launcher's line in the boot list goes, and the launcher that
+ * runs is asked to tear down (AskLauncherToTearDown()). Every step can be done again after one that
+ * stopped (UninstallXmbFolder(), RemoveLauncher(), RemoveFilesNamed()). The XMB's open lists stay
+ * open: closing them is explore_plugin's command, in the VSH, which the app cannot call. The
+ * restart is offered only once the launcher let go of its states (AwaitLauncherTeardown()). The
+ * app's game data stays, for a reinstall, until the user deletes it in the Game Data Utility.
  * @param storage the console's disks, the flash among them
  */
 void runUninstall(ConsoleStorage &storage)
@@ -753,11 +757,14 @@ void runUninstall(ConsoleStorage &storage)
     }
     // Without Cobra or the launcher in place no launcher runs that would delete its states.
     const bool launcherLoaded = CobraRuns() && LauncherInPlace(storage, launcherPlace);
-    bool removed = RemoveXmbLists(storage, xmbPlace);
-    removed = RemoveLauncher(storage, launcherPlace) && removed;
-    removed = RemoveFilesNamed(storage, CSU_TMP_DIRECTORY, CSU_TMP_PREFIX,
-                               launcherLoaded ? launcherStates : std::vector<std::string>()) &&
-              removed;
+    if (launcherLoaded)
+    {
+        AskLauncherToTearDown(storage);
+    }
+    const std::vector<std::string> kept =
+        launcherLoaded ? launcherFiles : std::vector<std::string>();
+    bool removed = RemoveLauncher(storage, launcherPlace);
+    removed = RemoveFilesNamed(storage, CSU_TMP_DIRECTORY, CSU_TMP_PREFIX, kept) && removed;
     debugPrintf("runUninstall: %s\n", removed ? "done" : "NOT all removed");
     if (launcherLoaded)
     {
@@ -773,6 +780,9 @@ void runUninstall(ConsoleStorage &storage)
                 : teardown == LauncherTeardown::TimedOut ? "timed out, the app deleted its states"
                                                          : "not running",
                 static_cast<unsigned long long>((sysGetSystemTime() - waitStart) / 1000));
+    // A launcher in place need not run, as before the restart that loads it; then nothing took the
+    // request.
+    storage.Remove(CSU_UNINSTALL_REQUEST);
     if (launcherLoaded)
     {
         syncDialog.Close();
@@ -790,11 +800,11 @@ void runUninstall(ConsoleStorage &storage)
 
 /**
  * The app on its own thread: takes the action the XMB's row left. An uninstall is done on its own,
- * without putting anything in place first. Otherwise it sees that the rows' launcher plugin is in
- * place, does what the row asked for and lists the saves for the XMB, then goes back to the XMB.
- * When the plugin changed, it offers to restart the console once the lists are written, so that
- * one start after an update is enough: the restart loads the plugin, and the lists are this
- * version's already.
+ * without putting anything in place first. Otherwise it opens its game data, sees that the rows'
+ * launcher plugin is in place, does what the row asked for and lists the saves for the XMB, then
+ * goes back to the XMB. When the plugin changed, it offers to restart the console once the lists
+ * are written, so that one start after an update is enough: the restart loads the plugin, and the
+ * lists are this version's already.
  */
 void runApp()
 {
@@ -802,6 +812,16 @@ void runApp()
     cancelHint.Withdraw();
     ConsoleStorage consoleStorage;
     const std::string action = TakeXmbAction(consoleStorage, xmbPlace);
+    // Without its game data the app has nowhere to keep what it makes, the rows' scripts and the
+    // uninstall's copies of the system's files among it; the row's action taken already is lost
+    // then, as the user is told the app cannot go on. Deleted in the Game Data Utility, it is made
+    // again here.
+    if (!OpenGameData(consoleStorage))
+    {
+        stopWith(localFileMessage);
+        exitapp = 1;
+        return;
+    }
     if (action == xmbUninstall)
     {
         runUninstall(consoleStorage);

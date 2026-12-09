@@ -19,9 +19,8 @@
 #include "xmb_state.h"
 #include "view_load.h"
 
-#define PLUGIN_DIR CSU_APP_DIR "plugins/"
-#define MENU_RCO PLUGIN_DIR "csu_menu.rco"
-#define MENU_SPRX PLUGIN_DIR "csu_menu.sprx"
+#define MENU_RCO CSU_PLUGIN_DIR "csu_menu.rco"
+#define MENU_SPRX CSU_PLUGIN_DIR "csu_menu.sprx"
 // Below explore_plugin's 0x31, so the menu is drawn over the XMB, and above the clock's 0x14; at
 // the default 100 the XMB's background covers it.
 #define MENU_DRAW_PRIORITY 0x30

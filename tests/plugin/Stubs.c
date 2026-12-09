@@ -125,6 +125,10 @@ int cellFsStat(const char *path, CellFsStat *status)
     {
         return -1;
     }
+    const int64_t modified = (int64_t)found.st_mtime;
+// The C library's own st_mtime names a field of its struct stat, not of the console's CellFsStat.
+#undef st_mtime
+    status->st_mtime = modified;
     status->st_size = (uint64_t)found.st_size;
     return 0;
 }

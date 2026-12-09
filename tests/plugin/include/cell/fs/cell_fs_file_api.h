@@ -15,6 +15,7 @@
 
 typedef struct
 {
+    int64_t st_mtime;
     uint64_t st_size;
 } CellFsStat;
 

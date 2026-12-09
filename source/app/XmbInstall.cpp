@@ -25,8 +25,8 @@ u64 Address(const char *text)
     return static_cast<u64>(reinterpret_cast<std::uintptr_t>(text));
 }
 
-/** Creates each folder of a path that ends in a slash, as a console without webMAN may lack them.
- */
+/** Creates each folder of a path that ends in a slash, as the game data lacks them before the
+ * first lists. */
 void MakeDirectories(LocalStorage &storage, const std::string &path)
 {
     for (std::size_t slash = path.find('/', 1); slash != std::string::npos;

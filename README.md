@@ -40,7 +40,8 @@ Google Drive keeps the saved data in a folder named **Cloud Save Utility**.
 
 1. Choose **Uninstall Cloud Save Utility**, then let it restart the PS3.
 2. Delete **Cloud Save Utility** from the Game column.
-3. To forget the sign-in too, delete **Cloud Save Utility** in **Game Data Utility**.
+3. To also remove the files it keeps, the sign-in among them, delete **Cloud Save Utility** in
+   **Game Data Utility**.
 
 ## Development
 

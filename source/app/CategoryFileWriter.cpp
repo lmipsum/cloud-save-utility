@@ -12,8 +12,8 @@ const char kSystemFlash[] = "/dev_flash";
 const char kCategoryName[] = "category_game.xml";
 // Where the Game column's file is kept as it was before each change, for the user to put back by
 // hand: on the hard disk, as the flash has little room and is what a change could break, in the
-// app's own folder, which goes with the app.
-const char kCategoryCopies[] = CSU_APP_DIR "category_backup/";
+// app's game data, which outlives the app.
+const char kCategoryCopies[] = CSU_BACKUP_DIR;
 // The room the flash must have beyond the new file, which is written while the old one is still
 // there: the clusters the files take beyond their bytes.
 const unsigned long long kFlashSlackBytes = 64 * 1024;

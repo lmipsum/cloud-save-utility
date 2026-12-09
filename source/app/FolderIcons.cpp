@@ -399,26 +399,54 @@ Picture DrawFolderIcon(const Picture &folder, const FolderIcon &icon)
     return picture;
 }
 
+namespace
+{
+/** Writes a picture's file unless it is so already. */
+void WriteChanged(LocalStorage &storage, const std::string &file, const std::string &png)
+{
+    // The pictures' folder in the game data is not there before the first run that writes it.
+    storage.MakeDirectory(file.substr(0, file.rfind('/')));
+    std::string written;
+    if ((!storage.Read(file, written) || written != png) && !storage.Write(file, png))
+    {
+        debugPrintf("folder icons: %s not written\n", file.c_str());
+    }
+}
+
+/** Puts the package's picture where the drawn one goes. */
+void PutPackagePicture(LocalStorage &storage, const FolderIcon &icon)
+{
+    std::string png;
+    if (!storage.Read(icon.packageFile, png))
+    {
+        debugPrintf("folder icons: %s not readable\n", icon.packageFile.c_str());
+        return;
+    }
+    WriteChanged(storage, icon.file, png);
+}
+} // namespace
+
 void MakeFolderIcons(LocalStorage &storage, const std::string &rco, const std::string &label,
                      const std::vector<FolderIcon> &icons, const Compress &compress)
 {
     Picture folder;
-    if (!ReadRcoPicture(storage, rco, label, folder) || VisibleExtent(folder).width == 0)
+    const bool drawable =
+        ReadRcoPicture(storage, rco, label, folder) && VisibleExtent(folder).width != 0;
+    if (!drawable)
     {
         debugPrintf("folder icons: no folder texture in %s\n", rco.c_str());
-        return;
     }
     for (const FolderIcon &icon : icons)
     {
-        const std::string png = EncodePng(DrawFolderIcon(folder, icon), compress);
-        std::string written;
-        if (png.empty() || (storage.Read(icon.file, written) && written == png))
+        const std::string png =
+            drawable ? EncodePng(DrawFolderIcon(folder, icon), compress) : std::string();
+        if (png.empty())
         {
-            continue;
+            PutPackagePicture(storage, icon);
         }
-        if (!storage.Write(icon.file, png))
+        else
         {
-            debugPrintf("folder icons: %s not written\n", icon.file.c_str());
+            WriteChanged(storage, icon.file, png);
         }
     }
 }

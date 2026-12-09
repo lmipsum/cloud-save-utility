@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How the XMB lists the saves in the cloud, as the user chose it in the save menu: two letters in
-// the app's folder, the sort's and the group's, as the app's ParseXmbView reads them.
+// the app's game data (CSU_VIEW_FILE), the sort's and the group's, as the app's ParseXmbView reads
+// them.
 
 #ifndef CSU_XMB_VIEW_H
 #define CSU_XMB_VIEW_H

@@ -654,23 +654,6 @@ std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
     return stale;
 }
 
-std::vector<std::string> AppXmbFiles(const std::vector<std::string> &present)
-{
-    // Every file of the lists' naming is stale to lists that have none.
-    std::vector<std::string> own = StaleXmbFiles(present, XmbLists());
-    const char *const fixed[] = {xmbFolderFile, xmbMenuFile, xmbSavesFile, xmbGamesFile,
-                                 xmbRowsFile};
-    for (const std::string &name : present)
-    {
-        if (std::any_of(std::begin(fixed), std::end(fixed),
-                        [&name](const char *file) { return name == file; }))
-        {
-            own.push_back(name);
-        }
-    }
-    return own;
-}
-
 std::string XmbSelectView(XmbSort sort, const std::string &titleId)
 {
     const std::string all = CSU_SELECT_VIEW_STEM + std::string(1, SortLetter(sort));

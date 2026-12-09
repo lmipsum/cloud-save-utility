@@ -3,15 +3,12 @@
 
 #include "sync/LocalStorage.h"
 
-#include <optional>
-#include <string>
-
 /**
- * Opens the app's game data, where it keeps the users' own files: a game data of the system's
- * (/dev_hdd0/game/CSUT00001DATA), which the Game Data Utility lists. It outlives the app, as a
- * reinstall keeps the sign-ins; the user deletes it in the utility. The first open makes it, with
- * the app's icon for the utility to show.
+ * Opens the app's game data, CSU_DATA_DIR, where it keeps the files it makes as it runs: a game
+ * data of the system's, which the Game Data Utility lists. It outlives the app, as a reinstall
+ * keeps the sign-ins; the user deletes it in the utility. The first open makes it, with the app's
+ * icon for the utility to show.
  * @param storage the console's hard disk
- * @return its USRDIR, without a slash at its end; none when the system did not open it
+ * @return false when the system did not open it, or opened it elsewhere than CSU_DATA_DIR
  */
-std::optional<std::string> OpenGameData(LocalStorage &storage);
+bool OpenGameData(LocalStorage &storage);

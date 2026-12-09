@@ -36,6 +36,7 @@
 #include "launcher_flag_rule.h"
 #include "launcher_state.h"
 #include "launcher_teardown.h"
+#include "loaded_stamp.h"
 #include "uninstall_watch.h"
 #include "menu_recovery.h"
 #include "menu_view.h"
@@ -141,6 +142,9 @@ static void forget_stale_files(void)
     cellFsUnlink(CSU_DIALOG_OPEN);
     // A query's address from before the console started; no worker of it runs now.
     cellFsUnlink(CSU_QUERY_OPEN);
+    // A request left by an uninstall whose launcher never took it would tear this launcher down
+    // unasked.
+    cellFsUnlink(CSU_UNINSTALL_REQUEST);
     batch_flow_forget();
 }
 
@@ -249,6 +253,11 @@ static void serve_round(watch_context *watch)
 static void watch(launcher_flag flag, launcher_state *state)
 {
     forget_stale_files();
+    // Without the note the app offers a restart each time it starts.
+    if (!loaded_stamp_note())
+    {
+        csu_log("launcher's file not noted");
+    }
     watch_context context;
     context.state = state;
     context.taken = 0;
@@ -275,8 +284,7 @@ static void watch(launcher_flag flag, launcher_state *state)
     {
         csu_log("saved data utility hook not made");
     }
-    // The app's uninstall removes the installed launcher; the launcher that runs stays in memory.
-    uninstall_watch installed = {0, 0, 0};
+    uninstall_watch app_watch = {0, 0, 0};
     int tearing_down = 0;
     launcher_teardown teardown;
     game_front_watch front;
@@ -301,8 +309,8 @@ static void watch(launcher_flag flag, launcher_state *state)
             sysUsleep(kQuietRoundMicroseconds);
             continue;
         }
-        const int uninstalled =
-            uninstall_watch_step(&installed, csu_file_exists(CSU_LAUNCHER_INSTALLED));
+        const int uninstalled = uninstall_watch_step(&app_watch, csu_file_exists(CSU_APP_ROOT),
+                                                     csu_file_exists(CSU_UNINSTALL_REQUEST));
         if (!tearing_down && (stop || uninstalled))
         {
             csu_log(stop ? "stop: tearing down" : "uninstalled: tearing down");
@@ -329,6 +337,9 @@ static void watch(launcher_flag flag, launcher_state *state)
     batch_flow_free_ended();
     batch_flow_free_ended();
     cellFsUnlink(CSU_PAD_STATE);
+    // The uninstall's request is done with, and no launcher runs any more.
+    cellFsUnlink(CSU_UNINSTALL_REQUEST);
+    cellFsUnlink(CSU_LAUNCHER_LOADED);
     // Nothing reads the state any more: the handlers ran, and none is handed after the teardown.
     cellFsUnlink(CSU_LAUNCHER_STATE);
     launcher_state_forget(state);

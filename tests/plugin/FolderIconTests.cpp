@@ -22,7 +22,8 @@ namespace
 {
 const char kRco[] = "/dev_flash/vsh/resource/explore_category_game.rco";
 const char kTexture[] = "item_tex_plain_folder";
-const char kIcon[] = "/dev_hdd0/game/CSUT00001/USRDIR/utility_folder.png";
+const char kIcon[] = "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/utility_folder.png";
+const char kPackageIcon[] = "/dev_hdd0/game/CSUT00001/USRDIR/utility_folder.png";
 
 /** A zlib stream of stored blocks: the bytes as they are, which inflate reads back. */
 std::string Stored(const std::string &bytes)
@@ -64,9 +65,9 @@ Picture FolderTexture()
 }
 
 // The Game column row's picture: its folder drawn from (20, 29), 88 pixels wide.
-const FolderIcon kCutIcon = {kIcon, 128, 20, 29, 88, CloudLook::Cut};
+const FolderIcon kCutIcon = {kIcon, kPackageIcon, 128, 20, 29, 88, CloudLook::Cut};
 // A picture as small as the tests of what is written need.
-const FolderIcon kSmallIcon = {kIcon, 16, 0, 0, 16, CloudLook::Cut};
+const FolderIcon kSmallIcon = {kIcon, kPackageIcon, 16, 0, 0, 16, CloudLook::Cut};
 
 /** A pixel of a picture: its grey and its alpha. */
 std::vector<unsigned> GreyAndAlpha(const Picture &picture, unsigned x, unsigned y)
@@ -193,7 +194,7 @@ TEST(RcoPictureIsReadAsRgbaRows)
 TEST(FolderIconsAreWrittenOnlyWhenTheyChange)
 {
     TestConsole console;
-    console.MakeDirectories("/dev_hdd0/game/CSUT00001/USRDIR");
+    console.MakeDirectories("/dev_hdd0/game/CSUT00001DATA/USRDIR");
     PutRco(console, RcoOfWhiteFolder());
     MakeFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored);
     Picture folder;
@@ -205,7 +206,7 @@ TEST(FolderIconsAreWrittenOnlyWhenTheyChange)
     MakeFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored);
     FileStatus status;
     CHECK(console.Status(kIcon, status) && status.modified == 1000);
-    console.Put(kIcon, "the package's own", 1000);
+    console.Put(kIcon, "an older drawing", 1000);
     MakeFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored);
     CHECK(console.Content(kIcon) == png);
 }
@@ -219,22 +220,35 @@ TEST(PngIsNoneWithoutItsRowsCompressed)
     CHECK(EncodePng(picture, [](const std::string &) { return std::string(); }).empty());
     TestConsole console;
     PutRco(console, RcoOfWhiteFolder());
-    console.Put(kIcon, "the package's own", 1000);
+    console.Put(kPackageIcon, "the package's own", 1000);
+    console.Put(kIcon, "an older drawing", 1000);
     MakeFolderIcons(console, kRco, kTexture, {kSmallIcon},
                     [](const std::string &) { return std::string(); });
     CHECK(console.Content(kIcon) == "the package's own");
 }
 
-TEST(FolderIconsStayAsTheyAreWithoutTheSystemsFolder)
+TEST(FolderIconsAreThePackagesWithoutTheSystemsFolder)
 {
     TestConsole console;
-    console.Put(kIcon, "the package's own", 1000);
+    console.MakeDirectories("/dev_hdd0/game/CSUT00001DATA/USRDIR");
+    console.Put(kPackageIcon, "the package's own", 1000);
     MakeFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored);
     CHECK(console.Content(kIcon) == "the package's own");
     // A texture with no pixel to see.
+    console.Put(kIcon, "an older drawing", 1000);
     Fixture fixture({Image{kTexture, 4, 4, 16, 0}});
     fixture.gims[0] = GimOf(3, 32, 4, 4, 16, Bytes(64, 0));
     PutRco(console, fixture.File());
     MakeFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored);
     CHECK(console.Content(kIcon) == "the package's own");
+}
+
+TEST(AFolderIconStaysAsItIsWithoutEitherPicture)
+{
+    TestConsole console;
+    console.Put(kIcon, "an older drawing", 1000);
+
+    MakeFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored);
+
+    CHECK(console.Content(kIcon) == "an older drawing");
 }

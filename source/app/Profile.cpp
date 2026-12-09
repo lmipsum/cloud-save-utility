@@ -10,8 +10,6 @@
 
 namespace
 {
-// The game data's directory that holds one directory per user.
-const char kProfilesDirectory[] = "/users";
 // A user's folder name: the user's id in eight digits; the room fits any id.
 const char kUserFolderFormat[] = "%08u";
 const std::size_t kUserFolderBytes = 11;
@@ -41,12 +39,11 @@ std::optional<std::string> FindLoggedInUser()
     return std::string(user);
 }
 
-std::string MakeProfileDirectory(LocalStorage &storage, const std::string &data,
+std::string MakeProfileDirectory(LocalStorage &storage, const std::string &profiles,
                                  const std::string &user)
 {
-    const std::string profiles = data + kProfilesDirectory;
-    const std::string directory = profiles + "/" + user;
-    storage.MakeDirectory(profiles);
+    const std::string directory = profiles + user;
+    storage.MakeDirectory(WithoutTrailingSlash(profiles));
     storage.MakeDirectory(directory);
     return directory;
 }

@@ -9,7 +9,7 @@
 // PS3's saves item_tex_ps3_icon and msg_ps3, a USB device's explore_plugin's
 // item_tex_usb_connection and msg_usb_id, "%1" the device's title as its row has it (0x3b29c),
 // Online Storage explore_plugin's item_tex_online_storage; ours, the cloud, has the app's picture
-// of the cloud (app_picture_files.h), decoded at its own size as the save plugin decodes a
+// of the cloud (CSU_CLOUD_PICTURE), decoded at its own size as the save plugin decodes a
 // thumbnail (image_surface.h), and CLOUD_STORAGE_NAME. explore_plugin's textures are its loaded
 // view's, as the system takes them; the save plugin's are read from its RCO (sdu_images.h). The
 // planes are paf::PhPlane, as the system's, which draws a texture whole at the plane's size. The
@@ -31,7 +31,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "app_picture_files.h"
 #include "cloud_storage_name.h"
 #include "heap_address.h"
 #include "image_surface.h"
@@ -80,9 +79,7 @@
 #define ARROW_WIDTH_WORD 0xd16
 #define ARROW_HEIGHT_WORD 0xd17
 #define USB_TEXTURE "item_tex_usb_connection"
-// The app's picture of the cloud (app_picture_files.h); explore_plugin's album icon when it cannot
-// be decoded.
-#define CLOUD_PICTURE CSU_APP_DIR CLOUD_ICON_FILE
+// explore_plugin's album icon, for when the app's picture of the cloud cannot be decoded.
 #define CLOUD_TEXTURE "tex_album_icon"
 // The texts' styles, as the system sets them, in its order; what each does is not traced.
 #define TEXT_FLOAT_STYLE 0
@@ -268,7 +265,7 @@ static void add_cloud_medium(const batch_flow *flow, const dialog_layout *layout
                              float x)
 {
     void *heap = flow_image_heap(flow->view);
-    void *picture = heap != NULL ? image_surface_load_whole(CLOUD_PICTURE, heap, pool) : NULL;
+    void *picture = heap != NULL ? image_surface_load_whole(CSU_CLOUD_PICTURE, heap, pool) : NULL;
     if (picture == NULL)
     {
         csu_log("cloud picture not decoded");

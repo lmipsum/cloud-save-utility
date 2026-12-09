@@ -865,7 +865,7 @@ TEST(TheAppsCopiesShowNoPlayStationPlusMark)
 
 TEST(TheAppsLocalStorageIsToldFromTheSystemsSavedDataUtilityByItsLists)
 {
-    CHECK(sdu_menu_list_of("xmb://localhost/dev_hdd0/xmlhost/game_plugin/csu_folder.xml"
+    CHECK(sdu_menu_list_of("xmb://localhost" CSU_LIST_DIR "csu_folder.xml"
                            "#csu_folder_view.csu_folder") == SDU_MENU_LIST_INSTANCE);
     // The Saved Data Utility's own Online Storage is one of its lists, as its queries are.
     CHECK(sdu_menu_list_of("xmb://localhost/%flash/xmb/category_game.xml#seg_sdplus") ==
@@ -875,7 +875,7 @@ TEST(TheAppsLocalStorageIsToldFromTheSystemsSavedDataUtilityByItsLists)
     // The Game column's own list, above the system's Saved Data Utility, and the app's others.
     CHECK(sdu_menu_list_of("xmb://localhost/%flash/xmb/category_game.xml#root") ==
           SDU_MENU_LIST_OTHER);
-    CHECK(sdu_menu_list_of("xmb://localhost/dev_hdd0/xmlhost/game_plugin/csu_menu.xml"
+    CHECK(sdu_menu_list_of("xmb://localhost" CSU_LIST_DIR "csu_menu.xml"
                            "#csu_menu_view") == SDU_MENU_LIST_OTHER);
 }
 

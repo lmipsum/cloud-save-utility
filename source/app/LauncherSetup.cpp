@@ -4,6 +4,8 @@
 #include "app/DebugLog.h"
 #include "app/FileSafety.h"
 
+#include <cstdio>
+
 namespace
 {
 // webMAN MOD's installer ends its lines so; Cobra reads either end.
@@ -44,43 +46,8 @@ bool HasLine(const std::string &list, const std::string &path)
     return false;
 }
 
-/** The folder a file is in; empty when its path has none. */
-std::string FolderOf(const std::string &path)
-{
-    const std::size_t folder = path.rfind('/');
-    return folder == std::string::npos ? std::string() : path.substr(0, folder);
-}
-
-/** Copies the bundled plugin over the installed one, unless they are the same file already. */
-bool CopyPlugin(LocalStorage &storage, const LauncherPlace &place, bool &changed)
-{
-    const std::string bundled = storage.Md5(place.bundled);
-    if (bundled.empty())
-    {
-        debugPrintf("SetUpLauncher: the app brings no launcher\n");
-        return false;
-    }
-    if (storage.Md5(place.installed) == bundled)
-    {
-        return true;
-    }
-    std::string plugin;
-    const std::string folder = FolderOf(place.installed);
-    if (!folder.empty())
-    {
-        storage.MakeDirectory(folder);
-    }
-    if (!storage.Read(place.bundled, plugin) || !storage.Write(place.installed, plugin))
-    {
-        debugPrintf("SetUpLauncher: the launcher cannot be copied\n");
-        return false;
-    }
-    changed = true;
-    return true;
-}
-
 /** Adds the plugin's line to the boot list, unless it has it. */
-bool AddBootLine(LocalStorage &storage, const LauncherPlace &place, bool &changed)
+bool AddBootLine(LocalStorage &storage, const LauncherPlace &place, std::time_t now, bool &changed)
 {
     const bool listed = FileExists(storage, place.bootList);
     // A replace cut short left the user's lines only under the app's name: a new list would leave
@@ -96,14 +63,13 @@ bool AddBootLine(LocalStorage &storage, const LauncherPlace &place, bool &change
         debugPrintf("SetUpLauncher: the boot list cannot be read\n");
         return false;
     }
-    const std::string updated = WithBootLine(list, place.installed);
+    const std::string updated = WithBootLine(list, place.bundled);
     if (updated == list)
     {
         return true;
     }
-    FileStatus backup = {0, 0};
-    if (listed && !storage.Status(place.bootListBackup, backup) &&
-        !storage.Write(place.bootListBackup, list))
+    const std::string name = place.bootList.substr(place.bootList.rfind('/') + 1);
+    if (listed && KeepCopy(storage, place.backupDirectory, name, list, now).empty())
     {
         debugPrintf("SetUpLauncher: the boot list cannot be kept\n");
         return false;
@@ -120,7 +86,23 @@ bool AddBootLine(LocalStorage &storage, const LauncherPlace &place, bool &change
     changed = true;
     return true;
 }
+
+/** Whether the launcher that runs noted the file as the one it was loaded from. */
+bool LoadedFrom(const LocalStorage &storage, const LauncherPlace &place, const FileStatus &file)
+{
+    std::string loaded;
+    return storage.Read(place.loadedFile, loaded) && loaded == LauncherStamp(file);
+}
 } // namespace
+
+std::string LauncherStamp(const FileStatus &status)
+{
+    // The console's C++ library offers snprintf only outside std.
+    char text[sizeof "00000000 00000000"];
+    snprintf(text, sizeof text, "%08x %08x", static_cast<unsigned int>(status.size),
+             static_cast<unsigned int>(status.modified));
+    return text;
+}
 
 std::string WithBootLine(const std::string &list, const std::string &path)
 {
@@ -149,8 +131,8 @@ std::string WithoutBootLine(const std::string &list, const std::string &path)
 
 bool RemoveLauncher(LocalStorage &storage, const LauncherPlace &place)
 {
-    // A boot list a replace cut short left only under the app's name: the user's own lines are
-    // there, which must be put back before the plugin's file may go.
+    // A boot list a replace cut short left only under the app's name holds the user's own lines,
+    // which must be put back first.
     if (!FileExists(storage, place.bootList) && FileExists(storage, ReplacedFile(place.bootList)))
     {
         debugPrintf("RemoveLauncher: the boot list is missing, kept beside it\n");
@@ -164,7 +146,7 @@ bool RemoveLauncher(LocalStorage &storage, const LauncherPlace &place)
             debugPrintf("RemoveLauncher: the boot list cannot be read\n");
             return false;
         }
-        const std::string kept = WithoutBootLine(list, place.installed);
+        const std::string kept = WithoutBootLine(list, place.bundled);
         // Cobra loads nothing without a list, as with an empty one.
         if (kept.empty())
         {
@@ -182,36 +164,32 @@ bool RemoveLauncher(LocalStorage &storage, const LauncherPlace &place)
         }
         RemoveReplaceLeftovers(storage, place.bootList);
     }
-    // Only once Cobra no longer names it; the plugin that runs now is in memory, not in its file.
-    storage.Remove(place.installed);
-    if (FileExists(storage, place.installed))
-    {
-        debugPrintf("RemoveLauncher: the launcher cannot be deleted\n");
-        return false;
-    }
-    // Only an empty folder goes: other plugins may be in it.
-    const std::string folder = FolderOf(place.installed);
-    if (!folder.empty())
-    {
-        storage.RemoveDirectory(folder);
-    }
     return true;
 }
 
 bool LauncherInPlace(const LocalStorage &storage, const LauncherPlace &place)
 {
     std::string list;
-    return FileExists(storage, place.installed) && storage.Read(place.bootList, list) &&
-           HasLine(list, place.installed);
+    return FileExists(storage, place.bundled) && storage.Read(place.bootList, list) &&
+           HasLine(list, place.bundled);
 }
 
-LauncherSetup SetUpLauncher(LocalStorage &storage, const LauncherPlace &place)
+LauncherSetup SetUpLauncher(LocalStorage &storage, const LauncherPlace &place, std::time_t now)
 {
+    FileStatus bundled = {0, 0};
+    if (!storage.Status(place.bundled, bundled))
+    {
+        debugPrintf("SetUpLauncher: the app brings no launcher\n");
+        return LauncherSetup::Failed;
+    }
     bool changed = false;
-    if (!CopyPlugin(storage, place, changed) || !AddBootLine(storage, place, changed))
+    if (!AddBootLine(storage, place, now, changed))
     {
         return LauncherSetup::Failed;
     }
+    // The launcher that runs stays the one the console started with, which an update does not
+    // touch: a plugin file it was not loaded from runs only from the next start.
+    changed = changed || !LoadedFrom(storage, place, bundled);
     if (changed)
     {
         debugPrintf("SetUpLauncher: the launcher runs from the next start\n");

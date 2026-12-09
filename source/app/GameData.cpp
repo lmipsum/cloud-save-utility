@@ -8,10 +8,10 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace
 {
-const char kDataFolder[] = CSU_APP_FOLDER "DATA";
 // What the game data's PARAM.SFO says besides the app's ID, which the Game Data Utility shows.
 const char kDataTitle[] = "Cloud Save Utility";
 const char kDataVersion[] = "01.00";
@@ -58,20 +58,20 @@ bool CreateGameData(LocalStorage &storage)
 }
 } // namespace
 
-std::optional<std::string> OpenGameData(LocalStorage &storage)
+bool OpenGameData(LocalStorage &storage)
 {
     const SystemModule module(cellSysmoduleGame);
     if (!module.Loaded())
     {
         debugPrintf("OpenGameData: the system's game content module cannot be loaded\n");
-        return std::nullopt;
+        return false;
     }
     CellGameContentSize size = {0, 0, 0};
-    const int checked = cellGameDataCheck(cellGameGameTypeGameData, kDataFolder, &size);
+    const int checked = cellGameDataCheck(cellGameGameTypeGameData, CSU_DATA_FOLDER, &size);
     if (checked != cellGameReturnOk && checked != cellGameReturnNone)
     {
         debugPrintf("OpenGameData: the check answered %08x\n", static_cast<unsigned int>(checked));
-        return std::nullopt;
+        return false;
     }
     const bool ready = checked == cellGameReturnOk || CreateGameData(storage);
     // A check that passed is always followed by the permit, which ends it, even when nothing
@@ -79,12 +79,18 @@ std::optional<std::string> OpenGameData(LocalStorage &storage)
     char contentInfo[cellGamePathMax] = "";
     char usrdir[cellGamePathMax] = "";
     const int permitted = cellGameContentPermit(contentInfo, usrdir);
-    const std::string directory = PathOf(usrdir);
-    if (!ready || permitted != cellGameReturnOk || directory.empty())
+    if (!ready || permitted != cellGameReturnOk)
     {
         debugPrintf("OpenGameData: the permit answered %08x\n",
                     static_cast<unsigned int>(permitted));
-        return std::nullopt;
+        return false;
     }
-    return directory;
+    // The plugins know the folder by CSU_DATA_DIR alone.
+    const std::string directory = PathOf(usrdir) + "/";
+    if (directory != CSU_DATA_DIR)
+    {
+        debugPrintf("OpenGameData: the system opened %s\n", directory.c_str());
+        return false;
+    }
+    return true;
 }

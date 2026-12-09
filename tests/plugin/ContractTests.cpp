@@ -7,15 +7,16 @@
 #include "Stubs.h"
 #include "TestBatch.h"
 
+#include "app/LauncherSetup.h"
 #include "app/XmbLists.h"
 #include "app/XmbPick.h"
 
 extern "C"
 {
 #include "app_action.h"
-#include "app_picture_files.h"
 #include "destination.h"
 #include "list_row_key.h"
+#include "loaded_stamp.h"
 #include "menu_target.h"
 #include "plugin_paths.h"
 #include "row_index.h"
@@ -33,14 +34,13 @@ extern "C"
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
+
 namespace
 {
-const XmbPlace kPlace{"/dev_hdd0/xmlhost/game_plugin/",
-                      "/dev_hdd0/game/CSUT00001/USRDIR/xmb/",
-                      "/dev_hdd0/game/CSUT00001/USRDIR/xmb_action.txt",
-                      "/dev_hdd0/tmp/launch",
-                      CSU_APP_DIR CLOUD_ICON_FILE,
-                      CSU_APP_DIR FOLDER_ICON_FILE};
+const XmbPlace kPlace{CSU_LIST_DIR,           CSU_SCRIPT_DIR,    CSU_ACTION_FILE,
+                      "/dev_hdd0/tmp/launch", CSU_CLOUD_PICTURE, CSU_FOLDER_PICTURE,
+                      CSU_VIEW_FILE};
 const char kBackslash = 0x5c;
 
 XmbSave Save(const std::string &name, const std::string &subtitle, const std::string &modified,
@@ -337,7 +337,7 @@ TEST(EverySaveAndGameFolderDeleteIsTheBatchTheAppReads)
     const XmbLists lists = MakeXmbLists(kPlace, true, true, "", games,
                                         XmbView{XmbSort::DateNewest, XmbGroup::ByTitle});
     const ConsoleFiles files;
-    std::filesystem::create_directories(files.root + CSU_APP_DIR);
+    std::filesystem::create_directories(files.root + CSU_DATA_DIR);
     for (const XmbFile &file : lists.files)
     {
         files.Put(kPlace.directory + file.name, file.content);
@@ -394,7 +394,7 @@ TEST(TheHooksTargetIsTheSaveTheSaveMenuCopiesFromItsPlace)
 TEST(EveryActionTheSaveMenuWritesIsTheBatchTheAppReads)
 {
     const ConsoleFiles files;
-    std::filesystem::create_directories(files.root + CSU_APP_DIR);
+    std::filesystem::create_directories(files.root + CSU_DATA_DIR);
     TestBatch saves(Saves({"BLES00001-A", "BLES00001-B", "BLUS00002_C"}, true));
     saves.batch()->saves[1].selected = 0;
     char line[32];
@@ -451,11 +451,27 @@ TEST(EveryActionTheSaveMenuWritesIsTheBatchTheAppReads)
 TEST(TheViewThePluginKeepsIsTheViewTheAppReads)
 {
     const ConsoleFiles files;
-    std::filesystem::create_directories(files.root + CSU_APP_DIR);
+    std::filesystem::create_directories(files.root + CSU_DATA_DIR);
 
     const int written = xmb_view_write(xmb_view{'t', 'a'});
 
     CHECK(written);
     const XmbView read = ParseXmbView(files.Get(CSU_VIEW_FILE));
     CHECK(read.sort == XmbSort::Title && read.group == XmbGroup::All);
+}
+
+TEST(TheLaunchersNoteOfItsFileIsTheStampTheAppMakes)
+{
+    ConsoleFiles files;
+    std::filesystem::create_directories(files.root + CSU_APP_DIR "plugins");
+    files.Put(CSU_LAUNCHER_BUNDLED, "plugin");
+    struct stat found;
+    CHECK(stat((files.root + CSU_LAUNCHER_BUNDLED).c_str(), &found) == 0);
+
+    const int noted = loaded_stamp_note();
+
+    CHECK(noted);
+    CHECK_EQUAL(LauncherStamp({static_cast<unsigned long long>(found.st_size), found.st_mtime}),
+                files.Get(CSU_LAUNCHER_LOADED));
+    CHECK(files.LeftNothing());
 }

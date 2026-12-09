@@ -3,24 +3,6 @@
 
 #include <algorithm>
 
-bool RemoveXmbLists(LocalStorage &storage, const XmbPlace &place)
-{
-    std::vector<std::string> paths;
-    for (const std::string &name : AppXmbFiles(storage.List(place.directory)))
-    {
-        paths.push_back(place.directory + name);
-    }
-    // The scripts' folder is the app's own: whatever is in it is a row's script.
-    for (const std::string &name : storage.List(place.scriptDirectory))
-    {
-        paths.push_back(place.scriptDirectory + name);
-    }
-    paths.push_back(place.actionFile);
-    const bool removed = RemoveFiles(storage, paths);
-    storage.RemoveDirectory(WithoutTrailingSlash(place.scriptDirectory));
-    return removed;
-}
-
 bool RemoveFilesNamed(LocalStorage &storage, const std::string &directory,
                       const std::string &prefix, const std::vector<std::string> &kept)
 {

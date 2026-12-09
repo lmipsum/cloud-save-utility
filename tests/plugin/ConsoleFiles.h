@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Stubs.h"
+#include "csu_paths.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -10,9 +11,9 @@
 #include <string>
 
 // The app's lists and the plugins' state files, as the console has them.
-constexpr char kLists[] = "/dev_hdd0/xmlhost/game_plugin/";
-constexpr char kRows[] = "/dev_hdd0/xmlhost/game_plugin/csu_rows.txt";
-constexpr char kTmp[] = "/dev_hdd0/tmp";
+constexpr char kLists[] = CSU_LIST_DIR;
+constexpr char kRows[] = CSU_ROWS_FILE;
+constexpr char kTmp[] = CSU_TMP_DIRECTORY;
 
 /** A folder of the PC's that the console paths are in, for one test. */
 struct ConsoleFiles

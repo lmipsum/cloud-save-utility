@@ -101,6 +101,7 @@ add_executable(csu-launcher
     launcher/source/launcher_state.c
     launcher/source/launcher_teardown.c
     launcher/source/uninstall_watch.c
+    launcher/source/loaded_stamp.c
     launcher/source/panel_stop_rule.c
     launcher/source/launcher_flag.c
     launcher/source/launcher_flag_rule.c

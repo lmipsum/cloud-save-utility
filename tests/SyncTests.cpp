@@ -15,7 +15,6 @@
 #include "app/XmbCategory.h"
 #include "app/XmbLists.h"
 #include "app/XmbPick.h"
-#include "app_picture_files.h"
 #include "csu_paths.h"
 #include "drive/TrashAnswer.h"
 #include "net/HttpStatus.h"
@@ -1015,12 +1014,13 @@ TEST(RegisterRequestAddsALinePerFolder)
 
 namespace
 {
-const XmbPlace kXmbPlace{"/dev_hdd0/xmlhost/game_plugin/",
-                         "/dev_hdd0/game/CSUT00001/USRDIR/xmb/",
-                         "/dev_hdd0/game/CSUT00001/USRDIR/act.txt",
+const XmbPlace kXmbPlace{"/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/lists/",
+                         "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/scripts/",
+                         "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/act.txt",
                          "/dev_hdd0/tmp/launch",
-                         "/dev_hdd0/game/CSUT00001/USRDIR/" CLOUD_ICON_FILE,
-                         "/dev_hdd0/game/CSUT00001/USRDIR/" FOLDER_ICON_FILE};
+                         "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/cloud_folder.png",
+                         "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/utility_folder.png",
+                         "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/view.txt"};
 const DateStyle kXmbDates{DateOrder::DayMonthYear, false, 0};
 
 const XmbView kNewestByTitle{XmbSort::DateNewest, XmbGroup::ByTitle};
@@ -1217,7 +1217,8 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     const std::string menu = ListFile(lists, xmbMenuFile);
     const std::string saves = ListFile(lists, xmbSavesFile);
     const std::string games = ListFile(lists, xmbGamesFile);
-    CHECK(folder.find("src=\"xmb://localhost/dev_hdd0/xmlhost/game_plugin/csu_menu.xml#") !=
+    CHECK(folder.find(
+              "src=\"xmb://localhost/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/lists/csu_menu.xml#") !=
           std::string::npos);
     CHECK(menu.find("<Pair key=\"title_rsc\"><String>msg_sync_with_server</String>") !=
           std::string::npos);
@@ -1287,7 +1288,7 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     CHECK(games.find("/play.ps3") == std::string::npos);
     // A row that acts runs its script, which leaves its action and starts the app: webMAN does
     // not write files for the XMB in its user mode, but its scripts do.
-    CHECK(menu.find("<String>/play.ps3/dev_hdd0/game/CSUT00001/USRDIR/xmb/csu_sync.bat"
+    CHECK(menu.find("<String>/play.ps3/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/scripts/csu_sync.bat"
                     "</String>") != std::string::npos);
     bool syncScript = false;
     for (const XmbScript &script : lists.scripts)
@@ -1296,8 +1297,8 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
         CHECK(script.key.rfind("csu_save_", 0) != 0);
     }
     CHECK(syncScript);
-    CHECK_EQUAL(std::string("del /dev_hdd0/game/CSUT00001/USRDIR/act.txt\n"
-                            "logfile /dev_hdd0/game/CSUT00001/USRDIR/act.txt\n"
+    CHECK_EQUAL(std::string("del /dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/act.txt\n"
+                            "logfile /dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/act.txt\n"
                             "log sync\ndel /dev_hdd0/tmp/launch\n"
                             "logfile /dev_hdd0/tmp/launch\nlog launch\n"),
                 XmbScriptText(kXmbPlace, XmbScript{"csu_sync", xmbSync}));
@@ -1305,9 +1306,24 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
 
 namespace
 {
+// The app's game data, which the app makes as it starts, its backups' folder in it.
+const char kLauncherData[] = "/dev_hdd0/game/CSUT00001DATA/USRDIR";
 const LauncherPlace kLauncherPlace{"/dev_hdd0/game/CSUT00001/USRDIR/plugins/launcher.sprx",
-                                   "/dev_hdd0/plugins/launcher.sprx", "/dev_hdd0/boot_plugins.txt",
-                                   "/dev_hdd0/game/CSUT00001/USRDIR/boot_plugins.bak"};
+                                   "/dev_hdd0/boot_plugins.txt", CSU_BACKUP_DIR,
+                                   "/dev_hdd0/tmp/csu_launcher_loaded"};
+// When the tests set the launcher up: 2026-11-29 12:00:00 UTC, which names the boot list's copy.
+const std::time_t kSetUp = 1795953600;
+const std::string kBootListCopy = CSU_BACKUP_DIR "boot_plugins.txt.20261129-120000";
+// The boot list's line of the plugin, where the app brings it.
+const std::string kLauncherLine = "/dev_hdd0/game/CSUT00001/USRDIR/plugins/launcher.sprx\r\n";
+
+/** Notes the plugin file as the launcher does once the console started with it. */
+void LauncherStarts(TestConsole &console)
+{
+    FileStatus status = {0, 0};
+    console.Status(kLauncherPlace.bundled, status);
+    console.Put(kLauncherPlace.loadedFile, LauncherStamp(status), kWritten);
+}
 } // namespace
 
 TEST(BootListGetsThePluginLineOnceAndKeepsTheOthers)
@@ -1324,40 +1340,85 @@ TEST(BootListGetsThePluginLineOnceAndKeepsTheOthers)
                 WithBootLine(webman + "\r\n/p.sprx.old\r\n", "/p.sprx"));
 }
 
-TEST(LauncherIsInstalledOnceAndAgainWhenTheAppBringsAnother)
+TEST(LauncherIsSetUpOnceAndAgainWhenTheAppBringsAnother)
 {
     TestConsole console;
     const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin 1", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     std::string content;
-    CHECK(console.Read(kLauncherPlace.installed, content) && content == "plugin 1");
-    CHECK(console.Read(kLauncherPlace.bootList, content) &&
-          content == webman + "/dev_hdd0/plugins/launcher.sprx\r\n");
+    CHECK(console.Read(kLauncherPlace.bootList, content) && content == webman + kLauncherLine);
     // The list as it was is kept before the plugin's line is added.
-    CHECK(console.Read(kLauncherPlace.bootListBackup, content) && content == webman);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Unchanged);
-    // An update brings another plugin; the backup stays the list from before the first.
-    console.Put(kLauncherPlace.bundled, "plugin 2", kWritten);
+    CHECK_EQUAL(webman, console.Content(kBootListCopy));
+    // Until the console started with it, the plugin does not run.
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
+    LauncherStarts(console);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Unchanged);
+    // An update brings another plugin, which runs from the next start; the boot list stays.
+    // A size of its own, as the test's files all share one change time.
+    console.Put(kLauncherPlace.bundled, "plugin 22", kWritten);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
+    CHECK_EQUAL(webman + kLauncherLine, console.Content(kLauncherPlace.bootList));
+    LauncherStarts(console);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Unchanged);
+}
+
+TEST(EachBootListTheLineIsAddedToIsKeptAsACopyOfItsOwn)
+{
+    TestConsole console;
+    const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
+    const std::string other = "/dev_hdd0/plugins/other.sprx\r\n";
+    console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
-    CHECK(console.Read(kLauncherPlace.installed, content) && content == "plugin 2");
-    CHECK(console.Read(kLauncherPlace.bootListBackup, content) && content == webman);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
+    // The user's own list without the line: it is added again, and this list is kept too.
+    console.Put(kLauncherPlace.bootList, other, kWritten);
+
+    const LauncherSetup setup = SetUpLauncher(console, kLauncherPlace, kSetUp);
+
+    CHECK(setup == LauncherSetup::Changed);
+    CHECK_EQUAL(other + kLauncherLine, console.Content(kLauncherPlace.bootList));
+    CHECK_EQUAL(webman, console.Content(kBootListCopy));
+    CHECK_EQUAL(other, console.Content(kBootListCopy + "-2"));
+}
+
+TEST(ALauncherNotedFromAnotherFileNeedsARestart)
+{
+    TestConsole console;
+    console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
+    console.Put(kLauncherPlace.bootList, kLauncherLine, kWritten);
+    const FileStatus older = {std::string("plugin").size(), kWritten - 60};
+    console.Put(kLauncherPlace.loadedFile, LauncherStamp(older), kWritten);
+
+    const LauncherSetup setup = SetUpLauncher(console, kLauncherPlace, kSetUp);
+
+    CHECK(setup == LauncherSetup::Changed);
+    CHECK_EQUAL(kLauncherLine, console.Content(kLauncherPlace.bootList));
+}
+
+TEST(ALaunchersStampIsItsSizeAndChangeTimeInHex)
+{
+    const std::string stamp = LauncherStamp({0x1234, static_cast<std::time_t>(0x6a0b1c2d)});
+
+    CHECK_EQUAL(std::string("00001234 6a0b1c2d"), stamp);
 }
 
 TEST(LauncherOnAConsoleWithoutABootListStartsOne)
 {
     TestConsole console;
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
+    console.MakeDirectories(kLauncherData);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     std::string content;
-    CHECK(console.Read(kLauncherPlace.bootList, content) &&
-          content == "/dev_hdd0/plugins/launcher.sprx\r\n");
-    CHECK(!console.Exists(kLauncherPlace.bootListBackup));
+    CHECK(console.Read(kLauncherPlace.bootList, content) && content == kLauncherLine);
+    CHECK(!console.Exists(CSU_BACKUP_DIR));
     // An app built without the plugin leaves everything as it is.
     TestConsole without;
-    CHECK(SetUpLauncher(without, kLauncherPlace) == LauncherSetup::Failed);
+    CHECK(SetUpLauncher(without, kLauncherPlace, kSetUp) == LauncherSetup::Failed);
     CHECK(!without.Exists(kLauncherPlace.bootList));
 }
 
@@ -1366,8 +1427,9 @@ TEST(ABootListLeftOnlyUnderTheAppsNameGetsNoNewList)
     TestConsole console;
     const std::string kept = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList + ".csu.bak", kept, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Failed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Failed);
     CHECK(!console.Exists(kLauncherPlace.bootList));
     CHECK_EQUAL(kept, console.Content(kLauncherPlace.bootList + ".csu.bak"));
 }
@@ -1377,15 +1439,15 @@ TEST(TheBootListIsReplacedWholeOrNotAtAll)
     TestConsole console;
     const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
     // The new list cannot take the old one's place: the old one stays as it was.
     console.FailRenamesTo(kLauncherPlace.bootList);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Failed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Failed);
     console.FailRenamesTo(std::string());
     CHECK_EQUAL(webman, console.Content(kLauncherPlace.bootList));
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
-    CHECK_EQUAL(webman + "/dev_hdd0/plugins/launcher.sprx\r\n",
-                console.Content(kLauncherPlace.bootList));
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
+    CHECK_EQUAL(webman + kLauncherLine, console.Content(kLauncherPlace.bootList));
     CHECK(!console.Exists(kLauncherPlace.bootList + ".csu.bak"));
     CHECK(!console.Exists(kLauncherPlace.bootList + ".csu.new"));
 }
@@ -1671,7 +1733,7 @@ class TestFlash : public WritableFlash
 
 const char kSystemCategory[] = "/dev_flash/vsh/resource/explore/xmb/category_game.xml";
 const char kWritableCategory[] = "/dev_blind/vsh/resource/explore/xmb/category_game.xml";
-const char kCategoryCopies[] = CSU_APP_DIR "category_backup";
+const char kCategoryCopies[] = CSU_BACKUP_DIR;
 
 /**
  * A console with the app installed whose flash shows the Game column's file to the system and
@@ -1682,7 +1744,7 @@ void PutCategory(TestConsole &console, const std::string &content)
     console.Put(kSystemCategory, content, kWritten);
     console.Put(kWritableCategory, content, kWritten);
     console.Put("/dev_hdd0/tmp/marker", "", kWritten);
-    console.MakeDirectories(CSU_APP_DIR);
+    console.MakeDirectories(CSU_DATA_DIR);
     console.SetFreeBytes(1024 * 1024);
 }
 
@@ -1828,16 +1890,14 @@ TEST(XmbFolderWithAnEscapedAddressComesOutAndAShortFileIsRefused)
     CHECK(InsertFolder(original.substr(0, original.size() - 10)).change == CategoryChange::Refused);
 }
 
-TEST(ABootListLeftOnlyUnderTheAppsNameKeepsThePlugin)
+TEST(ABootListLeftOnlyUnderTheAppsNameIsLeftAlone)
 {
     TestConsole console;
-    console.Put(kLauncherPlace.installed, "plugin", kWritten);
-    console.Put(kLauncherPlace.bootList + ".csu.bak",
-                "/dev_hdd0/plugins/webftp_server.sprx\r\n/dev_hdd0/plugins/launcher.sprx\r\n",
-                kWritten);
+    const std::string kept = "/dev_hdd0/plugins/webftp_server.sprx\r\n" + kLauncherLine;
+    console.Put(kLauncherPlace.bootList + ".csu.bak", kept, kWritten);
     CHECK(!RemoveLauncher(console, kLauncherPlace));
-    CHECK(console.Exists(kLauncherPlace.installed));
-    CHECK(console.Exists(kLauncherPlace.bootList + ".csu.bak"));
+    CHECK(!console.Exists(kLauncherPlace.bootList));
+    CHECK_EQUAL(kept, console.Content(kLauncherPlace.bootList + ".csu.bak"));
 }
 
 TEST(AFileIsReplacedSafelyAndOnlyTheAppsLeftoversGo)
@@ -1872,8 +1932,8 @@ TEST(AFileIsReplacedSafelyAndOnlyTheAppsLeftoversGo)
 TEST(ACopyOfAFileIsKeptAndNeverOverwritten)
 {
     TestConsole console;
-    console.MakeDirectories(CSU_APP_DIR);
-    const std::string directory = CSU_APP_DIR "category_backup/";
+    console.MakeDirectories(CSU_DATA_DIR);
+    const std::string directory = CSU_BACKUP_DIR;
     // 2026-11-29 12:00:00 UTC.
     const std::time_t when = 1795953600;
     const std::string first = KeepCopy(console, directory, "category_game.xml", "one", when);
@@ -1906,37 +1966,33 @@ TEST(BootListLosesOnlyThePluginsLineWithEveryOtherLineEnd)
                 WithoutBootLine("/p.sprx.old\r\n/dev_hdd0/p.sprx\n", ours));
 }
 
-TEST(LauncherComesOutOfTheBootListAndItsFileGoes)
+TEST(LauncherComesOutOfTheBootListAndItsFileStaysForTheAppsDelete)
 {
     TestConsole console;
-    const std::string webmanPlugin = "/dev_hdd0/plugins/webftp_server.sprx";
-    const std::string webman = webmanPlugin + "\r\n";
-    console.Put(webmanPlugin, "webMAN", kWritten);
+    const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
 
     const bool removed = RemoveLauncher(console, kLauncherPlace);
 
     CHECK(removed);
     CHECK(!LauncherInPlace(console, kLauncherPlace));
     CHECK_EQUAL(webman, console.Content(kLauncherPlace.bootList));
-    CHECK(!console.Exists(kLauncherPlace.installed));
+    CHECK(console.Exists(kLauncherPlace.bundled));
     CHECK(!console.Exists(kLauncherPlace.bootList + ".csu.bak"));
     CHECK(!console.Exists(kLauncherPlace.bootList + ".csu.new"));
-    // Another plugin in the folder keeps it.
-    CHECK(console.List("/dev_hdd0/plugins") == std::vector<std::string>{"webftp_server.sprx"});
 }
 
 TEST(LauncherRemovedAgainLeavesTheBootListAsItWas)
 {
     TestConsole console;
-    const std::string webmanPlugin = "/dev_hdd0/plugins/webftp_server.sprx";
-    const std::string webman = webmanPlugin + "\r\n";
-    console.Put(webmanPlugin, "webMAN", kWritten);
+    const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     CHECK(RemoveLauncher(console, kLauncherPlace));
 
     const bool removedAgain = RemoveLauncher(console, kLauncherPlace);
@@ -1945,24 +2001,25 @@ TEST(LauncherRemovedAgainLeavesTheBootListAsItWas)
     CHECK_EQUAL(webman, console.Content(kLauncherPlace.bootList));
 }
 
-TEST(LauncherAloneInTheBootListTakesTheListAndItsFolderWithIt)
+TEST(LauncherAloneInTheBootListTakesTheListWithIt)
 {
     TestConsole alone;
     alone.Put(kLauncherPlace.bundled, "plugin", kWritten);
-    CHECK(SetUpLauncher(alone, kLauncherPlace) == LauncherSetup::Changed);
+    alone.MakeDirectories(kLauncherData);
+    CHECK(SetUpLauncher(alone, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
 
     const bool removed = RemoveLauncher(alone, kLauncherPlace);
 
     CHECK(removed);
     CHECK(!alone.Exists(kLauncherPlace.bootList));
-    CHECK(!alone.Exists("/dev_hdd0/plugins"));
 }
 
 TEST(LauncherRemovedWithNothingOfItLeftIsDone)
 {
     TestConsole alone;
     alone.Put(kLauncherPlace.bundled, "plugin", kWritten);
-    CHECK(SetUpLauncher(alone, kLauncherPlace) == LauncherSetup::Changed);
+    alone.MakeDirectories(kLauncherData);
+    CHECK(SetUpLauncher(alone, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     CHECK(RemoveLauncher(alone, kLauncherPlace));
 
     const bool removedAgain = RemoveLauncher(alone, kLauncherPlace);
@@ -1975,57 +2032,34 @@ TEST(LauncherStaysWhenItsBootListCannotBeWritten)
     TestConsole stuck;
     const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     stuck.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    stuck.MakeDirectories(kLauncherData);
     stuck.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(stuck, kLauncherPlace) == LauncherSetup::Changed);
+    CHECK(SetUpLauncher(stuck, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     stuck.FailWritesIn("/dev_hdd0/boot_plugins.txt", 0);
 
     const bool removed = RemoveLauncher(stuck, kLauncherPlace);
 
     CHECK(!removed);
-    // The plugin's file stays, as the list still names it.
-    CHECK(stuck.Exists(kLauncherPlace.installed));
-    CHECK_EQUAL(webman + "/dev_hdd0/plugins/launcher.sprx\r\n",
-                stuck.Content(kLauncherPlace.bootList));
+    CHECK_EQUAL(webman + kLauncherLine, stuck.Content(kLauncherPlace.bootList));
 }
 
 TEST(TheLauncherIsInPlaceOnlyWithItsFileAndItsBootLine)
 {
     TestConsole console;
     CHECK(!LauncherInPlace(console, kLauncherPlace));
-    console.Put(kLauncherPlace.installed, "plugin", kWritten);
+    console.Put(kLauncherPlace.bundled, "plugin", kWritten);
     CHECK(!LauncherInPlace(console, kLauncherPlace));
     console.Put(kLauncherPlace.bootList, "/dev_hdd0/plugins/webftp_server.sprx\r\n", kWritten);
     CHECK(!LauncherInPlace(console, kLauncherPlace));
-    console.Put(kLauncherPlace.bootList, "/dev_hdd0/plugins/launcher.sprx\n", kWritten);
+    console.Put(kLauncherPlace.bootList, kLauncherPlace.bundled + "\n", kWritten);
     CHECK(LauncherInPlace(console, kLauncherPlace));
-    console.Remove(kLauncherPlace.installed);
+    console.Remove(kLauncherPlace.bundled);
     CHECK(!LauncherInPlace(console, kLauncherPlace));
 }
 
-TEST(OnlyTheAppsListsScriptsAndRequestsAreDeleted)
+TEST(OnlyTheAppsRequestsAreDeleted)
 {
     TestConsole console;
-    const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle);
-    for (const XmbFile &file : lists.files)
-    {
-        console.Put(kXmbPlace.directory + file.name, file.content, kWritten);
-    }
-    // An older version's files, and others' own.
-    console.Put(kXmbPlace.directory + "csu_m_ot.xml", "old", kWritten);
-    console.Put(kXmbPlace.directory + "mygames.xml", "webMAN", kWritten);
-    console.Put(kXmbPlace.directory + "csu.xml", "another", kWritten);
-    for (const XmbScript &script : lists.scripts)
-    {
-        console.Put(kXmbPlace.scriptDirectory + script.key + xmbScriptSuffix, "script", kWritten);
-    }
-    console.Put(kXmbPlace.actionFile, "sync", kWritten);
-    CHECK(RemoveXmbLists(console, kXmbPlace));
-    std::vector<std::string> left = console.List(kXmbPlace.directory);
-    std::sort(left.begin(), left.end());
-    CHECK(left == (std::vector<std::string>{"csu.xml", "mygames.xml"}));
-    CHECK(!console.Exists(kXmbPlace.scriptDirectory));
-    CHECK(!console.Exists(kXmbPlace.actionFile));
-    CHECK(RemoveXmbLists(console, kXmbPlace));
     console.Put("/dev_hdd0/tmp/csu_launch", "launch", kWritten);
     console.Put("/dev_hdd0/tmp/csu_batch_ended_1", "", kWritten);
     console.Put("/dev_hdd0/tmp/wm_request", "webMAN", kWritten);
@@ -2036,7 +2070,9 @@ TEST(OnlyTheAppsListsScriptsAndRequestsAreDeleted)
 TEST(TheUninstallLeavesTheLaunchersStatesToTheLauncher)
 {
     TestConsole console;
-    const std::vector<std::string> states{CSU_LAUNCHER_STATE, CSU_PAD_STATE};
+    // The uninstall's request is the launcher's to take, as its states are.
+    const std::vector<std::string> states{CSU_LAUNCHER_STATE, CSU_PAD_STATE, CSU_LAUNCHER_LOADED,
+                                          CSU_UNINSTALL_REQUEST};
     for (const std::string &state : states)
     {
         console.Put(state, "heap", kWritten);
@@ -2364,7 +2400,8 @@ TEST(XmbSavesToChooseFromAreListedForAllAndPerGameInEverySort)
           std::string::npos);
     CHECK(RowTable(file, "csu_save_0")
               .find("<Pair key=\"Ps3SaveData:Common.dirPath\">"
-                    "<String>/dev_hdd0/xmlhost/game_plugin</String>") != std::string::npos);
+                    "<String>/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/lists</String>") !=
+          std::string::npos);
     // The XMB's own lists never have the class: there it would open the system's options menu.
     for (const XmbFile &listed : lists.files)
     {
@@ -2465,8 +2502,8 @@ TEST(XmbFilesOfOlderListsAreStaleAndNoOthers)
     {
         present.push_back(file.name);
     }
-    for (const char *other : {"csu_m_ot.txt", "csu_m_", "csu_mine.xml", "csu_saves.xml.bak",
-                              "notes.xml", "xmb_view.txt"})
+    for (const char *other :
+         {"csu_m_ot.txt", "csu_m_", "csu_mine.xml", "csu_saves.xml.bak", "notes.xml", "view.txt"})
     {
         present.push_back(other);
     }
