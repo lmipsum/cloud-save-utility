@@ -77,8 +77,8 @@ SaveTexts ReadDescription(const std::string &description)
                      description.substr(subtitleEnd + 1)};
 }
 
-bool ListCloudSaves(CloudStorage &cloud, const std::string &folderId, const std::string &ownSave,
-                    const SyncState &state, std::map<std::string, CloudSave> &saves)
+bool ListCloudSaves(CloudStorage &cloud, const std::string &folderId, const SyncState &state,
+                    std::map<std::string, CloudSave> &saves)
 {
     saves.clear();
     Json::Array files;
@@ -89,7 +89,7 @@ bool ListCloudSaves(CloudStorage &cloud, const std::string &folderId, const std:
     for (const Json &file : files)
     {
         const std::string name = SaveName(file["title"].Str());
-        if (name.empty() || name == ownSave)
+        if (name.empty())
         {
             continue;
         }

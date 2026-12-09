@@ -32,19 +32,23 @@ include $(PSL1GHT)/ppu_rules
 # SOURCES is a list of directories containing source code
 # INCLUDES is a list of directories containing extra header files
 #---------------------------------------------------------------------------------
-TARGET		:=	own-storage
+TARGET		:=	cloud-save-utility
 BUILD		:=	build
 SOURCES		:=	source source/app source/auth source/drive source/json source/net source/sync source/ui
 DATA		:=	data
-INCLUDES	:=	source
+INCLUDES	:=	source shared
+
+# The import stubs of the system libraries PSL1GHT has none of: a folder each in stubs/, the
+# library's name in lower case, built into a lib<folder>_stub.a the app links (stubs/common).
+STUBS		:=	cellgame celluserinfo
 
 SFOXML		:=	$(CURDIR)/sfo.xml
 PKGFILES	:=	$(CURDIR)/package
 ICON0		:=	$(CURDIR)/package/ICON0.PNG
 
-TITLE		:=	Own Storage
-APPID		:=	OWNS00001
-CONTENTID	:=	OS0001-$(APPID)_00-0000000000000000
+TITLE		:=	Cloud Save Utility
+APPID		:=	CSUT00001
+CONTENTID	:=	CS0001-$(APPID)_00-0000000000000000
 
 #---------------------------------------------------------------------------------
 # options for code generation
@@ -86,6 +90,8 @@ export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
 export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 
 export BUILDDIR	:=	$(CURDIR)/$(BUILD)
+
+export STUBSDIR	:=	$(CURDIR)/stubs
 
 #---------------------------------------------------------------------------------
 # automatically build a list of object files for our project
@@ -147,12 +153,33 @@ pkg:	$(BUILD) $(OUTPUT).pkg
 else
 
 DEPENDS	:=	$(OFILES:.o=.d)
+STUBLIBS	:=	$(foreach stub,$(STUBS),stubs/lib$(stub)_stub.a)
+STUBOBJECTS	:=	$(foreach stub,$(STUBS),stubs/$(stub)/sprx.o)
 
 #---------------------------------------------------------------------------------
 # main targets
 #---------------------------------------------------------------------------------
 $(OUTPUT).self: $(OUTPUT).elf
-$(OUTPUT).elf:	$(OFILES)
+$(OUTPUT).elf:	$(OFILES) $(STUBLIBS)
+
+#---------------------------------------------------------------------------------
+# A system library's import stub, as PSL1GHT builds its own (ppu/sprx/libsysutil/Makefile):
+# libexport.c as 32-bit assembly, as the import header's pointers are 32 bits, and exports.S,
+# joined into one object. The rules name their targets, or ppu_rules' %.a would be taken.
+#---------------------------------------------------------------------------------
+$(STUBLIBS):	stubs/lib%_stub.a:	stubs/%/sprx.o
+	@rm -f $@
+	@$(AR) rcs $@ $<
+
+$(STUBOBJECTS):	stubs/%/sprx.o:	$(STUBSDIR)/common/libexport.c $(STUBSDIR)/common/exports.S \
+		$(STUBSDIR)/%/config.h $(STUBSDIR)/%/exports.h
+	@echo stub $*
+	@mkdir -p $(@D)
+	@$(CC) -S -m32 -iquote $(STUBSDIR)/$* $(STUBSDIR)/common/libexport.c -o $(@D)/libexport.s
+	@$(CC) -c $(@D)/libexport.s -o $(@D)/libexport.o
+	@$(CC) -x assembler-with-cpp $(MACHDEP) -mregnames -mcpu=cell -D__ASSEMBLY__ -Wa,-mcell \
+		-iquote $(STUBSDIR)/$* -c $(STUBSDIR)/common/exports.S -o $(@D)/exports.o
+	@$(PREFIX)ld -r $(@D)/exports.o $(@D)/libexport.o -o $@
 
 #---------------------------------------------------------------------------------
 # This rule links in binary data with the .bin extension

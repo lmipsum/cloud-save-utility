@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/DebugLog.h"
+
 #include <cstddef>
 #include <ctime>
 #include <string>
@@ -11,6 +13,13 @@ struct FileStatus
 {
     unsigned long long size;
     std::time_t modified;
+};
+
+/** A name in a directory, with its file's status. */
+struct DirectoryEntry
+{
+    std::string name;
+    FileStatus status;
 };
 
 /**
@@ -35,6 +44,23 @@ class LocalStorage
      * @return false when there is no such file
      */
     virtual bool Status(const std::string &path, FileStatus &status) const = 0;
+    /**
+     * The names in a directory with their files' statuses, which a console reads in one go rather
+     * than file by file.
+     * @param directory the directory
+     * @return the entries, without "." and ".."; empty when the directory cannot be read
+     */
+    virtual std::vector<DirectoryEntry> ListWithStatus(const std::string &directory) const
+    {
+        std::vector<DirectoryEntry> entries;
+        for (const std::string &name : List(directory))
+        {
+            DirectoryEntry entry{name, {0, 0}};
+            Status(directory + "/" + name, entry.status);
+            entries.push_back(entry);
+        }
+        return entries;
+    }
     /**
      * A file's MD5, the way Drive reports md5Checksum.
      * @param path the file
@@ -66,7 +92,7 @@ class LocalStorage
      */
     virtual bool Write(const std::string &path, const std::string &content) = 0;
     /**
-     * Adds to the end of a file that Write() created.
+     * Adds to the end of a file; one that is not there is created.
      * @param path the file
      * @param content what to add
      * @return false when it cannot be written
@@ -74,6 +100,64 @@ class LocalStorage
     virtual bool Append(const std::string &path, const std::string &content) = 0;
     /** Deletes a file; one that is not there is fine. */
     virtual void Remove(const std::string &path) = 0;
+    /**
+     * Gives a file another name in its directory.
+     * @param from the file
+     * @param to its new name; there must be no file of that name
+     * @return false when the file keeps its name
+     */
+    virtual bool Rename(const std::string &from, const std::string &to) = 0;
     /** Creates a directory; one that exists already stays as it is. */
     virtual void MakeDirectory(const std::string &path) = 0;
+    /** Deletes an empty directory; one that is not there, or not empty, stays as it is. */
+    virtual void RemoveDirectory(const std::string &path) = 0;
+    /**
+     * The room left on the disk a directory is on.
+     * @param directory the directory
+     * @param bytes receives the free bytes
+     * @return false when the disk cannot tell
+     */
+    virtual bool FreeBytes(const std::string &directory, unsigned long long &bytes) const = 0;
 };
+
+/**
+ * Whether a file or directory is there.
+ * @param storage the disk
+ * @param path the file
+ */
+inline bool FileExists(const LocalStorage &storage, const std::string &path)
+{
+    FileStatus status;
+    return storage.Status(path, status);
+}
+
+/**
+ * Deletes files; one that is not there is fine.
+ * @param storage the disk
+ * @param paths the files
+ * @return false when one of them is still there
+ */
+inline bool RemoveFiles(LocalStorage &storage, const std::vector<std::string> &paths)
+{
+    bool removed = true;
+    for (const std::string &path : paths)
+    {
+        storage.Remove(path);
+        if (FileExists(storage, path))
+        {
+            debugPrintf("RemoveFiles: %s cannot be deleted\n", path.c_str());
+            removed = false;
+        }
+    }
+    return removed;
+}
+
+/**
+ * A directory's path as MakeDirectory() and RemoveDirectory() take it.
+ * @param directory the path, ending in a slash
+ * @return the path without that slash
+ */
+inline std::string WithoutTrailingSlash(const std::string &directory)
+{
+    return directory.substr(0, directory.size() - 1);
+}

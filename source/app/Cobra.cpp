@@ -13,7 +13,7 @@ namespace
 const u64 kCobraSyscall = 8;
 const u64 kCobraVersion = 0x7000;
 // sys_sm_shutdown, asked to restart, as webMAN MOD's installer restarts the console.
-const u64 kShutdownSyscall = 379;
+const u64 kSyscallSmShutdown = 379;
 const u64 kRestart = 0x8201;
 // The system writes this as it starts and removes it as it shuts down; found at the next start, it
 // makes the system say it was not turned off properly. webMAN MOD removes it before it restarts.
@@ -30,7 +30,7 @@ s32 CobraVersion(u32 *version)
 /** Asks the system to shut down in the given way; it answers only when it refuses. */
 s32 Shutdown(u64 action)
 {
-    lv2syscall3(kShutdownSyscall, action, 0, 0);
+    lv2syscall3(kSyscallSmShutdown, action, 0, 0);
     return_to_user_prog(s32);
 }
 } // namespace

@@ -39,6 +39,33 @@ enum class LauncherSetup
 std::string WithBootLine(const std::string &list, const std::string &path);
 
 /**
+ * A boot list without a plugin's line: every other line stays as it is, with its own line end.
+ * @param list the boot list
+ * @param path the plugin's path; every line that names it, as Cobra reads lines, goes
+ * @return the list without it; empty when it was the only line
+ */
+std::string WithoutBootLine(const std::string &list, const std::string &path);
+
+/**
+ * Takes the launcher plugin out again: its line out of the boot list, written as ReplaceSafely()
+ * writes, a list it was the only line of deleted; then the plugin's file, only once Cobra no
+ * longer names it, and the plugin's folder when nothing else is in it. The copy of the boot list
+ * SetUpLauncher() kept stays with the app. Done again, it finds nothing more to do.
+ * @param storage the console's hard disk
+ * @param place where the plugin and the boot list are
+ * @return false when the line, the list left empty or the file is still there
+ */
+bool RemoveLauncher(LocalStorage &storage, const LauncherPlace &place);
+
+/**
+ * Whether the launcher plugin is in place for Cobra to load as the console starts: its file is
+ * installed and the boot list names it.
+ * @param storage the console's hard disk
+ * @param place where the plugin and the boot list are
+ */
+bool LauncherInPlace(const LocalStorage &storage, const LauncherPlace &place);
+
+/**
  * Puts the launcher plugin in place, so the XMB's rows can start the app. The plugin is copied
  * when the installed one differs from the app's, as after an update; its line is added to the boot
  * list when it lacks it, the old list kept as the backup unless one is kept already.

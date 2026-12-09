@@ -1,281 +1,515 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The XMB's rows start Own Storage through this VSH plugin, the way its own icon starts it: the
-// system's game_ext_plugin launches the installed app, whatever disc or game is mounted. The app's
-// results show through it too, as the XMB's notifications, in the system's words where it has them.
+// The XMB's rows start Cloud Save Utility through this VSH plugin, the way its own icon starts it;
+// without webMAN MOD to run their scripts, it puts the app's proxy in their way (proxy_map_rule.h),
+// with webMAN's proxy beside it for webMAN's own rows (proxy_forward_rule.h).
+// The app's results show through it too, as the XMB's notifications, and the saves it downloaded
+// are registered through it in the system's saved data list; its copy and delete bars get the
+// system's "Cancel" from it. And Triangle on one of the app's rows with options opens the save
+// menu, whose view (plugin/menu) the plugin loads and unloads; a save row the focus rests on gets
+// the system's info panel (row_panel.h). In the app's Local Storage folder, the system's Saved Data
+// Utility, it gives a save's Options menu the app's Copy and Copy Multiple (sdu_hook.h).
 //
 // The module's only segment is read-only once loaded, as the PS3 refuses to load a segment that
-// is both writable and executable; so nothing here writes to a global, and the thread runs until
-// the console shuts down.
+// is both writable and executable; so nothing here writes to a global. Cobra starts the module
+// while the VSH mounts /dev_hdd0, before the VSH's heap and files can be counted on: the start
+// makes only the launcher's event flag, which the stop finds by its key (launcher_flag.h), and the
+// thread, which waits for the XMB and the disk before it does anything else. Cobra unloads the
+// module as soon as its stop returns, whatever it answers: so the stop has the thread tear all
+// down through the flag, and returns only once it joined the thread. The app's uninstall has the
+// same teardown run; the thread then waits until the stop, or the restart, ends it. While another
+// game than the app is in front, the thread keeps quiet (game_front_rule.h).
 
 #include <cell/fs/cell_fs_file_api.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/prx.h>
 #include <sys/prx_module.h>
 #include <sys/systime.h>
 #include <sys/thread.h>
 
-/** paf's View_Find: a loaded plugin's view; 0 when the plugin is not loaded. */
-extern int View_Find(const char *name);
-/** paf's plugin_GetInterface: one of a plugin's interfaces; NULL when it has none of the id. */
-extern void *plugin_GetInterface(int view, int id);
-/** paf's View::GetString: a plugin's text in the system's language, as UTF-16; NULL without it. */
-extern const unsigned short *View_GetString(int view, const char *label);
-/** vshtask's notification, which shows a line of UTF-8 in the XMB's corner. */
-extern int vshtask_notify(int arg, const char *message);
+#include "app_start.h"
+#include "batch_flow.h"
+#include "cancel_hint.h"
+#include "heap_address.h"
+#include "item_menu.h"
+#include "launcher_flag.h"
+#include "launcher_flag_rule.h"
+#include "launcher_state.h"
+#include "launcher_teardown.h"
+#include "uninstall_watch.h"
+#include "menu_recovery.h"
+#include "menu_view.h"
+#include "notices.h"
+#include "csu_log.h"
+#include "csu_file.h"
+#include "game_front.h"
+#include "plugin_paths.h"
+#include "pad.h"
+#include "proxy_forward.h"
+#include "proxy_map.h"
+#include "webman_proxy.h"
+#include "paf.h"
+#include "row_panel.h"
+#include "save_register.h"
+#include "sdu_hook.h"
+#include "vsh_types.h"
+#include "vsh_plugins.h"
 
-// xmb_plugin's interface that loads other plugins, and game_ext_plugin's id among them, as webMAN
-// MOD's vsh/xmb_plugin.h describes them.
-#define XMM0_INTERFACE 0x584d4d30
-#define GAME_EXT_PLUGIN 0x16
-
-/** The start of xmb_plugin's XMM0 interface. */
-typedef struct
-{
-    int (*GetPluginIdByName)(const char *);
-    char *(*GetPluginNameById)(int);
-    int (*IsPluginViewAvailable)(int);
-    /** Loads a plugin, then calls the handler once its view is up. */
-    int (*LoadPlugin3)(int, void *, int);
-} xmm0_interface;
-
-/** game_ext_plugin's interface 1, entry 3: starts the installed game in a folder. */
-typedef int (*select_by_folder)(const char *folder, int place);
-#define SELECT_BY_FOLDER 3
-// The folder is one in /dev_hdd0/game.
-#define HDD_GAME 2
-
-// The file a row's script writes to ask for the app, as the app's xmbPlace names it; the plugin
-// removes it as it starts the app.
-static const char kRequest[] = "/dev_hdd0/tmp/owns_launch";
-static const char kAppFolder[] = "OWNS00001";
-// The file the app writes its results to, a notification a line, as the app's notificationRequest
-// names it; a {plugin:label} part stands for that plugin's text in the system's language.
-static const char kNotices[] = "/dev_hdd0/tmp/owns_notify";
-// How much of the file and of a notification the stack holds; more is left out.
-#define NOTICES_BYTES 1024
-#define LINE_BYTES 512
-#define NAME_BYTES 64
-static const unsigned int kPollMicroseconds = 300000;
-// The watching thread waits most of the time; a small stack holds what it needs.
+// Triangle is polled about 30 times a second, so a short press is not missed; the request files
+// are looked at every ninth poll, about every 0.3 s.
+static const unsigned int kPadPollMicroseconds = 33333;
+static const int kPadPollsPerRound = 9;
+// While another game is in front, the thread looks as often as it polls otherwise.
+static const unsigned int kQuietRoundMicroseconds = 300000;
+// The teardown looks again every 20 ms; the stop at the flag every 10 ms.
+static const unsigned int kTeardownPollMicroseconds = 20000;
+static const unsigned int kStopPollMicroseconds = 10000;
+// A handler of paf's that counted itself as run still returns from the module's code: 50 ms.
+static const unsigned int kHandlerGraceMicroseconds = 50000;
+// Until the XMB and the disk are there, the thread looks once a second.
+static const uint64_t kVshWaitMicroseconds = 1000000;
+// The flag's wait without an end.
+static const uint64_t kNoTimeout = 0;
+// The disk the thread looks at before it writes anything.
+static const char kDiskProbe[] = "/dev_hdd0/tmp";
+// The watching thread waits most of the time; its stack holds an item's texts and a list's URL,
+// which the save menu reads.
 static const s32 kThreadPriority = 3000;
-static const u64 kThreadStackBytes = 0x4000;
+static const u64 kThreadStackBytes = 0x8000;
 
-/** Starts the app, once game_ext_plugin is loaded. */
-static void on_game_ext_loaded(void)
+/**
+ * One round of the teardown: its step's work, then what it waits for. The hook and the panel are
+ * asked to stop from the first round on; the steps end in their order.
+ */
+static enum teardown_step teardown_round(launcher_teardown *teardown, launcher_state *state,
+                                         sdu_hook *hook, row_panel *panel,
+                                         enum proxy_forward_state *forward)
 {
-    const int view = View_Find("game_ext_plugin");
-    void **entries = view != 0 ? (void **)plugin_GetInterface(view, 1) : NULL;
-    if (entries != NULL)
+    switch (teardown->step)
     {
-        ((select_by_folder)entries[SELECT_BY_FOLDER])(kAppFolder, HDD_GAME);
+    case TEARDOWN_MENU_CLOSE:
+        // No load or unload of the view is under way by now: the step before waited for both.
+        if (menu_view_loaded() && !menu_view_unloading(state))
+        {
+            menu_recover();
+        }
+        break;
+    case TEARDOWN_MENU_UNLOAD:
+        if (!menu_view_take_release(state))
+        {
+            menu_view_unload(state);
+        }
+        // webMAN's proxy is no code of the module's: the teardown waits only for paf's handler.
+        proxy_forward_release(state, forward);
+        break;
+    default:
+        break;
     }
-}
-
-/** Has game_ext_plugin loaded, which then starts the app. */
-static void start_app(void)
-{
-    // Loaded already, it would not call the handler, and the request is dropped; the XMB unloads
-    // it once the app has started, so the next request starts the app again.
-    if (View_Find("game_ext_plugin") != 0)
+    batch_flow_free_ended();
+    // The handlers' count takes the cancel hint's calls in too (cancel_hint.c).
+    const teardown_seen seen = {(uint8_t)menu_view_loaded(), launcher_state_busy(state),
+                                (uint8_t)sdu_hook_round(hook, 1),
+                                (uint8_t)(row_panel_stop(panel) && cancel_hint_idle(state))};
+    int slow = 0;
+    const enum teardown_step step =
+        launcher_teardown_step(teardown, &seen, (uint64_t)sysGetSystemTime(), &slow);
+    if (slow)
     {
-        return;
+        csu_log_value("teardown waits long at step", (uint32_t)step);
     }
-    const int view = View_Find("xmb_plugin");
-    xmm0_interface *xmm0 =
-        view != 0 ? (xmm0_interface *)plugin_GetInterface(view, XMM0_INTERFACE) : NULL;
-    if (xmm0 != NULL)
-    {
-        xmm0->LoadPlugin3(GAME_EXT_PLUGIN, (void *)on_game_ext_loaded, 0);
-    }
+    return step;
 }
 
 /**
- * Adds a character to a UTF-8 text, when there is room for it and the closing NUL.
- * @return the text's new length
+ * Deletes the requests and states a launcher of an earlier start of the console left, which this
+ * one would otherwise take as its own.
  */
-static size_t put_utf8(char *text, size_t length, size_t room, unsigned int code)
+static void forget_stale_files(void)
 {
-    const size_t bytes = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-    if (length + bytes >= room)
-    {
-        return length;
-    }
-    if (bytes == 1)
-    {
-        text[length] = (char)code;
-        return length + 1;
-    }
-    // The lead byte's marks for 2, 3 and 4 bytes, then six bits a continuation byte.
-    static const unsigned char kLead[] = {0, 0, 0xC0, 0xE0, 0xF0};
-    for (size_t i = bytes - 1; i > 0; --i)
-    {
-        text[length + i] = (char)(0x80 | (code & 0x3F));
-        code >>= 6;
-    }
-    text[length] = (char)(kLead[bytes] | code);
-    return length + bytes;
-}
-
-/**
- * Adds a plugin's text in the system's language to a UTF-8 text.
- * @param name "plugin:label", not NUL-ended
- * @param size the name's bytes
- * @return the text's new length
- */
-static size_t put_system_text(char *text, size_t length, size_t room, const char *name, size_t size)
-{
-    char plugin[NAME_BYTES];
-    char label[NAME_BYTES];
-    size_t colon = 0;
-    while (colon < size && name[colon] != ':')
-    {
-        ++colon;
-    }
-    if (colon >= NAME_BYTES || colon == size || size - colon > NAME_BYTES)
-    {
-        return length;
-    }
-    for (size_t i = 0; i < colon; ++i)
-    {
-        plugin[i] = name[i];
-    }
-    plugin[colon] = '\0';
-    for (size_t i = colon + 1; i < size; ++i)
-    {
-        label[i - colon - 1] = name[i];
-    }
-    label[size - colon - 1] = '\0';
-    const int view = View_Find(plugin);
-    const unsigned short *units = view != 0 ? View_GetString(view, label) : NULL;
-    for (size_t i = 0; units != NULL && units[i] != 0; ++i)
-    {
-        unsigned int code = units[i];
-        // A surrogate pair stands for a character beyond the first 65536.
-        if (code >= 0xD800 && code < 0xDC00 && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000)
-        {
-            code = 0x10000 + ((code - 0xD800) << 10) + (units[i + 1] - 0xDC00);
-            ++i;
-        }
-        // The system's texts break their lines; a notification is one line.
-        length = put_utf8(text, length, room, code == '\n' ? ' ' : code);
-    }
-    return length;
-}
-
-/** Shows one line of the app's as a notification, its {plugin:label} parts in system words. */
-static void notify(const char *line, size_t size)
-{
-    char text[LINE_BYTES];
-    size_t length = 0;
-    for (size_t i = 0; i < size; ++i)
-    {
-        size_t end = i;
-        if (line[i] == '{')
-        {
-            while (end < size && line[end] != '}')
-            {
-                ++end;
-            }
-        }
-        if (line[i] == '{' && end < size)
-        {
-            length = put_system_text(text, length, sizeof text, line + i + 1, end - i - 1);
-            i = end;
-        }
-        else if (length + 1 < sizeof text)
-        {
-            text[length++] = line[i];
-        }
-    }
-    text[length] = '\0';
-    if (length > 0)
-    {
-        vshtask_notify(0, text);
-    }
-}
-
-/**
- * Takes the app's results from their file, which tells the app they are taken, after those taken
- * before.
- * @param notices the results taken so far
- * @param size their bytes; grows by those taken now
- */
-static void take_notices(char *notices, uint64_t *size)
-{
-    int file;
-    if (cellFsOpen(kNotices, CELL_FS_O_RDONLY, &file, NULL, 0) != 0)
-    {
-        return;
-    }
-    uint64_t read = 0;
-    cellFsRead(file, notices + *size, NOTICES_BYTES - *size, &read);
-    cellFsClose(file);
-    cellFsUnlink(kNotices);
-    *size += read;
-}
-
-/** Shows results, a notification a line. */
-static void show_notices(const char *notices, uint64_t size)
-{
-    size_t start = 0;
-    for (size_t i = 0; i <= size; ++i)
-    {
-        if (i == size || notices[i] == '\n')
-        {
-            notify(notices + start, i - start);
-            start = i + 1;
-        }
-    }
-}
-
-/** Waits for a row's request, starting the app for each, and for the app's results. */
-static void watch(void *unused)
-{
-    (void)unused;
-    // The results taken but not shown yet; the thread's own, as nothing here writes to a global.
-    char notices[NOTICES_BYTES];
-    uint64_t taken = 0;
     // A request left from before the console started, as when the user used a row before the
     // restart that loads this plugin, would start the app unasked.
-    cellFsUnlink(kRequest);
-    // Results left so would be shown as new.
-    cellFsUnlink(kNotices);
+    cellFsUnlink(CSU_LAUNCH_REQUEST);
+    // Results left so would be shown as new, and a bar's ask would go to another dialog.
+    cellFsUnlink(CSU_NOTIFY_REQUEST);
+    cellFsUnlink(CSU_CANCEL_HINT_REQUEST);
+    // No save menu is open yet.
+    cellFsUnlink(CSU_MENU_TARGET);
+    cellFsUnlink(CSU_MENU_RELEASE);
+    cellFsUnlink(CSU_MENU_REFOCUS);
+    cellFsUnlink(CSU_XMB_STATE);
+    cellFsUnlink(CSU_MENU_LOOK);
+    cellFsUnlink(CSU_DIALOG_OPEN);
+    // A query's address from before the console started; no worker of it runs now.
+    cellFsUnlink(CSU_QUERY_OPEN);
+    batch_flow_forget();
+}
+
+/**
+ * What the watch keeps between its rounds: the thread's own, as nothing here writes to a global.
+ */
+typedef struct
+{
+    launcher_state *state;
+    /** The Saved Data Utility's hook; NULL when it could not be made. */
+    sdu_hook *hook;
+    /**
+     * The info panel's state, which its timer in paf's job keeps once armed: the thread outlives
+     * every page the timer may be on, until the teardown stopped the timer.
+     */
+    row_panel panel;
+    save_register registry;
+    /** The VSH's pad state and Triangle's last state. */
+    vsh_pad pad;
+    int triangle_was_down;
+    /** The results taken but not shown yet. */
+    char notices[NOTICES_BYTES];
+    uint64_t taken;
+    /** Whether idle_plugin is mapped to the app's proxy (proxy_map_rule.h). */
+    int proxy_mapped;
+    /** Where webMAN's proxy is as the launcher's view (proxy_forward_rule.h). */
+    enum proxy_forward_state forward;
+} watch_context;
+
+/**
+ * One round of serving the XMB: the proxy the rows run through, the rows' requests, the app's
+ * results and downloaded saves, the save menu's release and recovery, the timers' rounds and
+ * Triangle, which it polls for the rest of the round.
+ */
+static void serve_round(watch_context *watch)
+{
+    launcher_state *state = watch->state;
+    const int webman_proxy_there = csu_file_exists(WEBMAN_PROXY_SPRX);
+    proxy_map_update(&watch->proxy_mapped, webman_proxy_there);
+    proxy_forward_update(state, watch->proxy_mapped && webman_proxy_there, &watch->forward);
+    sdu_hook_round(watch->hook, 0);
+    // The view's unload is asked for before the app a menu row asked for starts.
+    const int released = menu_view_take_release(state);
+    if (released)
+    {
+        sdu_hook_refocus(watch->hook);
+    }
+    CellFsStat status;
+    // The request waits a round after the save menu's view was released, and while it is
+    // still loaded: game_ext_plugin is only asked for once paf is done with the view.
+    if (!released && cellFsStat(CSU_LAUNCH_REQUEST, &status) == 0 && !menu_view_loaded())
+    {
+        cellFsUnlink(CSU_LAUNCH_REQUEST);
+        app_start(state);
+    }
+    if (cellFsStat(CSU_MENU_REFOCUS, &status) == 0)
+    {
+        cellFsUnlink(CSU_MENU_REFOCUS);
+        // A view paf unloads already has nothing left to recover.
+        if (!menu_view_unloading(state))
+        {
+            menu_recover();
+        }
+    }
+    batch_flow_free_ended();
+    cancel_hint_round(state);
+    row_panel_round(&watch->panel);
+    if (cellFsStat(CSU_NOTIFY_REQUEST, &status) == 0)
+    {
+        notices_take(watch->notices, &watch->taken);
+    }
+    // They show once the user is back on the XMB, with explore_plugin loaded, whose texts they
+    // use; while the app runs they would show without them.
+    if (watch->taken > 0 && View_Find(VSH_EXPLORE_PLUGIN) != 0)
+    {
+        notices_show(watch->notices, watch->taken);
+        watch->taken = 0;
+    }
+    // The app's downloads are registered on the XMB too, as explore_plugin runs the commands;
+    // not while a game runs, as the in-game XMB loads explore_plugin while the app may still
+    // write the request, nor while the save menu is open, whose commands they would hold up.
+    if (save_register_waiting(&watch->registry) && View_Find(VSH_EXPLORE_PLUGIN) != 0 &&
+        View_Find(VSH_GAME_PLUGIN) == 0 && !menu_view_loaded())
+    {
+        save_register_round(&watch->registry);
+    }
+    for (int poll = 0; poll < kPadPollsPerRound; ++poll)
+    {
+        if (pad_triangle_pressed(&watch->pad, &watch->triangle_was_down))
+        {
+            item_menu_open_for_focused_item(state);
+        }
+        sysUsleep(kPadPollMicroseconds);
+    }
+}
+
+/**
+ * Waits for the rows' requests, the app's results, downloaded saves and bars, the save menu's
+ * release, the recovery request and Triangle; keeps the selection page's rows up, and frees its
+ * batch once it ended; keeps the save rows' info panel's timer and the Saved Data Utility hook's
+ * timer armed. Once the module's stop asks, or the app is uninstalled, it tears all down
+ * (launcher_teardown.h) and deletes the states it keeps.
+ * @param flag the launcher's event flag, whose stop it looks at
+ * @param state the launcher's state, which it frees as it ends
+ */
+static void watch(launcher_flag flag, launcher_state *state)
+{
+    forget_stale_files();
+    watch_context context;
+    context.state = state;
+    context.taken = 0;
+    context.proxy_mapped = 0;
+    context.forward = PROXY_FORWARD_NONE;
+    // The app's register request, and one taken whose batch a shutdown cut short, are kept: their
+    // saves are still to be registered.
+    save_register_init(&context.registry);
+    // Without the pad state, the save menu does not open; the rest works as before.
+    context.pad = pad_find();
+    if (!pad_found(&context.pad))
+    {
+        csu_log("pad state not found: Triangle is off");
+    }
+    if (!pad_keep(&context.pad))
+    {
+        csu_log("pad state not kept");
+    }
+    context.triangle_was_down = 0;
+    row_panel_init(&context.panel);
+    // A timer keeps it in paf's job, like the panel; it is on the heap, as hooked objects use it.
+    context.hook = sdu_hook_make(state);
+    if (context.hook == NULL)
+    {
+        csu_log("saved data utility hook not made");
+    }
+    // The app's uninstall removes the installed launcher; the launcher that runs stays in memory.
+    uninstall_watch installed = {0, 0, 0};
+    int tearing_down = 0;
+    launcher_teardown teardown;
+    game_front_watch front;
+    game_front_init(&front);
+    int quiet = 0;
+    for (;;)
+    {
+        const int stop = launcher_stop_asked(launcher_flag_pattern(flag));
+        // While another game is in front nothing here serves it (game_front_rule.h): no file is
+        // polled, nothing armed and Triangle left alone. The timers stop themselves in paf's job.
+        const int now_quiet = !tearing_down && !stop && game_front_read(&front) == GAME_FRONT_OTHER;
+        if (now_quiet != quiet)
+        {
+            quiet = now_quiet;
+            sdu_hook_game_in_front(context.hook, quiet);
+            row_panel_game_in_front(&context.panel, quiet);
+            // A Triangle held as the game ends is no press.
+            context.triangle_was_down = 1;
+        }
+        if (quiet)
+        {
+            sysUsleep(kQuietRoundMicroseconds);
+            continue;
+        }
+        const int uninstalled =
+            uninstall_watch_step(&installed, csu_file_exists(CSU_LAUNCHER_INSTALLED));
+        if (!tearing_down && (stop || uninstalled))
+        {
+            csu_log(stop ? "stop: tearing down" : "uninstalled: tearing down");
+            launcher_state_begin_teardown(state);
+            proxy_map_release(&context.proxy_mapped);
+            launcher_teardown_start(&teardown, (uint64_t)sysGetSystemTime());
+            tearing_down = 1;
+        }
+        if (!tearing_down)
+        {
+            serve_round(&context);
+            continue;
+        }
+        if (teardown_round(&teardown, state, context.hook, &context.panel, &context.forward) ==
+            TEARDOWN_DONE)
+        {
+            break;
+        }
+        sysUsleep(kTeardownPollMicroseconds);
+    }
+    sysUsleep(kHandlerGraceMicroseconds);
+    csu_log("torn down: the launcher's states go");
+    // Two rounds free every flow that ended: a launcher loaded again would only forget them.
+    batch_flow_free_ended();
+    batch_flow_free_ended();
+    cellFsUnlink(CSU_PAD_STATE);
+    // Nothing reads the state any more: the handlers ran, and none is handed after the teardown.
+    cellFsUnlink(CSU_LAUNCHER_STATE);
+    launcher_state_forget(state);
+    vsh_delete(state);
+}
+
+/**
+ * Waits until the XMB is up and the disk can be written, as Cobra starts the module before both.
+ * @return 0 when the stop asked meanwhile
+ */
+static int wait_for_vsh(launcher_flag flag)
+{
     for (;;)
     {
         CellFsStat status;
-        if (cellFsStat(kRequest, &status) == 0)
+        const int xmb_up = View_Find(VSH_EXPLORE_PLUGIN) != 0;
+        const int disk_ready = xmb_up && cellFsStat(kDiskProbe, &status) == 0;
+        switch (launcher_wait_rule(launcher_flag_pattern(flag), xmb_up, disk_ready))
         {
-            cellFsUnlink(kRequest);
-            start_app();
+        case LAUNCHER_WAIT_STOPPED:
+            return 0;
+        case LAUNCHER_WAIT_READY:
+            return 1;
+        default:
+            launcher_flag_wait_for_stop(flag, kVshWaitMicroseconds);
+            break;
         }
-        if (cellFsStat(kNotices, &status) == 0)
-        {
-            take_notices(notices, &taken);
-        }
-        // They show once the user is back on the XMB, with explore_plugin loaded, whose texts they
-        // use; while the app runs they would show without them.
-        if (taken > 0 && View_Find("explore_plugin") != 0)
-        {
-            show_notices(notices, taken);
-            taken = 0;
-        }
-        sysUsleep(kPollMicroseconds);
     }
 }
 
+/**
+ * The launcher's state on the heap, its address in CSU_LAUNCHER_STATE for paf's handlers.
+ * @return NULL when it cannot be made or kept: the launcher does nothing then
+ */
+static launcher_state *make_state(void)
+{
+    // A state left from before the console started names a block of that start's heap.
+    cellFsUnlink(CSU_LAUNCHER_STATE);
+    launcher_state *state = (launcher_state *)vsh_new(sizeof(launcher_state));
+    if (state == NULL)
+    {
+        csu_log("no room for the launcher's state: the launcher does nothing");
+        return NULL;
+    }
+    launcher_state_init(state);
+    if (!heap_address_write(CSU_LAUNCHER_STATE, state))
+    {
+        launcher_state_forget(state);
+        vsh_delete(state);
+        csu_log("launcher state not kept: the launcher does nothing");
+        return NULL;
+    }
+    return state;
+}
+
+/**
+ * The launcher's thread. It ends only once the stop asked, which holds the flag itself until it
+ * joined the thread: so the thread gives its own hold up, and the flag goes with the stop's.
+ * @param argument the launcher's event flag, the start's handle, which the thread takes over
+ */
+static void run(void *argument)
+{
+    const launcher_flag flag = (launcher_flag)(uintptr_t)argument;
+    if (wait_for_vsh(flag))
+    {
+        // lv2's thread ids are taken to fit in 32 bits (launcher_flag_rule.h): seen here.
+        csu_log_value("launcher runs, thread",
+                      (uint32_t)(launcher_flag_pattern(flag) & LAUNCHER_FLAG_THREAD_BITS));
+        launcher_state *state = make_state();
+        if (state != NULL)
+        {
+            watch(flag, state);
+        }
+    }
+    // Torn down after the app's uninstall, or doing nothing: it waits until the stop, or the
+    // restart, ends it.
+    while (!launcher_stop_asked(launcher_flag_pattern(flag)))
+    {
+        launcher_flag_wait_for_stop(flag, kNoTimeout);
+    }
+    launcher_flag_set(flag, LAUNCHER_FLAG_ENDED);
+    launcher_flag_drop(flag);
+    sysThreadExit(0);
+}
+
+/**
+ * Cobra calls it on a thread of its own as the VSH mounts /dev_hdd0: it makes the flag and the
+ * thread, by system calls alone, and nothing that needs the VSH's heap or its files.
+ */
 int module_start(size_t args, void *argp)
 {
     (void)args;
     (void)argp;
-    sys_ppu_thread_t thread;
-    sysThreadCreate(&thread, watch, NULL, kThreadPriority, kThreadStackBytes, 0,
-                    (char *)"owns_launcher");
+    launcher_flag flag = 0;
+    const int flag_made = launcher_flag_make(&flag);
+    sys_ppu_thread_t thread = 0;
+    const int thread_made =
+        flag_made &&
+        sysThreadCreate(&thread, run, (void *)(uintptr_t)flag, kThreadPriority, kThreadStackBytes,
+                        THREAD_JOINABLE, (char *)"csu_launcher") == 0;
+    switch (launcher_start_rule(flag_made, thread_made, thread))
+    {
+    case LAUNCHER_START_DROP_FLAG:
+        launcher_flag_drop(flag);
+        break;
+    case LAUNCHER_START_STOP_THREAD:
+    {
+        // The thread sees the stop before anything else, and gives the flag up itself. A flag that
+        // takes no bits would leave it running, joined for good: it runs on then, and its stop,
+        // which finds no id, covers its end otherwise.
+        if (launcher_flag_set(flag, LAUNCHER_FLAG_STOP))
+        {
+            uint64_t exit_code = 0;
+            sysThreadJoin(thread, &exit_code);
+        }
+        break;
+    }
+    case LAUNCHER_START_RUNNING:
+        // Should it not be set, the stop cannot join the thread and covers its end otherwise:
+        // asking the thread to stop and joining it here would hold the VSH's mount up for good
+        // when the flag takes no bits at all.
+        launcher_flag_set(flag, thread & LAUNCHER_FLAG_THREAD_BITS);
+        break;
+    default:
+        break;
+    }
     return SYS_PRX_RESIDENT;
 }
 
+/**
+ * Cobra calls it on a thread of its own, with a small stack, only once the start returned, and
+ * unloads the module as soon as it returns, whatever it answers: it returns only once the thread
+ * tore all down and left the module's code, however long that takes, as while the system's Options
+ * menu stays open over a hooked save. Without the flag no thread of this load runs: the start made
+ * none, as the flag stays until the stop joined the thread.
+ */
 int module_stop(size_t args, void *argp)
 {
     (void)args;
     (void)argp;
-    return SYS_PRX_RESIDENT;
+    launcher_flag flag = 0;
+    enum launcher_find find = LAUNCHER_FIND_FAILED;
+    uint64_t waited = 0;
+    for (;;)
+    {
+        if (find == LAUNCHER_FIND_FAILED)
+        {
+            find = launcher_flag_find(&flag);
+            if (find == LAUNCHER_FIND_FOUND)
+            {
+                launcher_flag_set(flag, LAUNCHER_FLAG_STOP);
+            }
+        }
+        const uint64_t pattern = find == LAUNCHER_FIND_FOUND ? launcher_flag_pattern(flag) : 0;
+        switch (launcher_stop_rule(find, pattern))
+        {
+        case LAUNCHER_STOP_NOTHING:
+            return SYS_PRX_STOP_OK;
+        case LAUNCHER_STOP_JOIN:
+        {
+            uint64_t exit_code = 0;
+            if (sysThreadJoin(pattern & LAUNCHER_FLAG_THREAD_BITS, &exit_code) != 0)
+            {
+                // Only when the start could not put the id in. The thread is past its last mark,
+                // so a moment covers what it still runs of the module's code.
+                csu_log("stop: the launcher's thread not joined");
+                sysUsleep(kHandlerGraceMicroseconds);
+            }
+            launcher_flag_drop(flag);
+            return SYS_PRX_STOP_OK;
+        }
+        default:
+            // Looked at, not waited on: the thread gives its own hold up as it ends, which lv2
+            // refuses while anyone waits on the flag. A find that failed is tried again.
+            sysUsleep(kStopPollMicroseconds);
+            waited += kStopPollMicroseconds;
+            if (waited == TEARDOWN_REPORT_MICROSECONDS)
+            {
+                csu_log("stop waits long for the teardown");
+            }
+            break;
+        }
+    }
 }

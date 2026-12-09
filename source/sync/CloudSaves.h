@@ -55,10 +55,9 @@ SaveTexts ReadDescription(const std::string &description);
  * rather than one silently overwriting the other's progress.
  * @param cloud the cloud
  * @param folderId the folder that holds the archives
- * @param ownSave a save folder of the app itself, whose archive is left out
  * @param state the bases, which settle two archives of one save
  * @param saves receives the archives
  * @return false when they cannot be listed
  */
-bool ListCloudSaves(CloudStorage &cloud, const std::string &folderId, const std::string &ownSave,
-                    const SyncState &state, std::map<std::string, CloudSave> &saves);
+bool ListCloudSaves(CloudStorage &cloud, const std::string &folderId, const SyncState &state,
+                    std::map<std::string, CloudSave> &saves);

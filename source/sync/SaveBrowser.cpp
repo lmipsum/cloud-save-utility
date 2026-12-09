@@ -3,37 +3,24 @@
 
 #include "app/DebugLog.h"
 #include "sync/GameName.h"
+#include "sync/ParamSfo.h"
+#include "sync/SaveRegistry.h"
 
 #include <algorithm>
-#include <cctype>
-
-namespace
-{
-/** Whether a comes before b from A to Z, whatever the letters' case. */
-bool LessIgnoringCase(const std::string &a, const std::string &b)
-{
-    return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(),
-                                        [](char x, char y)
-                                        {
-                                            return std::tolower(static_cast<unsigned char>(x)) <
-                                                   std::tolower(static_cast<unsigned char>(y));
-                                        });
-}
-} // namespace
 
 SaveBrowser::SaveBrowser(CloudStorage &cloud, SyncState &state, LocalStorage &storage,
-                         SyncDisplay &display, const std::string &rootFolderId,
-                         const std::string &savedata, const std::string &ownSave,
-                         const std::string &workDirectory, const SaveTarget *target)
-    : m_state(state), m_display(display), m_cloud(cloud), m_scanner(storage, savedata, ownSave),
-      m_archives(cloud, state, storage, display, savedata, ownSave, workDirectory, target),
-      m_rootFolderId(rootFolderId), m_ownSave(ownSave)
+                         SaveRegistry &registry, const std::string &rootFolderId,
+                         const std::string &savedata, const std::string &workDirectory,
+                         const SaveTarget *target)
+    : m_state(state), m_cloud(cloud), m_storage(storage), m_scanner(storage, savedata),
+      m_archives(cloud, state, storage, registry, m_noDisplay, savedata, workDirectory, target),
+      m_rootFolderId(rootFolderId), m_workDirectory(workDirectory)
 {
 }
 
 bool SaveBrowser::Refresh()
 {
-    return ListCloudSaves(m_cloud, m_rootFolderId, m_ownSave, m_state, m_saves);
+    return ListCloudSaves(m_cloud, m_rootFolderId, m_state, m_saves);
 }
 
 bool SaveBrowser::Has(const std::string &name) const
@@ -103,35 +90,76 @@ SaveStatus SaveBrowser::Status(const std::string &name)
     return SaveStatus::Different;
 }
 
-LoadResult SaveBrowser::Load(const std::string &name)
+Copied SaveBrowser::Copy(const std::string &name, const CopyPlace &place)
 {
-    const SaveStatus status = Status(name);
-    if (status == SaveStatus::Same)
+    debugPrintf("SaveBrowser::Copy: %s\n", name.c_str());
+    return m_archives.Copy(name, Save(name), place);
+}
+
+Uploaded SaveBrowser::Upload(const std::string &name)
+{
+    return UploadWith(m_scanner, m_archives, name, false,
+                      [this](const LocalSave &save, const Json &item)
+                      {
+                          m_state.Record(save.name,
+                                         SaveBase{item["id"].Str(), item["md5Checksum"].Str(),
+                                                  save.fingerprint, false});
+                      });
+}
+
+Uploaded SaveBrowser::UploadFrom(const std::string &folder, const std::string &name)
+{
+    const SaveScanner scanner(m_storage, folder);
+    // Only read from there: nothing is written to the folder to register.
+    NoSaveRegistry noRegistry;
+    SaveArchives archives(m_cloud, m_state, m_storage, noRegistry, m_noDisplay, folder,
+                          m_workDirectory, nullptr);
+    // The user's own save of the name keeps its base no longer: with it the next sync would take
+    // the cloud's new archive for the user's and download it over theirs.
+    return UploadWith(scanner, archives, name, true,
+                      [this](const LocalSave &save, const Json &) { m_state.Forget(save.name); });
+}
+
+Uploaded SaveBrowser::UploadWith(const SaveScanner &scanner, SaveArchives &archives,
+                                 const std::string &name, bool cloudOnly,
+                                 const std::function<void(const LocalSave &, const Json &)> &stored)
+{
+    const LocalSave save = scanner.ScanSave(name);
+    if (save.files.empty())
     {
-        return LoadResult::AlreadyThere;
+        return Uploaded::Failed;
     }
-    if (status == SaveStatus::Different)
+    if (archives.LocalCopyProtected(name))
     {
-        const std::string local = m_archives.LocalTexts(name).title;
-        const std::string game =
-            GameLabel(TitleId(name), local.empty() ? Save(name).texts.title : local);
-        if (m_display.Ask(game + ":\n" + name +
-                          " on this PS3 differs from the cloud's copy. Replace it with the "
-                          "cloud's copy?") != Answer::Yes)
-        {
-            return LoadResult::Kept;
-        }
+        return Uploaded::NotAllowed;
     }
-    debugPrintf("SaveBrowser::Load: %s\n", name.c_str());
-    switch (m_archives.Download(name, Save(name)))
-    {
-    case Downloaded::Done:
-        return LoadResult::Loaded;
-    case Downloaded::DoneNotResigned:
-        return LoadResult::LoadedNotResigned;
-    default:
-        return LoadResult::Failed;
-    }
+    debugPrintf("SaveBrowser::UploadWith: %s%s\n", name.c_str(), cloudOnly ? ", cloud only" : "");
+    bool done = false;
+    archives.QueueUpload(save, m_rootFolderId, Has(name) ? Save(name).fileId : std::string(),
+                         cloudOnly,
+                         [&save, &stored, &done](const Json &item)
+                         {
+                             if (!item.Has("id"))
+                             {
+                                 return;
+                             }
+                             stored(save, item);
+                             done = true;
+                         });
+    archives.UploadQueue({name});
+    return done ? Uploaded::Done : Uploaded::Failed;
+}
+
+std::string SaveBrowser::LocalTitle(const std::string &name) const
+{
+    return m_archives.LocalTexts(name).title;
+}
+
+std::string SaveBrowser::TitleIn(const std::string &folder, const std::string &name) const
+{
+    std::string sfo;
+    return m_storage.Read(folder + "/" + name + "/" + paramSfoName, sfo) ? ReadSfoTitle(sfo)
+                                                                         : std::string();
 }
 
 RemoveResult SaveBrowser::Remove(const std::string &name)
@@ -140,15 +168,7 @@ RemoveResult SaveBrowser::Remove(const std::string &name)
     {
         return RemoveResult::OnConsole;
     }
-    const CloudSave &save = Save(name);
-    // The console has no PARAM.SFO of it to read the title from.
-    const std::string game = GameLabel(TitleId(name), save.texts.title);
-    if (m_display.Ask(game + ":\n" + name + " is not on this PS3. Delete it from the cloud?") !=
-        Answer::Yes)
-    {
-        return RemoveResult::Kept;
-    }
-    if (!m_cloud.TrashFile(save.fileId))
+    if (Has(name) && !m_cloud.TrashFile(Save(name).fileId))
     {
         return RemoveResult::Failed;
     }

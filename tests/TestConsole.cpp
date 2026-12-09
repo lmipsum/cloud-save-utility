@@ -54,7 +54,7 @@ void RemoveTree(const std::string &path)
 
 TestConsole::TestConsole()
 {
-    char pattern[] = "/tmp/own-storage-test-XXXXXX";
+    char pattern[] = "/tmp/cloud-save-utility-test-XXXXXX";
     if (mkdtemp(pattern) == nullptr)
     {
         throw std::runtime_error("cannot create a temporary directory");
@@ -95,9 +95,40 @@ void TestConsole::MakeDirectories(const std::string &path)
     MakePcDirectories(Map(path));
 }
 
+bool TestConsole::Rename(const std::string &from, const std::string &to)
+{
+    if (to == m_failingRename || Exists(to) || !Exists(from))
+    {
+        return false;
+    }
+    return std::rename(Map(from).c_str(), Map(to).c_str()) == 0;
+}
+
+void TestConsole::FailRenamesTo(const std::string &path)
+{
+    m_failingRename = path;
+}
+
 void TestConsole::RemoveDirectory(const std::string &path)
 {
     rmdir(Map(path).c_str());
+}
+
+void TestConsole::ForgetFreeBytes()
+{
+    m_freeKnown = false;
+}
+
+void TestConsole::SetFreeBytes(unsigned long long bytes)
+{
+    m_freeKnown = true;
+    m_freeBytes = bytes;
+}
+
+bool TestConsole::FreeBytes(const std::string &, unsigned long long &bytes) const
+{
+    bytes = m_freeBytes;
+    return m_freeKnown;
 }
 
 const std::string &TestConsole::Scratch() const
@@ -105,8 +136,14 @@ const std::string &TestConsole::Scratch() const
     return m_scratch;
 }
 
+bool TestConsole::WasListed(const std::string &directory) const
+{
+    return std::find(m_listed.begin(), m_listed.end(), directory) != m_listed.end();
+}
+
 std::vector<std::string> TestConsole::List(const std::string &directory) const
 {
+    m_listed.push_back(directory);
     std::vector<std::string> names;
     if (DIR *opened = opendir(Map(directory).c_str()))
     {
@@ -171,14 +208,38 @@ bool TestConsole::ReadPart(const std::string &path, unsigned long long offset, s
            file.read(&content[0], static_cast<std::streamsize>(size));
 }
 
+void TestConsole::FailWritesIn(const std::string &directory, int writesBefore)
+{
+    m_failingDirectory = directory;
+    m_writesBeforeFailure = writesBefore;
+}
+
+bool TestConsole::WriteFails(const std::string &path)
+{
+    if (m_failingDirectory.empty() ||
+        path.compare(0, m_failingDirectory.size(), m_failingDirectory))
+    {
+        return false;
+    }
+    return m_writesBeforeFailure-- <= 0;
+}
+
 bool TestConsole::Write(const std::string &path, const std::string &content)
 {
+    if (WriteFails(path))
+    {
+        return false;
+    }
     std::ofstream file(Map(path).c_str(), std::ios::binary | std::ios::trunc);
     return static_cast<bool>(file.write(content.data(), content.size()));
 }
 
 bool TestConsole::Append(const std::string &path, const std::string &content)
 {
+    if (WriteFails(path))
+    {
+        return false;
+    }
     std::ofstream file(Map(path).c_str(), std::ios::binary | std::ios::app);
     return static_cast<bool>(file.write(content.data(), content.size()));
 }
