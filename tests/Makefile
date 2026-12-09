@@ -47,6 +47,8 @@ PLUGIN_C	:= common/file_lines.c common/save_batch.c common/row_record.c common/c
 	   launcher/source/launcher_state.c launcher/source/launcher_teardown.c \
 	   launcher/source/uninstall_watch.c launcher/source/panel_stop_rule.c \
 	   launcher/source/launcher_flag_rule.c launcher/source/game_front_rule.c \
+	   launcher/source/proxy_map_rule.c launcher/source/proxy_forward_rule.c \
+	   proxy/source/xmb_script.c \
 	   menu/source/row_time.c menu/source/db_field.c menu/source/app_action.c \
 	   menu/source/copy_conflict.c menu/source/inflate.c menu/source/rco_image.c \
 	   menu/source/upload_query.c menu/source/overwrite_layout.c

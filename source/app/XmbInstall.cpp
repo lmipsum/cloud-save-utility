@@ -16,7 +16,7 @@ const char *const kWritableFlashes[] = {"/dev_blind", "/dev_habib", "/dev_rewrit
 // sys_fs_mount and sys_fs_unmount, which make the flash writable at /dev_blind and undo it.
 const u64 kSysFsMount = 837;
 const u64 kSysFsUnmount = 838;
-// An action webMAN wrote this long ago did not start the app, so it is not done any more.
+// An action a row's script wrote this long ago did not start the app, so it is not done any more.
 const std::time_t kActionLifetimeSeconds = 600;
 
 /** A text's address, as a system call takes it. */

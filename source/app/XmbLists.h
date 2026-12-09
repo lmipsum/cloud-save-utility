@@ -15,7 +15,7 @@ struct XmbPlace
 {
     /** The folder of the list files, ending in a slash. */
     std::string directory;
-    /** The folder of the rows' webMAN scripts, ending in a slash. */
+    /** The folder of the rows' scripts, ending in a slash. */
     std::string scriptDirectory;
     /** The file a row's script writes its action to before it starts the app. */
     std::string actionFile;
@@ -127,9 +127,10 @@ std::string XmbGamesVariant(XmbSort sort);
 std::string XmbSelectView(XmbSort sort, const std::string &titleId = std::string());
 
 /**
- * What a row of the XMB starts: a webMAN script that writes the row's action to the action file
- * and asks the launcher plugin to start the app. webMAN runs scripts in its user mode, where its
- * web commands write no files.
+ * What a row of the XMB starts: a script in webMAN MOD's language that writes the row's action to
+ * the action file and asks the launcher plugin to start the app. webMAN runs it, or the app's proxy
+ * when webMAN does not run; webMAN runs scripts in its user mode, where its web commands write no
+ * files.
  */
 struct XmbScript
 {
@@ -147,7 +148,7 @@ struct XmbFile
 };
 
 // How a row's script is named in XmbPlace::scriptDirectory, after the row's key.
-const char xmbScriptSuffix[] = ".bat";
+const char xmbScriptSuffix[] = CSU_SCRIPT_SUFFIX;
 
 // The list files' names in XmbPlace::directory. Each level of folders is a file of its own, as
 // the XMB opens a folder only from a file other than the one that lists it. These hold the view
@@ -218,16 +219,17 @@ const char xmbSignOut[] = "signout";
 const char xmbUninstall[] = "uninstall";
 
 /**
- * The XMB's lists in every view. Each row that acts starts a webMAN script, which leaves its
- * action for the app and asks the launcher plugin to start it; the XMB cannot start the app by
- * itself. Without webMAN the rows that act give way to a row that says so. The saves in the cloud
+ * The XMB's lists in every view. Each row that acts starts a script, which leaves its action for
+ * the app and asks the launcher plugin to start it; the XMB cannot start the app by itself. Without
+ * Cobra, which loads the launcher, the rows that act are left out. The saves in the cloud
  * and the Local Storage folder, the system's own Saved Data Utility, come before the rows that act;
  * a save's row starts nothing, as its options menu acts on it, and has the same key in every view,
  * so a view can change without the app.
  * @param place where the lists are, and how the app is started
  * @param signedIn whether the user is signed in; without it only the sign-in and uninstall rows
  *        are listed
- * @param webman whether webMAN MOD is there to run the rows' scripts
+ * @param rowsRun whether the rows' scripts can run: Cobra loads the launcher, which has webMAN MOD
+ *        or the app's proxy run them
  * @param freeSpace the Google storage's free space and size (ShownFreeSpace), shown under the saves
  *        in the cloud and on their Information; empty when not known
  * @param games the games in the cloud by title, with their saves newest first
@@ -236,12 +238,12 @@ const char xmbUninstall[] = "uninstall";
  *        (ShownAccount); empty, as signed out, for none
  * @return the files' content
  */
-XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool webman,
+XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool rowsRun,
                       const std::string &freeSpace, const std::vector<XmbGame> &games,
                       const XmbView &chosen, const std::string &account = std::string());
 
 /**
- * A row's webMAN script.
+ * A row's script.
  * @param place where the action file and the launch request are
  * @param script the row's script
  * @return the script: it writes the row's action to the action file anew, so that the file is as

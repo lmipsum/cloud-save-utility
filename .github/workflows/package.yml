@@ -75,6 +75,7 @@ jobs:
             build/plugin/csu_launcher.sprx
             build/plugin/csu_menu.sprx
             build/plugin/csu_menu.rco
+            build/plugin/csu_proxy.sprx
           if-no-files-found: error
           retention-days: 1
 
@@ -104,8 +105,9 @@ jobs:
           rm ps3dev.tar.gz
           echo "PS3DEV=/opt/ps3dev" >> "$GITHUB_ENV"
           echo "PSL1GHT=/opt/ps3dev" >> "$GITHUB_ENV"
-      # The package carries the plugins: the launcher, which the app installs, and the save menu's
-      # view, which the launcher loads from there.
+      # The package carries the plugins: the launcher, which the app installs; the save menu's
+      # view, which the launcher loads from there; and the rows' proxy, which the launcher maps
+      # idle_plugin to from there when webMAN MOD does not run.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: csu-plugins

@@ -104,10 +104,8 @@ const char targetUnknownMessage[] = "This PS3's or the user's ids cannot be read
 
 // Where the XMB's lists go, beside webMAN MOD's own, and how their rows start the app: the launch
 // request is the file plugin/launcher waits for.
-const XmbPlace xmbPlace{CSU_LIST_DIR,       APP_DIR "xmb/",          CSU_ACTION_FILE,
+const XmbPlace xmbPlace{CSU_LIST_DIR,       CSU_SCRIPT_DIR,          CSU_ACTION_FILE,
                         CSU_LAUNCH_REQUEST, APP_DIR CLOUD_ICON_FILE, APP_DIR FOLDER_ICON_FILE};
-// webMAN MOD's proxy, which runs what the XMB's rows ask for.
-const char webmanProxy[] = "/dev_hdd0/tmp/wm_res/wm_proxy.sprx";
 // The plugin the rows start the app through, which Cobra loads as the console starts.
 const LauncherPlace launcherPlace{APP_DIR "plugins/" CSU_LAUNCHER_FILE, CSU_LAUNCHER_INSTALLED,
                                   "/dev_hdd0/boot_plugins.txt", APP_DIR "boot_plugins.bak"};
@@ -421,9 +419,8 @@ void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::
         }
         games = XmbGames(browser, storage, savedata, ReadDateStyle());
     }
-    // A row needs webMAN to run its script, and Cobra to load the plugin that starts the app.
-    FileStatus proxy;
-    const bool rowsRun = storage.Status(webmanProxy, proxy) && CobraRuns();
+    // A row needs Cobra to load the plugin that runs its script and starts the app.
+    const bool rowsRun = CobraRuns();
     // Not known, the storage's free space and the account are left out rather than kept from a
     // run long gone.
     std::string freeSpace;

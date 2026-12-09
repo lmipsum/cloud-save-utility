@@ -15,5 +15,10 @@
 #define VSH_XMB_PAGE "page_xmb"
 // xmb_plugin's interface 'XMB2'.
 #define VSH_XMB2_INTERFACE 0x584d4232
+// The interface 'ACT0' the XMB gets a row's action through; entry 0 runs the action.
+#define VSH_ACTION_INTERFACE 0x41435430
+
+/** ACT0's entry 0, as the XMB calls it with a row's module_action. */
+typedef void (*vsh_action_run)(const char *action);
 
 #endif

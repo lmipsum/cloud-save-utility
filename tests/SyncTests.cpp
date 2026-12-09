@@ -1434,17 +1434,17 @@ TEST(AccountShowsItsNameAndItsAddressWithTheLocalPartHidden)
     CHECK(ShownAccount("", "").empty());
 }
 
-TEST(XmbListsWithoutWebmanOnlyListTheSaves)
+TEST(XmbListsWhoseRowsCannotRunOnlyListTheSaves)
 {
     const XmbSave save = ListedSave("BLES00001-SAVE", "Game One", "Save", false);
     const XmbLists lists =
         MakeXmbLists(kXmbPlace, true, false, "", {XmbGame{"Game One", "BLES00001", {save}}},
                      XmbView{XmbSort::Title, XmbGroup::All});
     const std::string menu = ListFile(lists, xmbMenuFile);
-    CHECK(menu.find("Install webMAN MOD") != std::string::npos);
     CHECK(menu.find("msg_sync_with_server") == std::string::npos);
+    CHECK(menu.find("module-action") == std::string::npos);
     CHECK(menu.find("Cloud Storage") != std::string::npos);
-    // The console's own saves are a folder, which needs no webMAN.
+    // The console's own saves are a folder, which runs no script.
     CHECK(menu.find("Local Storage") != std::string::npos);
     CHECK(ListFile(lists, XmbSavesVariant(kNewestByTitle)).find("Game One") != std::string::npos);
     CHECK(ListFile(lists, xmbSavesFile).find("Save") != std::string::npos);
@@ -2144,7 +2144,7 @@ TEST(TheUninstallWaitsNoLookForALauncherThatToreDownBefore)
     CHECK_EQUAL(0u, sleeps);
 }
 
-TEST(TheUninstallRowLeavesItsActionSignedInOrNotAndOnlyWithWebman)
+TEST(TheUninstallRowLeavesItsActionSignedInOrNotAndOnlyWhenRowsRun)
 {
     for (const bool signedIn : {true, false})
     {
@@ -2575,7 +2575,7 @@ TEST(XmbLocalStorageIsTheSystemsSavedDataUtilityUnderItsOwnTitle)
     CHECK(menu.find("\t\t\t<Table key=\"csu_local\">\n"
                     "\t\t\t\t<Pair key=\"title\"><String>Local Storage</String></Pair>\n" +
                     systemPairs + "\t\t\t</Table>\n") != std::string::npos);
-    // Without webMAN too, as it runs no script; signed out it is not listed.
+    // When the rows cannot run too, as it runs no script; signed out it is not listed.
     CHECK(menu.find("key=\"csu_local\" attr=\"csu_local\"/>") != std::string::npos);
     const std::string signedOut =
         ListFile(MakeXmbLists(kXmbPlace, false, true, "", {}, kNewestByTitle), xmbMenuFile);

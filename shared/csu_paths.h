@@ -20,6 +20,9 @@
 #define CSU_ACTION_FILE_NAME "xmb_action.txt"
 #define CSU_ACTION_FILE CSU_APP_DIR CSU_ACTION_FILE_NAME
 #define CSU_LAUNCH_REQUEST CSU_TMP_DIRECTORY "/csu_launch"
+// The rows' scripts, a file a row, which webMAN MOD or the app's proxy runs.
+#define CSU_SCRIPT_DIR CSU_APP_DIR "xmb/"
+#define CSU_SCRIPT_SUFFIX ".bat"
 // The view of the saves in the cloud the user chose on the XMB; the app lists the saves so the
 // next time it writes its lists.
 #define CSU_VIEW_FILE_NAME "xmb_view.txt"
@@ -52,6 +55,9 @@
 // the app was uninstalled.
 #define CSU_LAUNCHER_FILE "csu_launcher.sprx"
 #define CSU_LAUNCHER_INSTALLED "/dev_hdd0/plugins/" CSU_LAUNCHER_FILE
+// The proxy the rows run through without webMAN MOD; the launcher maps idle_plugin to it where the
+// app brings it, so it goes with the app.
+#define CSU_PROXY_BUNDLED CSU_APP_DIR "plugins/csu_proxy.sprx"
 
 // The XMB's lists of the app, beside webMAN MOD's own, and the app's index of their rows.
 #define CSU_LIST_DIR "/dev_hdd0/xmlhost/game_plugin/"
