@@ -62,6 +62,9 @@
 // The XMB's lists of the app, beside webMAN MOD's own, and the app's index of their rows.
 #define CSU_LIST_DIR "/dev_hdd0/xmlhost/game_plugin/"
 #define CSU_LIST_SUFFIX ".xml"
+// The start of every list file's name of the app's, its folder's among them: each list name and
+// stem below starts with it.
+#define CSU_LIST_PREFIX "csu_"
 #define CSU_ROWS_FILE_NAME "csu_rows.txt"
 #define CSU_ROWS_FILE CSU_LIST_DIR CSU_ROWS_FILE_NAME
 // The app's folder row in the Game column: its list file, the view it opens and its key, which

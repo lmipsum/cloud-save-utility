@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The save menu's zlib inflate on the PC, of stored, fixed and dynamic blocks, with every
+// The RCO reader's zlib inflate on the PC, of stored, fixed and dynamic blocks, with every
 // malformed stream refused.
 #include "../Check.h"
 #include "ZlibBytes.h"

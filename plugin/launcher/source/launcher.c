@@ -164,8 +164,8 @@ typedef struct
     /** The results taken but not shown yet. */
     char notices[NOTICES_BYTES];
     uint64_t taken;
-    /** Whether idle_plugin is mapped to the app's proxy (proxy_map_rule.h). */
-    int proxy_mapped;
+    /** idle_plugin's place: the app's proxy in it or not (proxy_map_rule.h). */
+    proxy_place proxy;
     /** Where webMAN's proxy is as the launcher's view (proxy_forward_rule.h). */
     enum proxy_forward_state forward;
 } watch_context;
@@ -179,8 +179,8 @@ static void serve_round(watch_context *watch)
 {
     launcher_state *state = watch->state;
     const int webman_proxy_there = csu_file_exists(WEBMAN_PROXY_SPRX);
-    proxy_map_update(&watch->proxy_mapped, webman_proxy_there);
-    proxy_forward_update(state, watch->proxy_mapped && webman_proxy_there, &watch->forward);
+    proxy_map_update(&watch->proxy, webman_proxy_there);
+    proxy_forward_update(state, watch->proxy.mapped && webman_proxy_there, &watch->forward);
     sdu_hook_round(watch->hook, 0);
     // The view's unload is asked for before the app a menu row asked for starts.
     const int released = menu_view_take_release(state);
@@ -252,7 +252,7 @@ static void watch(launcher_flag flag, launcher_state *state)
     watch_context context;
     context.state = state;
     context.taken = 0;
-    context.proxy_mapped = 0;
+    context.proxy = (proxy_place){0};
     context.forward = PROXY_FORWARD_NONE;
     // The app's register request, and one taken whose batch a shutdown cut short, are kept: their
     // saves are still to be registered.
@@ -307,7 +307,7 @@ static void watch(launcher_flag flag, launcher_state *state)
         {
             csu_log(stop ? "stop: tearing down" : "uninstalled: tearing down");
             launcher_state_begin_teardown(state);
-            proxy_map_release(&context.proxy_mapped);
+            proxy_map_release(&context.proxy);
             launcher_teardown_start(&teardown, (uint64_t)sysGetSystemTime());
             tearing_down = 1;
         }

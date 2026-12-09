@@ -31,6 +31,12 @@ static int is_variant(const char *name, size_t length, const char *stem)
            csu_text_equals_n(name + stem_length + 2, suffix_length, CSU_LIST_SUFFIX);
 }
 
+int list_file_is_apps(const char *url)
+{
+    static const char kAppLists[] = "xmb://localhost" CSU_LIST_DIR CSU_LIST_PREFIX;
+    return csu_text_starts_with(url, kAppLists, NULL);
+}
+
 enum list_file list_file_in_url(const char *url, size_t *name_at, size_t *name_length)
 {
     size_t end = 0;

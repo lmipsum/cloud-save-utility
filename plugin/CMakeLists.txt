@@ -27,6 +27,7 @@ ps3_prx_stub_library(vshmain_ext_stub EXPORTS stubs/vshmain_ext/exports.yml ARCH
 ps3_prx_stub_library(vshmain_stub EXPORTS stubs/vshmain/exports.yml ARCHIVE_NAME vshmain)
 ps3_prx_stub_library(mms_db_stub EXPORTS stubs/mms_db/exports.yml ARCHIVE_NAME mms_db)
 ps3_prx_stub_library(x3_stub EXPORTS stubs/x3/exports.yml ARCHIVE_NAME x3)
+ps3_prx_stub_library(sys_net_stub EXPORTS stubs/sys_net/exports.yml ARCHIVE_NAME sys_net)
 
 set(tools "${CMAKE_CURRENT_SOURCE_DIR}/tools")
 
@@ -139,7 +140,7 @@ add_executable(csu-launcher
     launcher/source/proxy_forward_rule.c
     ${shared_sources})
 target_link_libraries(csu-launcher PRIVATE paf_stub vshtask_stub allocator_stub vshcommon_stub
-                                            vshmain_ext_stub vshmain_stub fs_stub lv2)
+                                            vshmain_ext_stub vshmain_stub fs_stub sys_net_stub lv2)
 csu_sprx(csu-launcher csu_launcher)
 
 add_executable(csu-menu
@@ -171,8 +172,9 @@ add_executable(csu-menu
     menu/source/upload_query.c
     menu/source/conflict_page.c
     menu/source/image_surface.c
-    menu/source/inflate.c
-    menu/source/rco_image.c
+    ../shared/inflate.c
+    ../shared/rco_image.c
+    ../shared/dxt5.c
     menu/source/sdu_images.c
     menu/source/overwrite_dialog.c
     menu/source/overwrite_layout.c

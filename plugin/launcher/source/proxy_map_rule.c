@@ -26,6 +26,26 @@ enum proxy_map_step proxy_map_next(int webman_runs, int webman_proxy_there, int 
     return PROXY_MAP_SET;
 }
 
+int proxy_map_webman_runs(int in_slot, enum user_place place, webman_answer *last,
+                          int (*answers)(void))
+{
+    if (!in_slot)
+    {
+        *last = (webman_answer){0};
+        return 0;
+    }
+    if (place == USER_PLACE_ELSEWHERE)
+    {
+        last->asked = 0;
+    }
+    else if (place == USER_PLACE_APP_LIST && !last->asked)
+    {
+        last->stopped = answers() == 0;
+        last->asked = 1;
+    }
+    return !last->stopped;
+}
+
 enum proxy_map_step proxy_map_teardown(int *mapped)
 {
     if (!*mapped)

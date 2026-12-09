@@ -55,6 +55,7 @@
 #include "app/ConsoleStorage.h"
 #include "app/ConsoleIdentity.h"
 #include "app/ConsoleSettings.h"
+#include "app/FolderIcons.h"
 #include "app/GameData.h"
 #include "app/NetworkStart.h"
 #include "app/Profile.h"
@@ -64,6 +65,7 @@
 #include "app/Uninstall.h"
 #include "app/XmbInstall.h"
 #include "app/XmbPick.h"
+#include "app/ZlibCompress.h"
 #include "sync/Clock.h"
 #include "sync/SaveBrowser.h"
 #include "sync/SaveScanner.h"
@@ -106,6 +108,14 @@ const char targetUnknownMessage[] = "This PS3's or the user's ids cannot be read
 // request is the file plugin/launcher waits for.
 const XmbPlace xmbPlace{CSU_LIST_DIR,       CSU_SCRIPT_DIR,          CSU_ACTION_FILE,
                         CSU_LAUNCH_REQUEST, APP_DIR CLOUD_ICON_FILE, APP_DIR FOLDER_ICON_FILE};
+// The app's folder pictures on the system's own folder, as the XMB's group view draws a game's
+// folder with the game's icon on it: the Cloud Storage row's cloud pressed into it, the Game
+// column row's cut out of it.
+const char systemFolderRco[] = "/dev_flash/vsh/resource/explore_category_game.rco";
+const char systemFolderTexture[] = "item_tex_plain_folder";
+const std::vector<FolderIcon> folderIcons{
+    {APP_DIR CLOUD_ICON_FILE, 178, 29, 41, 121, CloudLook::Pressed},
+    {APP_DIR FOLDER_ICON_FILE, 128, 20, 29, 88, CloudLook::Cut}};
 // The plugin the rows start the app through, which Cobra loads as the console starts.
 const LauncherPlace launcherPlace{APP_DIR "plugins/" CSU_LAUNCHER_FILE, CSU_LAUNCHER_INSTALLED,
                                   "/dev_hdd0/boot_plugins.txt", APP_DIR "boot_plugins.bak"};
@@ -799,7 +809,9 @@ void runApp()
         exitapp = 1;
         return;
     }
-    // It needs no network or user, so a run that stops early does it too.
+    // They need no network or user, so a run that stops early does them too.
+    MakeFolderIcons(consoleStorage, systemFolderRco, systemFolderTexture, folderIcons,
+                    ZlibCompress);
     const bool launcherChanged = setUpLauncher(consoleStorage);
     if (exitapp == 0)
     {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Bytes as zlib and the RCO format lay them out, for the tests of the save menu's reading of them.
+// Bytes as zlib and the RCO format lay them out, for the tests of the RCO reader's reading of them.
 #pragma once
 
 #include <algorithm>

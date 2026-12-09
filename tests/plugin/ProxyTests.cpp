@@ -11,6 +11,7 @@ extern "C"
 {
 #include "csu_file.h"
 #include "csu_paths.h"
+#include "list_files.h"
 #include "proxy_forward_rule.h"
 #include "proxy_map_rule.h"
 #include "xmb_script.h"
@@ -201,7 +202,171 @@ const int kNoWebmanProxy = 0;
 const int kWebmanProxy = 1;
 const int kAppDeleted = 0;
 const int kApp = 1;
+
+// webMAN's slot, its server and where the user is, as the launcher asks them.
+const int kOutOfSlot = 0;
+const int kInSlot = 1;
+const enum user_place kElsewhere = USER_PLACE_ELSEWHERE;
+const enum user_place kOnAppList = USER_PLACE_APP_LIST;
+const enum user_place kUnknown = USER_PLACE_UNKNOWN;
+int serverAnswers = 0;
+int serverAsked = 0;
+
+int AskServer()
+{
+    ++serverAsked;
+    return serverAnswers;
+}
+
+/** A server that answers or not, not asked yet. */
+void ServerAnswering(int answers)
+{
+    serverAnswers = answers;
+    serverAsked = 0;
+}
 } // namespace
+
+TEST(WebmanOutOfItsSlotDoesNotRunAndItsServerIsNotAsked)
+{
+    ServerAnswering(1);
+    webman_answer last = {};
+
+    const int runs = proxy_map_webman_runs(kOutOfSlot, kOnAppList, &last, AskServer);
+
+    CHECK(!runs);
+    CHECK_EQUAL(0, serverAsked);
+}
+
+TEST(AWebmanThatAnsweredDoesNotRunOnceOutOfItsSlot)
+{
+    ServerAnswering(1);
+    webman_answer last = {};
+    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+
+    const int runs = proxy_map_webman_runs(kOutOfSlot, kOnAppList, &last, AskServer);
+
+    CHECK(!runs);
+    CHECK_EQUAL(1, serverAsked);
+}
+
+TEST(WebmanInItsSlotRunsWhileTheUserIsElsewhereAndItsServerIsNotAsked)
+{
+    ServerAnswering(0);
+    webman_answer last = {};
+
+    const int runs = proxy_map_webman_runs(kInSlot, kElsewhere, &last, AskServer);
+
+    CHECK(runs);
+    CHECK_EQUAL(0, serverAsked);
+}
+
+TEST(WebmanRunsWhenItsServerAnswersAsTheUserComesOntoTheAppsLists)
+{
+    ServerAnswering(1);
+    webman_answer last = {};
+
+    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+
+    CHECK(runs);
+    CHECK_EQUAL(1, serverAsked);
+}
+
+TEST(AWebmanThatStoppedItselfDoesNotRunOnceTheUserComesOntoTheAppsLists)
+{
+    ServerAnswering(0);
+    webman_answer last = {};
+
+    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+
+    CHECK(!runs);
+}
+
+TEST(WebmansServerIsAskedOnceWhileTheUserStaysOnTheAppsLists)
+{
+    ServerAnswering(0);
+    webman_answer last = {};
+    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+
+    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+
+    CHECK(!runs);
+    CHECK_EQUAL(1, serverAsked);
+}
+
+TEST(AStoppedWebmanStaysStoppedWhileTheUserIsElsewhere)
+{
+    ServerAnswering(0);
+    webman_answer last = {};
+    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+
+    const int runs = proxy_map_webman_runs(kInSlot, kElsewhere, &last, AskServer);
+
+    CHECK(!runs);
+    CHECK_EQUAL(1, serverAsked);
+}
+
+TEST(WebmansServerIsAskedAgainOnceTheUserComesBackOntoTheAppsLists)
+{
+    ServerAnswering(0);
+    webman_answer last = {};
+    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+    proxy_map_webman_runs(kInSlot, kElsewhere, &last, AskServer);
+    serverAnswers = 1;
+
+    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+
+    CHECK(runs);
+    CHECK_EQUAL(2, serverAsked);
+}
+
+TEST(AnUnknownPlaceNeitherAsksWebmansServerNorForgetsItWasAsked)
+{
+    ServerAnswering(0);
+    webman_answer last = {};
+    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+    proxy_map_webman_runs(kInSlot, kUnknown, &last, AskServer);
+
+    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+
+    CHECK(!runs);
+    CHECK_EQUAL(1, serverAsked);
+}
+
+TEST(AStoppedWebmanBackInItsSlotIsTakenToRunUntilAsked)
+{
+    ServerAnswering(0);
+    webman_answer last = {};
+    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+    proxy_map_webman_runs(kOutOfSlot, kElsewhere, &last, AskServer);
+
+    const int runs = proxy_map_webman_runs(kInSlot, kElsewhere, &last, AskServer);
+
+    CHECK(runs);
+    CHECK_EQUAL(1, serverAsked);
+}
+
+TEST(EveryListOfTheAppsIsOneOfItsLists)
+{
+    const char *const names[] = {CSU_FOLDER_LIST_FILE, CSU_MENU_LIST_FILE,  CSU_MENU_LIST_STEM,
+                                 CSU_SAVES_LIST_FILE,  CSU_SAVES_LIST_STEM, CSU_GAMES_LIST_FILE,
+                                 CSU_GAMES_LIST_STEM,  CSU_SELECT_VIEW_STEM};
+    int lists = 0;
+
+    for (const char *name : names)
+    {
+        const std::string url = std::string("xmb://localhost" CSU_LIST_DIR) + name + "#v";
+        lists += list_file_is_apps(url.c_str());
+    }
+
+    CHECK_EQUAL(static_cast<int>(sizeof names / sizeof names[0]), lists);
+}
+
+TEST(AListOfWebmansBesideTheAppsIsNoneOfItsLists)
+{
+    const int webman = list_file_is_apps("xmb://localhost" CSU_LIST_DIR "mygames.xml#seg_mygames");
+
+    CHECK(!webman);
+}
 
 TEST(WithoutWebmanTheLauncherMapsTheProxy)
 {

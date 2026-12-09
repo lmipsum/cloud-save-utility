@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "big_endian.h"
+#include "dxt5.h"
 #include "inflate.h"
 
 #define HEADER_BYTES 0xa4
@@ -33,7 +34,9 @@
 #define IMAGE_OFFSET 8
 #define IMAGE_UNPACKED 0x10
 #define IMAGE_BODY_BYTES 0x14
-// More than the save plugin's RCO needs: its tree unpacks to 46 KB, its images read to 84 KB.
+// More than the RCOs read need (4.88): the save plugin's tree unpacks to 46 KB, its images read
+// to 84 KB; explore_category_game's tree to 84 KB, its folder to 56 KB, 219 KB decoded. Decoded
+// DXT5 pixels are held to the images' limit too, so a plugin's worst case stays the same.
 #define TREE_MAX_BYTES 0x40000u
 #define IMAGE_MAX_BYTES 0x80000u
 #define GIM_HEAD_BYTES 0x10
@@ -53,8 +56,10 @@
 #define GIM_PIXELS_END 0x20
 #define GIM_HEADER_MIN 0x24
 #define GIM_FORMAT_RGBA8888 3
+#define GIM_FORMAT_DXT5 10
 #define GIM_ORDER_ROWS 0
 #define GIM_BITS_RGBA 32
+#define GIM_BITS_DXT5 8
 #define GIM_BYTES_PER_PIXEL 4
 #define GIM_SIDE_MAX 4096u
 
@@ -240,8 +245,11 @@ static int gim_image_header(const uint8_t *gim, uint32_t bytes, uint32_t *header
            gim_block(gim, image, picture_end, BLOCK_IMAGE, header, end);
 }
 
-/** Takes a GIM's RGBA pixels into the image; 0 when the GIM has none such. */
-static int gim_pixels(const uint8_t *gim, uint32_t bytes, rco_image *image)
+/**
+ * Takes a GIM's pixels into the image: RGBA rows, or DXT5 blocks with no pitch.
+ * @return the GIM's format, GIM_FORMAT_RGBA8888 or GIM_FORMAT_DXT5; 0 when it has no such pixels
+ */
+static uint32_t gim_pixels(const uint8_t *gim, uint32_t bytes, rco_image *image)
 {
     uint32_t at = 0;
     uint32_t end = 0;
@@ -251,22 +259,25 @@ static int gim_pixels(const uint8_t *gim, uint32_t bytes, rco_image *image)
         return 0;
     }
     const uint8_t *header = gim + at;
+    const uint32_t format = read_half(header + GIM_FORMAT);
+    const uint32_t bits = read_half(header + GIM_BITS);
     const uint32_t width = read_half(header + GIM_WIDTH);
     const uint32_t height = read_half(header + GIM_HEIGHT);
     const uint32_t alignment = read_half(header + GIM_ALIGNMENT);
     const uint32_t start = big_endian_word(header + GIM_PIXELS_START);
     const uint32_t stop = big_endian_word(header + GIM_PIXELS_END);
-    if (read_half(header + GIM_FORMAT) != GIM_FORMAT_RGBA8888 ||
-        read_half(header + GIM_ORDER) != GIM_ORDER_ROWS ||
-        read_half(header + GIM_BITS) != GIM_BITS_RGBA || width == 0 || width > GIM_SIDE_MAX ||
-        height == 0 || height > GIM_SIDE_MAX || alignment == 0 || start > stop ||
-        !within(at, stop, end))
+    const int rgba = format == GIM_FORMAT_RGBA8888 && bits == GIM_BITS_RGBA;
+    const int dxt5 = format == GIM_FORMAT_DXT5 && bits == GIM_BITS_DXT5 &&
+                     width * height <= IMAGE_MAX_BYTES / GIM_BYTES_PER_PIXEL;
+    if (!(rgba || dxt5) || read_half(header + GIM_ORDER) != GIM_ORDER_ROWS || width == 0 ||
+        width > GIM_SIDE_MAX || height == 0 || height > GIM_SIDE_MAX || alignment == 0 ||
+        start > stop || !within(at, stop, end))
     {
         return 0;
     }
     const uint32_t row = width * GIM_BYTES_PER_PIXEL;
-    const uint32_t pitch = (row + alignment - 1) / alignment * alignment;
-    if ((stop - start) / pitch < height)
+    const uint32_t pitch = rgba ? (row + alignment - 1) / alignment * alignment : 0;
+    if (rgba ? (stop - start) / pitch < height : stop - start < dxt5_bytes(width, height))
     {
         return 0;
     }
@@ -274,10 +285,25 @@ static int gim_pixels(const uint8_t *gim, uint32_t bytes, rco_image *image)
     image->width = width;
     image->height = height;
     image->pitch = pitch;
+    return format;
+}
+
+/** Decodes an image's DXT5 blocks into RGBA rows of a block of their own; 0 with no room. */
+static int decode_dxt5(const rco_source *source, rco_image *image)
+{
+    uint8_t *rgba = source->allocate(image->width * image->height * GIM_BYTES_PER_PIXEL);
+    if (rgba == NULL)
+    {
+        return 0;
+    }
+    dxt5_decode(image->pixels, image->width, image->height, rgba);
+    image->block = rgba;
+    image->pixels = rgba;
+    image->pitch = image->width * GIM_BYTES_PER_PIXEL;
     return 1;
 }
 
-/** Reads the image of an entry; 0, and no block, when it is no RGBA GIM. */
+/** Reads the image of an entry; 0, and no block, when it is neither an RGBA nor a DXT5 GIM. */
 static int read_image(const rco_source *source, const rco_file *rco, const uint8_t *entry,
                       rco_image *image)
 {
@@ -298,13 +324,20 @@ static int read_image(const rco_source *source, const rco_file *rco, const uint8
     {
         return 0;
     }
-    if (!gim_pixels(gim, unpacked, image))
+    const uint32_t format = gim_pixels(gim, unpacked, image);
+    if (format == GIM_FORMAT_RGBA8888)
     {
-        source->release(gim);
-        return 0;
+        image->block = gim;
+        return 1;
     }
-    image->block = gim;
-    return 1;
+    // The decoded pixels are a block of their own; the GIM is no longer needed.
+    const int decoded = format == GIM_FORMAT_DXT5 && decode_dxt5(source, image);
+    source->release(gim);
+    if (!decoded)
+    {
+        *image = (rco_image){NULL, NULL, 0, 0, 0};
+    }
+    return decoded;
 }
 
 size_t rco_image_read(const rco_source *source, const char *const *labels, size_t count,

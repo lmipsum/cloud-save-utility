@@ -34,6 +34,13 @@ enum list_file
 enum list_file list_file_in_url(const char *url, size_t *name_at, size_t *name_length);
 
 /**
+ * Whether a URL names a list of the app's, its folder's among them: every one is in CSU_LIST_DIR
+ * under a name that starts with CSU_LIST_PREFIX.
+ * @param url the URL, NUL-ended
+ */
+int list_file_is_apps(const char *url);
+
+/**
  * The view a list file holds, by its name.
  * @param name a name list_file_in_url found to be the app's
  * @return the variant's letters; XMB_VIEW_UNKNOWN letters for a file of the list's own name,
