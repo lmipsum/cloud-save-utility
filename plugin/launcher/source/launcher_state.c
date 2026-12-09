@@ -99,6 +99,16 @@ int launcher_state_view_unloading(const launcher_state *state)
     return __atomic_load_n(&state->view_unloading, __ATOMIC_SEQ_CST) != 0;
 }
 
+void launcher_state_set_forward_loading(launcher_state *state, int loading)
+{
+    __atomic_store_n(&state->forward_loading, loading != 0 ? 1u : 0u, __ATOMIC_SEQ_CST);
+}
+
+int launcher_state_forward_loading(const launcher_state *state)
+{
+    return __atomic_load_n(&state->forward_loading, __ATOMIC_SEQ_CST) != 0;
+}
+
 launcher_state *launcher_state_find(void)
 {
     // A paf handler that misses it stays counted, and the teardown waits on for it.

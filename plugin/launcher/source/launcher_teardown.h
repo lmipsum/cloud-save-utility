@@ -16,9 +16,9 @@ enum teardown_step
     TEARDOWN_MENU_SETTLE,
     /** The save menu, when its view is loaded, closes as the recovery closes it. */
     TEARDOWN_MENU_CLOSE,
-    /** The view's release is taken, or the view unloaded. */
+    /** The view's release is taken, or the view unloaded; webMAN's proxy's view is unloaded too. */
     TEARDOWN_MENU_UNLOAD,
-    /** Until the view is gone and paf ran its handler. */
+    /** Until the view is gone and paf ran its handlers, the unload of webMAN's proxy's as well. */
     TEARDOWN_MENU_GONE,
     /** Until the Saved Data Utility hook is taken away. */
     TEARDOWN_HOOK,

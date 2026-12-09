@@ -43,8 +43,26 @@ int csu_write_file(const char *path, const char *text)
     return written;
 }
 
+int csu_append_line(const char *path, const char *text)
+{
+    int file;
+    if (cellFsOpen(path, CELL_FS_O_WRONLY | CELL_FS_O_CREAT | CELL_FS_O_APPEND, &file, NULL, 0) !=
+        0)
+    {
+        return 0;
+    }
+    const int written = write_all(file, text, csu_text_length(text)) && write_all(file, "\n", 1);
+    cellFsClose(file);
+    return written;
+}
+
 int csu_file_exists(const char *path)
 {
     CellFsStat status;
     return cellFsStat(path, &status) == 0;
+}
+
+int csu_remove_file(const char *path)
+{
+    return cellFsUnlink(path) == 0 || !csu_file_exists(path);
 }

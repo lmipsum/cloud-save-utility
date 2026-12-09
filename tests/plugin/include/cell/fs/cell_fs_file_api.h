@@ -11,6 +11,7 @@
 #define CELL_FS_O_WRONLY 0x000001
 #define CELL_FS_O_CREAT 0x000040
 #define CELL_FS_O_TRUNC 0x000200
+#define CELL_FS_O_APPEND 0x000400
 
 typedef struct
 {

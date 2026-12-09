@@ -25,6 +25,9 @@ typedef struct
     /** Set by the thread as it asks paf to unload the save menu's view; cleared by paf's handler
      * once the view is gone. */
     volatile uint32_t view_unloading;
+    /** Set by the thread as it asks paf to load webMAN's proxy as a view; cleared by paf's
+     * handler, whether the view loaded or not. */
+    volatile uint32_t forward_loading;
 } launcher_state;
 
 /** The state as the thread makes it. */
@@ -83,6 +86,15 @@ void launcher_state_set_view_unloading(launcher_state *state, int unloading);
 
 /** Whether paf unloads the save menu's view, as launcher_state_set_view_unloading() noted. */
 int launcher_state_view_unloading(const launcher_state *state);
+
+/**
+ * Notes that paf loads webMAN's proxy as a view: set by the thread as it asks paf to, cleared by
+ * paf's handler once the load ended, loaded or not.
+ */
+void launcher_state_set_forward_loading(launcher_state *state, int loading);
+
+/** Whether paf loads webMAN's proxy, as launcher_state_set_forward_loading() noted. */
+int launcher_state_forward_loading(const launcher_state *state);
 
 /**
  * The launcher's state, from CSU_LAUNCHER_STATE; a read that fails is tried again twice.

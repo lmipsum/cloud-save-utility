@@ -45,7 +45,7 @@ const char kUninstallInfo[] = "Removes Cloud Save Utility's XMB entries and help
 // the XMB looks an icon_rsc up; a name not there shows no icon (measured on RPCS3). Only names a
 // stock firmware has: a custom firmware adds its own. The rows' own; a downloaded save without an
 // icon of its own, which a game's folder none of whose listed saves has one shares; and a save
-// only in the cloud, which the row that asks for webMAN shares. The app's folder and its Cloud
+// only in the cloud. The app's folder and its Cloud
 // Storage row show the app's own pictures (XmbPlace::folderIcon, XmbPlace::cloudIcon).
 const char kSyncIcon[] = "tex_loading_icon";
 const char kAccountIcon[] = "tex_Avatar_Default";
@@ -168,7 +168,8 @@ std::string ViewSource(const XmbPlace &place, const std::string &file, const std
     return "xmb://localhost" + place.directory + file + "#" + view;
 }
 
-/** The pairs that make a row run its webMAN script, through webMAN's proxy. */
+/** The pairs that make a row run its script, through idle_plugin: webMAN MOD's proxy or the app's.
+ */
 std::string ActionPairs(const XmbPlace &place, const std::string &key)
 {
     return Pair("module_name", "idle_plugin") + Pair("bar_action", "none") +
@@ -211,13 +212,11 @@ std::string Document(const std::string &views)
 
 /**
  * The menu's rows but the folder of the saves in the cloud, which opens another file in each view.
- * The folder comes after the row that asks for webMAN, then the folder of the console's own saves,
- * then the rows that act.
+ * The folder comes first, then the folder of the console's own saves, then the rows that act.
  */
 struct MenuRows
 {
     std::string tables;
-    std::string leadingItems;
     bool cloud;
     std::string localItem;
     std::string actionItems;
@@ -227,16 +226,16 @@ struct MenuRows
  * The menu's rows.
  * @param scripts receives the scripts of the rows that act
  */
-MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool webman,
+MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool rowsRun,
                       const std::string &freeSpace, std::vector<XmbScript> &scripts)
 {
-    MenuRows rows{std::string(), std::string(), signedIn, std::string(), std::string()};
+    MenuRows rows{std::string(), signedIn, std::string(), std::string()};
     // A row's title is a system text, but the uninstall row's; its description, when it has one, is
     // the app's own.
     const auto addAction = [&](const char *key, const char *icon, const std::string &titlePair,
                                const char *info, const char *action)
     {
-        if (!webman)
+        if (!rowsRun)
         {
             return;
         }
@@ -246,13 +245,6 @@ MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool webman,
         rows.actionItems += ActionItem(key);
         scripts.push_back(XmbScript{key, action});
     };
-    if (!webman)
-    {
-        rows.tables += Table(
-            "csu_webman", Pair("icon_rsc", kInCloudIcon) + Pair("title", "Install webMAN MOD") +
-                              Pair("info", "The rows here need it to start Cloud Save Utility."));
-        rows.leadingItems += ActionItem("csu_webman");
-    }
     // Last, signed in or not, as nothing of the cloud is needed to take the app off the console.
     const auto addUninstall = [&]()
     {
@@ -284,8 +276,7 @@ std::string MenuDocument(const XmbPlace &place, const MenuRows &rows, const std:
     const std::string cloud = rows.cloud
                                   ? FolderItem(kCloudKey, ViewSource(place, savesFile, kSavesView))
                                   : std::string();
-    return Document(View(kMenuView, rows.tables,
-                         rows.leadingItems + cloud + rows.localItem + rows.actionItems));
+    return Document(View(kMenuView, rows.tables, cloud + rows.localItem + rows.actionItems));
 }
 
 /** A save's row, and the key it has in every view. */
@@ -686,12 +677,12 @@ std::string XmbSelectView(XmbSort sort, const std::string &titleId)
     return titleId.empty() ? all : all + CSU_SELECT_GAME_SEPARATOR + titleId;
 }
 
-XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool webman,
+XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool rowsRun,
                       const std::string &freeSpace, const std::vector<XmbGame> &games,
                       const XmbView &chosen, const std::string &account)
 {
     XmbLists lists;
-    const MenuRows menu = MakeMenuRows(place, signedIn, webman, freeSpace, lists.scripts);
+    const MenuRows menu = MakeMenuRows(place, signedIn, rowsRun, freeSpace, lists.scripts);
     const std::vector<GameRow> rows = signedIn ? KeyRows(games) : std::vector<GameRow>();
     // A file comes after those it opens, so the XMB never opens one that is not written yet.
     const auto add = [&lists](const std::string &name, const std::string &content)
@@ -729,7 +720,8 @@ std::string XmbScriptText(const XmbPlace &place, const XmbScript &script)
 {
     // A copy would keep the time the lists were written, and "log" adds to the file it names.
     // The launcher plugin starts the app as its icon does, whatever game is mounted; webMAN's own
-    // start goes through /app_home, which a mounted game takes.
+    // start goes through /app_home, which a mounted game takes. Only these commands are used, as
+    // the app's proxy runs them too when webMAN MOD does not (plugin/proxy).
     return "del " + place.actionFile + "\nlogfile " + place.actionFile + "\nlog " + script.action +
            "\ndel " + place.launchRequest + "\nlogfile " + place.launchRequest + "\nlog launch\n";
 }

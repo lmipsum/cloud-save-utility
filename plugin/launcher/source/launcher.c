@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The XMB's rows start Cloud Save Utility through this VSH plugin, the way its own icon starts it.
+// The XMB's rows start Cloud Save Utility through this VSH plugin, the way its own icon starts it;
+// without webMAN MOD to run their scripts, it puts the app's proxy in their way (proxy_map_rule.h),
+// with webMAN's proxy beside it for webMAN's own rows (proxy_forward_rule.h).
 // The app's results show through it too, as the XMB's notifications, and the saves it downloaded
 // are registered through it in the system's saved data list; its copy and delete bars get the
 // system's "Cancel" from it. And Triangle on one of the app's rows with options opens the save
@@ -43,6 +45,9 @@
 #include "game_front.h"
 #include "plugin_paths.h"
 #include "pad.h"
+#include "proxy_forward.h"
+#include "proxy_map.h"
+#include "webman_proxy.h"
 #include "paf.h"
 #include "row_panel.h"
 #include "save_register.h"
@@ -77,7 +82,8 @@ static const u64 kThreadStackBytes = 0x8000;
  * asked to stop from the first round on; the steps end in their order.
  */
 static enum teardown_step teardown_round(launcher_teardown *teardown, launcher_state *state,
-                                         sdu_hook *hook, row_panel *panel)
+                                         sdu_hook *hook, row_panel *panel,
+                                         enum proxy_forward_state *forward)
 {
     switch (teardown->step)
     {
@@ -93,6 +99,8 @@ static enum teardown_step teardown_round(launcher_teardown *teardown, launcher_s
         {
             menu_view_unload(state);
         }
+        // webMAN's proxy is no code of the module's: the teardown waits only for paf's handler.
+        proxy_forward_release(state, forward);
         break;
     default:
         break;
@@ -156,16 +164,23 @@ typedef struct
     /** The results taken but not shown yet. */
     char notices[NOTICES_BYTES];
     uint64_t taken;
+    /** Whether idle_plugin is mapped to the app's proxy (proxy_map_rule.h). */
+    int proxy_mapped;
+    /** Where webMAN's proxy is as the launcher's view (proxy_forward_rule.h). */
+    enum proxy_forward_state forward;
 } watch_context;
 
 /**
- * One round of serving the XMB: the rows' requests, the app's results and downloaded saves, the
- * save menu's release and recovery, the timers' rounds and Triangle, which it polls for the rest of
- * the round.
+ * One round of serving the XMB: the proxy the rows run through, the rows' requests, the app's
+ * results and downloaded saves, the save menu's release and recovery, the timers' rounds and
+ * Triangle, which it polls for the rest of the round.
  */
 static void serve_round(watch_context *watch)
 {
     launcher_state *state = watch->state;
+    const int webman_proxy_there = csu_file_exists(WEBMAN_PROXY_SPRX);
+    proxy_map_update(&watch->proxy_mapped, webman_proxy_there);
+    proxy_forward_update(state, watch->proxy_mapped && webman_proxy_there, &watch->forward);
     sdu_hook_round(watch->hook, 0);
     // The view's unload is asked for before the app a menu row asked for starts.
     const int released = menu_view_take_release(state);
@@ -237,6 +252,8 @@ static void watch(launcher_flag flag, launcher_state *state)
     watch_context context;
     context.state = state;
     context.taken = 0;
+    context.proxy_mapped = 0;
+    context.forward = PROXY_FORWARD_NONE;
     // The app's register request, and one taken whose batch a shutdown cut short, are kept: their
     // saves are still to be registered.
     save_register_init(&context.registry);
@@ -290,6 +307,7 @@ static void watch(launcher_flag flag, launcher_state *state)
         {
             csu_log(stop ? "stop: tearing down" : "uninstalled: tearing down");
             launcher_state_begin_teardown(state);
+            proxy_map_release(&context.proxy_mapped);
             launcher_teardown_start(&teardown, (uint64_t)sysGetSystemTime());
             tearing_down = 1;
         }
@@ -298,7 +316,8 @@ static void watch(launcher_flag flag, launcher_state *state)
             serve_round(&context);
             continue;
         }
-        if (teardown_round(&teardown, state, context.hook, &context.panel) == TEARDOWN_DONE)
+        if (teardown_round(&teardown, state, context.hook, &context.panel, &context.forward) ==
+            TEARDOWN_DONE)
         {
             break;
         }

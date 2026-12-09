@@ -11,7 +11,6 @@ XMB's Game column beside the system's Saved Data Utility and works like it.
 ## Requirements
 
 - A PS3 with a custom firmware that runs Cobra
-- [webMAN MOD](https://github.com/aldostools/webMAN-MOD)
 - A Google account
 
 ## Install
@@ -44,6 +43,6 @@ Google Drive keeps the saved data in a folder named **Cloud Save Utility**.
 ## Development
 
 - Plugins: `cmake -S plugin -B build/plugin -G Ninja -DCMAKE_TOOLCHAIN_FILE=<PS3DK>/cmake/ps3-ppu-toolchain.cmake`, then `cmake --build build/plugin`
-- Package: copy `csu_launcher.sprx`, `csu_menu.sprx` and `csu_menu.rco` from `build/plugin` to `package/USRDIR/plugins`, then `make pkg`
+- Package: copy `csu_launcher.sprx`, `csu_menu.sprx`, `csu_menu.rco` and `csu_proxy.sprx` from `build/plugin` to `package/USRDIR/plugins`, then `make pkg`
 - Tests: `make -C tests test`
 - CI and the package build: [.github/workflows](.github/workflows)

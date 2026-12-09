@@ -3,11 +3,13 @@
 # notifications, registers the saves it downloaded, gives its copy and delete bars the system's
 # "Cancel", opens the save menu on Triangle and switches the XMB's list to the view chosen there,
 # hooks the Saved Data Utility in the app's Local Storage folder and gives the app's cloud rows and
-# game folders the utility's look; and the save menu's view with its RCO. Built with PS3DK:
+# game folders the utility's look; the save menu's view with its RCO; and the proxy the XMB's rows
+# run through when webMAN MOD does not run them, which hands webMAN's rows on to webMAN's proxy.
+# Built with PS3DK:
 #   cmake -S plugin -B build/plugin -G Ninja \
 #     -DCMAKE_TOOLCHAIN_FILE="$PS3DK/cmake/ps3-ppu-toolchain.cmake" [-DCSU_PLUGIN_LOG=ON]
 #   cmake --build build/plugin
-# which leaves csu_launcher.sprx, csu_menu.sprx and csu_menu.rco in build/plugin.
+# which leaves csu_launcher.sprx, csu_menu.sprx, csu_menu.rco and csu_proxy.sprx in build/plugin.
 cmake_minimum_required(VERSION 3.20)
 project(csu-plugins C ASM)
 
@@ -108,6 +110,7 @@ add_executable(csu-launcher
     launcher/source/item_menu.c
     launcher/source/focused_row.c
     launcher/source/menu_view.c
+    launcher/source/view_load.c
     launcher/source/option_menu.c
     launcher/source/menu_recovery.c
     launcher/source/explore_query.c
@@ -130,6 +133,10 @@ add_executable(csu-launcher
     launcher/source/focus_settle.c
     launcher/source/game_front.c
     launcher/source/game_front_rule.c
+    launcher/source/proxy_map.c
+    launcher/source/proxy_map_rule.c
+    launcher/source/proxy_forward.c
+    launcher/source/proxy_forward_rule.c
     ${shared_sources})
 target_link_libraries(csu-launcher PRIVATE paf_stub vshtask_stub allocator_stub vshcommon_stub
                                             vshmain_ext_stub vshmain_stub fs_stub lv2)
@@ -182,6 +189,12 @@ add_executable(csu-menu
 target_link_libraries(csu-menu PRIVATE paf_stub allocator_stub vshcommon_stub xsetting_stub fs_stub rtc_stub
                                         mms_db_stub x3_stub lv2)
 csu_sprx(csu-menu csu_menu)
+
+add_executable(csu-proxy
+    proxy/source/proxy.c
+    proxy/source/xmb_script.c)
+target_link_libraries(csu-proxy PRIVATE paf_stub fs_stub lv2)
+csu_sprx(csu-proxy csu_proxy)
 
 # The save menu's resource file: its pages (a copy of the system's option menu page, the
 # information page, a copy of explore_plugin's, copies of the Saved Data Utility's delete,

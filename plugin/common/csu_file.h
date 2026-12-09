@@ -20,6 +20,18 @@ int64_t csu_read_file(const char *path, char *buffer, uint64_t room);
  */
 int csu_write_file(const char *path, const char *text);
 
+/**
+ * Adds a text and a line end at the end of a file, which it makes when it is not there.
+ * @return 1 when all of it was written
+ */
+int csu_append_line(const char *path, const char *text);
+
+/**
+ * Deletes a file; one that is not there is as good as deleted.
+ * @return 1 when the file is gone
+ */
+int csu_remove_file(const char *path);
+
 /** Whether a file is there. */
 int csu_file_exists(const char *path);
 

@@ -78,6 +78,7 @@ int cellFsOpen(const char *path, int flags, int *file, const void *arg, uint64_t
     int mode = (flags & CELL_FS_O_WRONLY) ? O_WRONLY : O_RDONLY;
     mode |= (flags & CELL_FS_O_CREAT) ? O_CREAT : 0;
     mode |= (flags & CELL_FS_O_TRUNC) ? O_TRUNC : 0;
+    mode |= (flags & CELL_FS_O_APPEND) ? O_APPEND : 0;
     *file = open(pc_path(path, pc), mode, 0644);
     if (*file < 0)
     {
