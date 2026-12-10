@@ -11,8 +11,7 @@
 /**
  * Brings the view in line for a round of the launcher's watch; paf's handlers are counted in the
  * launcher's state.
- * @param wanted whether the app's proxy holds idle_plugin's place (proxy_map.h) and webMAN's
- *        proxy is there
+ * @param wanted whether the view is to be loaded (proxy_map_forwards)
  * @param forward where the view is; kept by the caller from round to round
  */
 void proxy_forward_update(launcher_state *state, int wanted, enum proxy_forward_state *forward);

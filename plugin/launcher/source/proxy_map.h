@@ -11,8 +11,8 @@ typedef struct
 {
     /** Whether the launcher's mapping holds. */
     int mapped;
-    /** Where the user was last seen (proxy_map_place). */
-    enum user_place user;
+    /** Whether webMAN MOD was among the VSH plugins in the last round. */
+    int webman_in_slot;
 } proxy_place;
 
 /**

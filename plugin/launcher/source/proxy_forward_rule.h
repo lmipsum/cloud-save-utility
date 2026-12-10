@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // When the launcher loads webMAN MOD's proxy as a view of its own, and when it unloads it. While
-// the app's proxy holds idle_plugin's place, webMAN's rows reach it too, as once webMAN stopped
-// itself, leaving its proxy to mount games alone, or as the user leaves the app's lists before a
-// round gives the place back; the app's proxy hands those rows' actions to webMAN's through this
-// view (plugin/proxy), so the view is kept loaded as long as that lasts.
+// the app's proxy holds idle_plugin's place with webMAN out of its slot, as once webMAN unloaded
+// at its start, leaving its proxy to mount games alone, webMAN's rows reach it too; the app's
+// proxy hands those rows' actions to webMAN's through this view (plugin/proxy), so the view is
+// kept loaded as long as that lasts (proxy_map_forwards).
 
 #ifndef PROXY_FORWARD_RULE_H
 #define PROXY_FORWARD_RULE_H
@@ -37,7 +37,7 @@ enum proxy_forward_state
 /** What the launcher sees of the view in a round. */
 typedef struct
 {
-    /** Whether the app's proxy holds idle_plugin's place and webMAN's proxy is there. */
+    /** Whether the view is to be loaded (proxy_map_forwards). */
     int wanted;
     /** Whether the view is loaded. */
     int loaded;

@@ -3,9 +3,10 @@
 // XMB's rows run through idle_plugin; webMAN MOD maps it to its own proxy as it starts or
 // refreshes and as the user comes back from a game. While the user is on the app's lists the place
 // is the app's, so that their rows run whether webMAN runs or stopped itself; elsewhere it is
-// webMAN's while webMAN is in its slot with its proxy. Without webMAN the app's proxy holds the
-// place everywhere, as long as the app is there to bring it; it hands webMAN's rows on to webMAN's
-// proxy (proxy_forward_rule.h).
+// webMAN's while webMAN is in its slot with its proxy. While the XMB's lists cannot be read, as a
+// game runs, nothing changes beside webMAN. Without webMAN the app's proxy holds the place
+// everywhere, as long as the app is there to bring it; it hands webMAN's rows on to webMAN's proxy
+// (proxy_forward_rule.h).
 
 #ifndef PROXY_MAP_RULE_H
 #define PROXY_MAP_RULE_H
@@ -38,24 +39,25 @@ enum proxy_map_step
 };
 
 /**
- * Where the user was last seen: a round that cannot tell keeps the place of the round before.
- * @param now where the user is this round
- * @param last the place last seen, USER_PLACE_UNKNOWN before any; kept by the caller from round to
- *        round and updated
- * @return the place the round goes by
- */
-enum user_place proxy_map_place(enum user_place now, enum user_place *last);
-
-/**
  * The step for a round of the launcher's watch.
  * @param webman_in_slot whether webMAN MOD is among the VSH plugins, running or stopped
- * @param place where the user is (proxy_map_place)
+ * @param place where the user is
  * @param webman_proxy_there whether webMAN's proxy is where webMAN installs it
  * @param proxy_there whether the app's proxy is where the app installs it
  * @param mapped whether the launcher's mapping holds; updated to what it is after the step
  */
 enum proxy_map_step proxy_map_next(int webman_in_slot, enum user_place place,
                                    int webman_proxy_there, int proxy_there, int *mapped);
+
+/**
+ * Whether webMAN's proxy is to be loaded beside the app's (proxy_forward_rule.h): only while the
+ * app's proxy holds the place with webMAN out of its slot, as when webMAN unloads at its start and
+ * leaves its proxy mounting games alone.
+ * @param mapped whether the launcher's mapping holds
+ * @param webman_in_slot whether webMAN MOD is among the VSH plugins, running or stopped
+ * @param webman_proxy_there whether webMAN's proxy is where webMAN installs it
+ */
+int proxy_map_forwards(int mapped, int webman_in_slot, int webman_proxy_there);
 
 /**
  * The step as the launcher tears down: only a mapping of its own is taken back, never webMAN's,

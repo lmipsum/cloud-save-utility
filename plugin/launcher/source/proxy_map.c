@@ -94,12 +94,11 @@ static void take_step(enum proxy_map_step step)
 
 void proxy_map_update(proxy_place *place, int webman_proxy_there)
 {
-    const int in_slot = webman_in_slot();
+    place->webman_in_slot = webman_in_slot();
     // Where the user is only matters while webMAN is there to take the place.
-    const enum user_place user =
-        proxy_map_place(in_slot ? user_place_now() : USER_PLACE_UNKNOWN, &place->user);
-    take_step(proxy_map_next(in_slot, user, webman_proxy_there, csu_file_exists(CSU_PROXY_BUNDLED),
-                             &place->mapped));
+    const enum user_place user = place->webman_in_slot ? user_place_now() : USER_PLACE_UNKNOWN;
+    take_step(proxy_map_next(place->webman_in_slot, user, webman_proxy_there,
+                             csu_file_exists(CSU_PROXY_BUNDLED), &place->mapped));
 }
 
 void proxy_map_release(proxy_place *place)

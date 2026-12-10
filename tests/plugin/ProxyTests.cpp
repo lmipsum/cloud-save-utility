@@ -215,26 +215,6 @@ const enum user_place kOnAppList = USER_PLACE_APP_LIST;
 const enum user_place kUnknown = USER_PLACE_UNKNOWN;
 } // namespace
 
-TEST(AKnownPlaceIsTheRoundsPlace)
-{
-    enum user_place last = kOnAppList;
-
-    const enum user_place place = proxy_map_place(kElsewhere, &last);
-
-    CHECK_EQUAL(kElsewhere, place);
-    CHECK_EQUAL(kElsewhere, last);
-}
-
-TEST(AnUnknownPlaceKeepsThePlaceLastSeen)
-{
-    enum user_place last = kOnAppList;
-
-    const enum user_place place = proxy_map_place(kUnknown, &last);
-
-    CHECK_EQUAL(kOnAppList, place);
-    CHECK_EQUAL(kOnAppList, last);
-}
-
 TEST(EveryListOfTheAppsIsOneOfItsLists)
 {
     const char *const names[] = {"MENU.XML",  "M_DT.XML",  "SAVES.XML",   "SA_TA.XML",
@@ -457,22 +437,42 @@ TEST(OnTheAppsListsWithTheAppDeletedTheLauncherGivesThePlaceToWebmansProxy)
     CHECK(!mapped);
 }
 
-TEST(WebmanUnloadedWhileTheUserStaysOnTheAppsListsLeavesThePlaceToTheApp)
+TEST(AfterAGameOnTheAppsListsTheLauncherTakesThePlaceBackFromWebman)
 {
-    // webMAN's unload leaves it in its slot with its proxy; the query may go unread meanwhile.
-    enum user_place last = USER_PLACE_UNKNOWN;
+    // While the game runs the lists cannot be read; webMAN maps the place as the user comes back.
     int mapped = 0;
-    proxy_map_next(kWebman, proxy_map_place(kOnAppList, &last), kWebmanProxy, kApp, &mapped);
-    proxy_map_next(kWebman, proxy_map_place(kUnknown, &last), kWebmanProxy, kApp, &mapped);
+    proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+    proxy_map_next(kWebman, kUnknown, kWebmanProxy, kApp, &mapped);
 
     const enum proxy_map_step step =
-        proxy_map_next(kWebman, proxy_map_place(kOnAppList, &last), kWebmanProxy, kApp, &mapped);
+        proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_RENEW, step);
     CHECK(mapped);
 }
 
-TEST(BeforeThePlaceIsKnownIdlePluginIsLeftToWebmansProxy)
+TEST(WithTheAppDeletedWhileTheListsCannotBeReadTheLauncherGivesThePlaceToWebman)
+{
+    int mapped = 1;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kUnknown, kWebmanProxy, kAppDeleted, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(WhileTheListsCannotBeReadTheLauncherLeavesItsMappingBesideWebman)
+{
+    int mapped = 1;
+
+    const enum proxy_map_step step = proxy_map_next(kWebman, kUnknown, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_KEEP, step);
+    CHECK(mapped);
+}
+
+TEST(WhileTheListsCannotBeReadTheLauncherLeavesWebmansMapping)
 {
     int mapped = 0;
 
@@ -480,6 +480,31 @@ TEST(BeforeThePlaceIsKnownIdlePluginIsLeftToWebmansProxy)
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
     CHECK(!mapped);
+}
+
+TEST(WithoutWebmanTheLauncherMapsTheProxyThoughTheListsCannotBeRead)
+{
+    int mapped = 0;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kUnknown, kNoWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_SET, step);
+    CHECK(mapped);
+}
+
+TEST(WebmansProxyIsLoadedBesideTheAppsOnlyWithWebmanOutOfItsSlot)
+{
+    const int mapped = 1;
+
+    CHECK(proxy_map_forwards(mapped, kNoWebman, kWebmanProxy));
+    CHECK(!proxy_map_forwards(mapped, kWebman, kWebmanProxy));
+}
+
+TEST(WebmansProxyIsNotLoadedWithoutTheAppsMappingOrWithoutItsFile)
+{
+    CHECK(!proxy_map_forwards(0, kNoWebman, kWebmanProxy));
+    CHECK(!proxy_map_forwards(1, kNoWebman, kNoWebmanProxy));
 }
 
 namespace

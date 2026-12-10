@@ -2,7 +2,7 @@
 // The XMB's rows start Cloud Save Utility through this VSH plugin, the way its own icon starts it;
 // it puts the app's proxy in their way, on the app's lists always and elsewhere without webMAN MOD
 // to run their scripts (proxy_map_rule.h), with webMAN's proxy beside it for webMAN's own rows
-// (proxy_forward_rule.h).
+// once webMAN left its slot (proxy_forward_rule.h).
 // The app's results show through it too, as the XMB's notifications, and the saves it downloaded
 // are registered through it in the system's saved data list; its copy and delete bars get the
 // system's "Cancel" from it. And Triangle on one of the app's rows with options opens the save
@@ -188,7 +188,10 @@ static void serve_round(watch_context *watch)
     launcher_state *state = watch->state;
     const int webman_proxy_there = csu_file_exists(WEBMAN_PROXY_SPRX);
     proxy_map_update(&watch->proxy, webman_proxy_there);
-    proxy_forward_update(state, watch->proxy.mapped && webman_proxy_there, &watch->forward);
+    proxy_forward_update(
+        state,
+        proxy_map_forwards(watch->proxy.mapped, watch->proxy.webman_in_slot, webman_proxy_there),
+        &watch->forward);
     sdu_hook_round(watch->hook, 0);
     // The view's unload is asked for before the app a menu row asked for starts.
     const int released = menu_view_take_release(state);

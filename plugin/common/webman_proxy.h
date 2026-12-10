@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // webMAN MOD's proxy, which runs the XMB rows webMAN adds, and the view the launcher loads it as
-// while the app's proxy holds idle_plugin's place (proxy_forward.h).
+// while the app's proxy holds idle_plugin's place with webMAN out of its slot (proxy_forward.h).
 
 #ifndef CSU_WEBMAN_PROXY_H
 #define CSU_WEBMAN_PROXY_H
