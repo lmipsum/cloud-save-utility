@@ -22,8 +22,13 @@ extern "C"
 
 namespace
 {
-const XmbPlace kPlace{CSU_LIST_DIR,       CSU_SCRIPT_DIR,       CSU_ACTION_FILE,
-                      CSU_LAUNCH_REQUEST, CSU_DATA_DIR "c.png", CSU_DATA_DIR "f.png",
+const XmbPlace kPlace{kLists,
+                      CSU_LIST_DIR,
+                      CSU_SCRIPT_DIR,
+                      CSU_ACTION_FILE,
+                      CSU_LAUNCH_REQUEST,
+                      CSU_DATA_DIR "c.png",
+                      CSU_DATA_DIR "f.png",
                       CSU_VIEW_FILE};
 const xmb_script_files kFiles{csu_remove_file, csu_append_line};
 
@@ -46,9 +51,8 @@ std::string ScriptPath(const std::string &action)
 
 TEST(EveryRowScriptTheAppWritesLeavesItsActionAndTheLaunchRequestThroughTheProxy)
 {
-    const XmbLists lists = MakeXmbLists(kPlace, true, true, "", {}, XmbView{});
-    CHECK(!lists.scripts.empty());
-    for (const XmbScript &script : lists.scripts)
+    CHECK(!XmbScripts().empty());
+    for (const XmbScript &script : XmbScripts())
     {
         const AppFiles files;
         files.Put(CSU_ACTION_FILE, "an old action\n");
@@ -64,13 +68,16 @@ TEST(EveryRowScriptTheAppWritesLeavesItsActionAndTheLaunchRequestThroughTheProxy
 
 TEST(EveryRowActionTheAppWritesNamesItsScriptForTheProxy)
 {
-    const XmbLists lists = MakeXmbLists(kPlace, true, true, "", {}, XmbView{});
+    // Signed in or out, the menus' rows run every script there is.
     std::string menu;
-    for (const XmbFile &file : lists.files)
+    for (const bool signedIn : {true, false})
     {
-        menu += file.name == xmbMenuFile ? file.content : "";
+        for (const XmbFile &file : MakeXmbLists(kPlace, signedIn, true, "", {}, XmbView{}).files)
+        {
+            menu += file.name == xmbMenuFile ? file.content : "";
+        }
     }
-    for (const XmbScript &script : lists.scripts)
+    for (const XmbScript &script : XmbScripts())
     {
         const std::string path = std::string(CSU_SCRIPT_DIR) + script.key + xmbScriptSuffix;
         const std::string action = XMB_SCRIPT_ACTION_PREFIX + path;
@@ -348,18 +355,43 @@ TEST(AStoppedWebmanBackInItsSlotIsTakenToRunUntilAsked)
 
 TEST(EveryListOfTheAppsIsOneOfItsLists)
 {
-    const char *const names[] = {CSU_FOLDER_LIST_FILE, CSU_MENU_LIST_FILE,  CSU_MENU_LIST_STEM,
-                                 CSU_SAVES_LIST_FILE,  CSU_SAVES_LIST_STEM, CSU_GAMES_LIST_FILE,
-                                 CSU_GAMES_LIST_STEM,  CSU_SELECT_VIEW_STEM};
+    const char *const names[] = {"MENU.XML",  "M_DT.XML",  "SAVES.XML",   "SA_TA.XML",
+                                 "GAMES.XML", "GA_DT.XML", "SELECT_D.XML"};
+    const char *const folders[] = {kLists, CSU_SIGNED_OUT_DIR,
+                                   "/dev_hdd0/home/00000012/savedata/" CSU_USER_SAVE_FOLDER "/"};
     int lists = 0;
 
-    for (const char *name : names)
+    for (const char *folder : folders)
     {
-        const std::string url = std::string("xmb://localhost" CSU_LIST_DIR) + name + "#v";
-        lists += list_file_is_apps(url.c_str());
+        for (const char *name : names)
+        {
+            const std::string url = std::string("xmb://localhost") + folder + name + "#v";
+            lists += list_file_is_apps(url.c_str());
+        }
+    }
+    lists += list_file_is_apps("xmb://localhost" CSU_FOLDER_LIST);
+
+    CHECK_EQUAL(static_cast<int>(sizeof names / sizeof names[0] * 3 + 1), lists);
+}
+
+TEST(AListElsewhereIsNoneOfTheAppsLists)
+{
+    const char *const urls[] = {
+        // Another file of the shared folder, a user's other save, a home folder of other digits.
+        "xmb://localhost" CSU_LIST_DIR "MENU.XML#v",
+        "xmb://localhost/dev_hdd0/home/00000001/savedata/BLES00001-SAVE/MENU.XML#v",
+        "xmb://localhost/dev_hdd0/home/0000001/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML#v",
+        "xmb://localhost/dev_hdd0/home/0000000a/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML#v",
+        "xmb://localhost/dev_hdd0/home/00000001/savedata/",
+        "/dev_hdd0/home/00000001/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML"};
+    int lists = 0;
+
+    for (const char *url : urls)
+    {
+        lists += list_file_is_apps(url);
     }
 
-    CHECK_EQUAL(static_cast<int>(sizeof names / sizeof names[0]), lists);
+    CHECK_EQUAL(0, lists);
 }
 
 TEST(AListOfWebmansIsNoneOfTheAppsLists)

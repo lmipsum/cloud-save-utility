@@ -10,9 +10,13 @@
 #include <iterator>
 #include <string>
 
-// The app's lists and the plugins' state files, as the console has them.
-constexpr char kLists[] = CSU_LIST_DIR;
-constexpr char kRows[] = CSU_ROWS_FILE;
+// The app's lists and the plugins' state files, as the console has them: the logged-in user's
+// lists, those of a user signed out, and the folder row's own file.
+#define TEST_USER_LISTS "/dev_hdd0/home/00000001/savedata/" CSU_USER_SAVE_FOLDER "/"
+constexpr char kLists[] = TEST_USER_LISTS;
+constexpr char kRows[] = TEST_USER_LISTS CSU_ROWS_FILE_NAME;
+constexpr char kSignedOutLists[] = CSU_SIGNED_OUT_DIR;
+constexpr char kSharedLists[] = CSU_LIST_DIR;
 constexpr char kTmp[] = CSU_TMP_DIRECTORY;
 
 /** A folder of the PC's that the console paths are in, for one test. */
@@ -23,7 +27,10 @@ struct ConsoleFiles
         char pattern[] = "/tmp/csu-plugin-XXXXXX";
         root = mkdtemp(pattern);
         std::filesystem::create_directories(root + kLists);
+        std::filesystem::create_directories(root + kSignedOutLists);
+        std::filesystem::create_directories(root + kSharedLists);
         std::filesystem::create_directories(root + kTmp);
+        stub_set_user(1);
         stub_fs_set_root(root.c_str());
         stub_fs_set_read_cap(0);
         // The stubs count for the whole run; a test answers only for what it left itself.

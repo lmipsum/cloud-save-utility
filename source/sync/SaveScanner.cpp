@@ -3,6 +3,8 @@
 
 #include "app/DebugLog.h"
 
+#include "save_folder_name.h"
+
 #include <algorithm>
 #include <sstream>
 
@@ -24,6 +26,10 @@ SaveScanner::SaveScanner(const LocalStorage &storage, const std::string &savedat
 std::vector<std::string> SaveScanner::Names() const
 {
     std::vector<std::string> names = m_storage.List(m_savedata);
+    // The app's own save, the user's sign-in and lists, is no save of the user's to back up.
+    names.erase(std::remove_if(names.begin(), names.end(), [](const std::string &name)
+                               { return save_folder_is_apps(name.data(), name.size()); }),
+                names.end());
     std::sort(names.begin(), names.end());
     return names;
 }

@@ -9,6 +9,8 @@
 
 #include <stddef.h>
 
+#include "csu_paths.h"
+
 #define SAVE_FOLDER_NAME_MAX 31
 
 /** Whether a byte may be in a save folder's name. */
@@ -28,6 +30,27 @@ static inline int save_folder_name_valid(const char *name, size_t length)
     for (size_t i = 0; i < length; ++i)
     {
         if (!save_folder_name_byte(name[i]))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * Whether bytes [name, name + length) are the app's own save, the user's sign-in and lists
+ * (CSU_USER_SAVE_FOLDER), which is never synced, copied or listed with the user's saves.
+ */
+static inline int save_folder_is_apps(const char *name, size_t length)
+{
+    static const char kApps[] = CSU_USER_SAVE_FOLDER;
+    if (length != sizeof kApps - 1)
+    {
+        return 0;
+    }
+    for (size_t i = 0; i < length; ++i)
+    {
+        if (name[i] != kApps[i])
         {
             return 0;
         }

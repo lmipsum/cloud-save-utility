@@ -192,6 +192,7 @@ bool ReadXmbBatch(const std::string &action, XmbBatch &batch)
         const std::string name = overwrite ? line->substr(1) : *line;
         if ((overwrite && read.action != XmbBatchAction::Upload) ||
             !save_folder_name_valid(name.data(), name.size()) ||
+            save_folder_is_apps(name.data(), name.size()) ||
             std::find(read.names.begin(), read.names.end(), name) != read.names.end())
         {
             return false;

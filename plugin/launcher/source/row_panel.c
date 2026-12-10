@@ -26,6 +26,7 @@
 #include "csu_text.h"
 #include "paf.h"
 #include "row_record.h"
+#include "user_lists.h"
 #include "vsh_types.h"
 #include "vshmain_ext.h"
 #include "xmb_list.h"
@@ -171,11 +172,15 @@ static void hide(row_panel *panel)
     }
 }
 
-/** When the row index was last written; 0 when it is not there. */
-static int64_t index_time(void)
+/** When the row index of a list's folder was last written; 0 when it is not there. */
+static int64_t index_time(const char *url)
 {
+    char rows[USER_LISTS_ROWS_PATH_BYTES];
     CellFsStat status;
-    return cellFsStat(CSU_ROWS_FILE, &status) == 0 ? (int64_t)status.st_mtime : 0;
+    return list_file_path(url, CSU_ROWS_FILE_NAME, rows, sizeof rows) > 0 &&
+                   cellFsStat(rows, &status) == 0
+               ? (int64_t)status.st_mtime
+               : 0;
 }
 
 /**
@@ -186,7 +191,7 @@ static int64_t index_time(void)
 static int read_texts(kept_texts *texts, const focused_list *focused, void *item)
 {
     const int32_t index = xmb_list_focused_index(focused->list);
-    const int64_t written = index_time();
+    const int64_t written = index_time(focused->url);
     if (texts->record != NULL && texts->index == index && texts->index_time == written &&
         csu_text_equals(texts->url, focused->url))
     {

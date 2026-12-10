@@ -54,8 +54,9 @@ struct XmbBatch
 /**
  * Reads an action for saves as the action file holds it. Anything else is refused whole,
  * so that nothing but a save folder is ever acted on: a first line of another form,
- * no name, a name that a save folder cannot have, such as one with a path in it, a name twice, or
- * the mark of a save to replace (xmbOverwriteMark) in another action than an upload.
+ * no name, a name that a save folder cannot have, such as one with a path in it, the app's own
+ * save (save_folder_is_apps()), a name twice, or the mark of a save to replace (xmbOverwriteMark)
+ * in another action than an upload.
  * @param action the action file's content
  * @param batch receives the action
  * @return false when the action is not one for saves, or is refused

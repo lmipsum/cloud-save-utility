@@ -30,7 +30,10 @@ typedef struct
     uint8_t steady;
 } focused_list;
 
-/** The texts of the last row the panel showed, kept while its place and the index stay. */
+/**
+ * The texts of the last row the panel showed, kept while its place and the index stay: its list's
+ * URL, which names the user's list folder too, and its index in the list.
+ */
 typedef struct
 {
     char url[EXPLORE_URL_MAX];

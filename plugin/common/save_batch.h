@@ -86,9 +86,10 @@ save_batch *save_batch_of_cloud(void);
 #define SAVE_BATCH_VIEW_BYTES                                                                      \
     (sizeof CSU_SELECT_VIEW_STEM - 1 + 1 + sizeof CSU_SELECT_GAME_SEPARATOR - 1 +                  \
      SAVE_FOLDER_NAME_MAX + 1)
-// The longest view's file, with its NUL (save_batch_view_file).
+// A view's file, with its NUL (save_batch_view_file): the list folder, the stem, the sort's letter
+// and the suffix.
 #define SAVE_BATCH_VIEW_FILE_BYTES                                                                 \
-    (sizeof CSU_LIST_DIR - 1 + SAVE_BATCH_VIEW_BYTES - 1 + sizeof CSU_LIST_SUFFIX - 1 + 1)
+    (CSU_LIST_DIR_LENGTH + sizeof CSU_SELECT_LIST_STEM - 1 + 1 + sizeof CSU_LIST_SUFFIX - 1 + 1)
 
 /**
  * The view of the saves to choose from in a sort, as the app's XmbSelectView names it: of all
@@ -100,8 +101,9 @@ save_batch *save_batch_of_cloud(void);
 size_t save_batch_view_id(char sort, const char *game_id, char *view_id, size_t room);
 
 /**
- * The file of a view of the saves to choose from, which holds that view alone.
- * @return the path's length; 0 when it does not fit
+ * The file of a view of the saves to choose from, in the logged-in user's list folder: the file of
+ * the view's sort, which holds every view of it (the app's XmbSelectFile).
+ * @return the path's length; 0 when the view is none of these, no user is known, or it does not fit
  */
 size_t save_batch_view_file(const char *view_id, char *path, size_t room);
 

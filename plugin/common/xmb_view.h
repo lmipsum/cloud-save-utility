@@ -31,6 +31,15 @@ int xmb_view_is_sort(char letter);
 int xmb_view_is_group(char letter);
 
 /**
+ * A view's letter as a list file's name has it: in capitals, as every name of the user's save's
+ * files is (csu_paths.h). Any other byte stays as it is.
+ */
+char xmb_view_file_letter(char letter);
+
+/** A list file name's letter as a view has it (xmb_view_file_letter()). */
+char xmb_view_letter_of_file(char letter);
+
+/**
  * The view the user chose last; newest first by title, as the app has it, when none is kept. A
  * letter that is none of its set's, as of a sort no longer offered, gives way to the set's first,
  * and the other letter stays.

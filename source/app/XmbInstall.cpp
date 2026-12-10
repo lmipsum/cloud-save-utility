@@ -25,17 +25,6 @@ u64 Address(const char *text)
     return static_cast<u64>(reinterpret_cast<std::uintptr_t>(text));
 }
 
-/** Creates each folder of a path that ends in a slash, as the game data lacks them before the
- * first lists. */
-void MakeDirectories(LocalStorage &storage, const std::string &path)
-{
-    for (std::size_t slash = path.find('/', 1); slash != std::string::npos;
-         slash = path.find('/', slash + 1))
-    {
-        storage.MakeDirectory(path.substr(0, slash));
-    }
-}
-
 /**
  * The flash as CFW and HEN show it writable, or as this app mounts it so at /dev_blind, which it
  * then unmounts again: the flash stays as the system had it.
@@ -88,40 +77,6 @@ bool UninstallXmbFolder(LocalStorage &storage)
 {
     ConsoleFlash flash(storage);
     return EditCategoryFile(storage, flash, RemoveXmbCategoryEntries, std::time(nullptr));
-}
-
-bool WriteXmbLists(LocalStorage &storage, const XmbPlace &place, const XmbLists &lists)
-{
-    MakeDirectories(storage, place.directory);
-    MakeDirectories(storage, place.scriptDirectory);
-    // The lists go first: should a script then fail, a row starts nothing rather than the action
-    // of a row of the last lists that had its key.
-    bool written = true;
-    for (const XmbFile &file : lists.files)
-    {
-        written = written && storage.Write(place.directory + file.name, file.content);
-    }
-    // The views of the last lists that these do not have, such as of a game gone from the cloud
-    // or of a sort no longer offered, go with them.
-    for (const std::string &old : StaleXmbFiles(storage.List(place.directory), lists))
-    {
-        storage.Remove(place.directory + old);
-    }
-    // The rows of the last lists, such as of a save gone from the cloud, start nothing any more.
-    for (const std::string &old : storage.List(place.scriptDirectory))
-    {
-        storage.Remove(place.scriptDirectory + old);
-    }
-    for (const XmbScript &script : lists.scripts)
-    {
-        written = written && storage.Write(place.scriptDirectory + script.key + xmbScriptSuffix,
-                                           XmbScriptText(place, script));
-    }
-    if (!written)
-    {
-        debugPrintf("WriteXmbLists: the lists cannot be written\n");
-    }
-    return written;
 }
 
 std::string TakeXmbAction(LocalStorage &storage, const XmbPlace &place)

@@ -47,6 +47,8 @@
 #include "drive/GoogleDrive.h"
 #include "app/Files.h"
 #include "app/Config.h"
+#include "app/ConsoleSaveStore.h"
+#include "app/UserSignIn.h"
 #include "auth/GoogleDeviceAuth.h"
 #include "net/HttpClient.h"
 #include "app/CloudSaveText.h"
@@ -64,6 +66,7 @@
 #include "app/SaveRegisterRequest.h"
 #include "app/Uninstall.h"
 #include "app/XmbInstall.h"
+#include "app/XmbWrite.h"
 #include "app/XmbPick.h"
 #include "app/ZlibCompress.h"
 #include "sync/Clock.h"
@@ -100,10 +103,18 @@ NetworkStart networkStart(exitapp);
 const char targetUnknownMessage[] = "This PS3's or the user's ids cannot be read, so saves of "
                                     "other users are downloaded as they are.";
 
-// Where the XMB's lists go, in the app's game data, and how their rows start the app: the launch
-// request is the file plugin/launcher waits for.
-const XmbPlace xmbPlace{CSU_LIST_DIR,      CSU_SCRIPT_DIR,     CSU_ACTION_FILE, CSU_LAUNCH_REQUEST,
-                        CSU_CLOUD_PICTURE, CSU_FOLDER_PICTURE, CSU_VIEW_FILE};
+/**
+ * Where a set of the XMB's lists goes, and how their rows start the app: the launch request is the
+ * file plugin/launcher waits for.
+ * @param directory the set's folder: the user's save, or the signed-out lists in the game data
+ */
+XmbPlace MakeXmbPlace(const std::string &directory)
+{
+    return XmbPlace{directory,          CSU_LIST_DIR,      CSU_SCRIPT_DIR,     CSU_ACTION_FILE,
+                    CSU_LAUNCH_REQUEST, CSU_CLOUD_PICTURE, CSU_FOLDER_PICTURE, CSU_VIEW_FILE};
+}
+// The lists a user signed out sees, which every user shares.
+const XmbPlace signedOutPlace = MakeXmbPlace(CSU_SIGNED_OUT_DIR);
 // The app's folder pictures on the system's own folder, as the XMB's group view draws a game's
 // folder with the game's icon on it: the Cloud Storage row's cloud pressed into it, the Game
 // column row's cut out of it.
@@ -212,18 +223,6 @@ const char *driveFailureMessage()
     }
 }
 
-/** Where a user's sync state is kept. */
-std::string stateFile(const std::string &profile)
-{
-    return profile + "/state.json";
-}
-
-/** Where the backup of a user's sync state is kept. */
-std::string stateBackup(const std::string &profile)
-{
-    return profile + "/state.backup";
-}
-
 /**
  * Shows why the app cannot go on, and closes the dialog once the user has read that; the app then
  * goes on to its end.
@@ -238,11 +237,11 @@ void stopWith(const std::string &message)
 /**
  * Signs the user in with a code to enter on another device, and keeps the sign-in for the next
  * runs. The user may close the code's message to stop.
- * @param profile the user's directory of the app
+ * @param save the user's save, where the sign-in is kept
  * @param config receives the sign-in
  * @return what came of it, as the user is told it
  */
-Notice signIn(const std::string &profile, Config &config)
+Notice signIn(UserSave &save, Config &config)
 {
     syncDialog.ShowWaiting("Asking Google for a sign-in code...");
     const std::string code = googleAuth.Start();
@@ -281,19 +280,28 @@ Notice signIn(const std::string &profile, Config &config)
     {
         return Problem("The sign-in did not go through. Try again.");
     }
-    config.refreshToken = googleAuth.RefreshToken();
-    SaveConfig(profile, config);
+    if (!KeepSignIn(save, config, googleAuth.RefreshToken()))
+    {
+        // Not kept, the sign-in is not this run's either: the next run would not know it.
+        googleAuth.SetRefreshToken(config.refreshToken);
+        return Problem(localFileMessage);
+    }
     return Result("Signed in.", "{system_plugin:msg_sigined_in}");
 }
 
 /**
- * Forgets the user's sign-in, so that the user may sign in again, with another account too.
+ * Forgets the user's sign-in, so that the user may sign in again, with another account too
+ * (ForgetSignIn()).
+ * @param save the user's save, where the sign-in is kept
+ * @param config the user's values, which drop the sign-in
  * @return what came of it, as the user is told it
  */
-Notice signOut(const std::string &profile, Config &config)
+Notice signOut(UserSave &save, Config &config)
 {
-    config = Config();
-    SaveConfig(profile, config);
+    if (!ForgetSignIn(save, config))
+    {
+        return Problem(localFileMessage);
+    }
     googleAuth.SetRefreshToken(std::string());
     return Result("Signed out.", "{system_plugin:msg_signed_out}");
 }
@@ -339,11 +347,12 @@ struct RunListing
 
 /**
  * Brings the user's saves and their backup in line, and keeps the sync state it ends with.
+ * @param save the user's save, where the sync state is kept
  * @param work the user's work directory
  * @param listing receives the backup folder
  * @return what came of it, as the user is told it
  */
-Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::string &work,
+Notice runSync(ConsoleStorage &storage, UserSave &save, const std::string &work,
                const std::string &savedata, const SaveTarget *target, RunListing &listing)
 {
     syncDialog.Open();
@@ -355,7 +364,7 @@ Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::s
     if (done)
     {
         // Without a state of its own every save starts without a base; the sync works it out.
-        SyncState state(stateFile(profile), stateBackup(profile));
+        SyncState state(save);
         state.Load();
         DownloadRegistry registry(storage);
         Sync sync(drive, state, storage, registry, syncDialog, systemClock, folderId, savedata,
@@ -400,14 +409,18 @@ Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::s
 }
 
 /**
- * Lists the saves in the cloud for the XMB anew. When they cannot be listed the XMB keeps the
- * lists it has, which are better than none.
+ * Lists the saves in the cloud for the XMB anew: the signed-out lists, which every run writes, and
+ * the user's own when signed in. The folder row then opens the user's, once written, or the
+ * signed-out ones. When the saves cannot be listed the XMB keeps the lists it has, which are better
+ * than none.
+ * @param save the user's save, which holds the user's lists
+ * @param userPlace where the user's lists are
  * @param signedIn whether the user is signed in, without which only the sign-in row is listed
  * @param listing what the run's action found in the cloud already
  */
-void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::string &work,
-                const std::string &savedata, const SaveTarget *target, bool signedIn,
-                const RunListing &listing)
+void refreshXmb(ConsoleStorage &storage, UserSave &save, const XmbPlace &userPlace,
+                const std::string &work, const std::string &savedata, const SaveTarget *target,
+                bool signedIn, const RunListing &listing)
 {
     // How long it takes is logged, to tell what keeps the user waiting.
     const std::time_t started = systemClock.Seconds();
@@ -419,7 +432,7 @@ void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::
         {
             return;
         }
-        SyncState state(stateFile(profile), stateBackup(profile));
+        SyncState state(save);
         state.Load();
         DownloadRegistry registry(storage);
         SaveBrowser browser(drive, state, storage, registry, folderId, savedata, work, target);
@@ -444,10 +457,24 @@ void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::
     }
     // Without the file, as before the user chose a view, the default one is listed.
     std::string view;
-    storage.Read(xmbPlace.viewFile, view);
-    WriteXmbLists(
-        storage, xmbPlace,
-        MakeXmbLists(xmbPlace, signedIn, rowsRun, freeSpace, games, ParseXmbView(view), account));
+    storage.Read(signedOutPlace.viewFile, view);
+    const XmbView chosen = ParseXmbView(view);
+    WriteXmbLists(storage, signedOutPlace,
+                  MakeXmbLists(signedOutPlace, false, rowsRun, std::string(), {}, chosen));
+    WriteXmbScripts(storage, signedOutPlace);
+    // The folder row never opens lists that are not there, nor a folder of the user's the launcher
+    // cannot point it away from in place (plugin/launcher folder_owner.h).
+    const bool userLists =
+        signedIn && WriteUserXmbLists(save, MakeXmbLists(userPlace, true, rowsRun, freeSpace, games,
+                                                         chosen, account));
+    const bool swappable = userPlace.directory.size() == CSU_LIST_DIR_LENGTH;
+    if (!swappable)
+    {
+        debugPrintf("refreshXmb: %s is no list folder's length; the folder opens the signed-out "
+                    "lists\n",
+                    userPlace.directory.c_str());
+    }
+    WriteXmbFolder(storage, userLists && swappable ? userPlace : signedOutPlace);
     debugPrintf("refreshXmb: the lists took %ld s\n",
                 static_cast<long>(systemClock.Seconds() - started));
 }
@@ -503,18 +530,19 @@ Notice runBatchAction(ConsoleStorage &storage, SaveBrowser &browser, SaveRegistr
 
 /**
  * Does what a row of the XMB asked for; what it changed of the sync state is kept once it ends.
+ * @param save the user's save, where the sign-in and the sync state are kept
  * @param work the user's work directory
  * @param action the action the row left
  * @param listing receives what the action found in the cloud
  * @return what came of it, as the user is told it; empty for an action this app does not know
  */
-Notice runXmbAction(ConsoleStorage &storage, const std::string &profile, const std::string &work,
+Notice runXmbAction(ConsoleStorage &storage, UserSave &save, const std::string &work,
                     const std::string &savedata, const SaveTarget *target, Config &config,
                     const std::string &action, RunListing &listing)
 {
     if (action == xmbSignIn)
     {
-        return signIn(profile, config);
+        return signIn(save, config);
     }
     if (config.refreshToken.empty())
     {
@@ -523,11 +551,11 @@ Notice runXmbAction(ConsoleStorage &storage, const std::string &profile, const s
     }
     if (action == xmbSignOut)
     {
-        return signOut(profile, config);
+        return signOut(save, config);
     }
     if (action == xmbSync)
     {
-        return runSync(storage, profile, work, savedata, target, listing);
+        return runSync(storage, save, work, savedata, target, listing);
     }
     std::string folderId;
     XmbBatch batch;
@@ -543,7 +571,7 @@ Notice runXmbAction(ConsoleStorage &storage, const std::string &profile, const s
     }
     listing.folderKnown = true;
     listing.folderId = folderId;
-    SyncState state(stateFile(profile), stateBackup(profile));
+    SyncState state(save);
     state.Load();
     DownloadRegistry registry(storage);
     SaveBrowser browser(drive, state, storage, registry, folderId, savedata, work, target);
@@ -669,19 +697,24 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
         stopWith(unknownUserMessage);
         return;
     }
-    const std::string profile = MakeUserDirectory(consoleStorage, PROFILES_DIR, *user);
     const std::string work = MakeUserDirectory(consoleStorage, WORK_DIR, *user);
     const std::string savedata = SavedataDirectory(*user);
+    const XmbPlace userPlace = MakeXmbPlace(savedata + "/" CSU_USER_SAVE_FOLDER "/");
     CleanUpSaveWrites(consoleStorage, savedata, work);
     // Saves of another user or console are made this user's as they are downloaded.
     const std::optional<SaveTarget> target = ReadSaveTarget(*user);
     const SaveTarget *saveTarget = target ? &*target : nullptr;
+    // A save that is missing, broken or not read holds no sign-in: the user is signed out for this
+    // run, and a save not read takes no write (UserSave::Load()).
+    ConsoleSaveStore saveStore;
+    UserSave save(saveStore);
+    save.Load();
     Config config;
-    LoadConfig(profile, config);
+    LoadConfig(save, config);
     // The first request finds the access token missing and gets one with this.
     googleAuth.SetRefreshToken(config.refreshToken);
 
-    if (!InstallXmbFolder(consoleStorage, xmbPlace))
+    if (!InstallXmbFolder(consoleStorage, signedOutPlace))
     {
         syncDialog.ShowError("Cloud Save Utility cannot put its folder in the XMB.");
     }
@@ -690,7 +723,8 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
     const bool startedSignedOut = config.refreshToken.empty();
     if (startedSignedOut)
     {
-        refreshXmb(consoleStorage, profile, work, savedata, saveTarget, false, RunListing());
+        refreshXmb(consoleStorage, save, userPlace, work, savedata, saveTarget, false,
+                   RunListing());
     }
     // Without a sign-in the XMB has nothing to list.
     const std::string action =
@@ -698,8 +732,8 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
     RunListing listing;
     if (!action.empty())
     {
-        tell(consoleStorage, runXmbAction(consoleStorage, profile, work, savedata, saveTarget,
-                                          config, action, listing));
+        tell(consoleStorage, runXmbAction(consoleStorage, save, work, savedata, saveTarget, config,
+                                          action, listing));
     }
     // A quit from the XMB leaves the lists as they are: the system may end the app any time.
     if (exitapp != 0)
@@ -715,7 +749,7 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
         {
             syncDialog.ShowWaiting("Updating the list...");
         }
-        refreshXmb(consoleStorage, profile, work, savedata, saveTarget,
+        refreshXmb(consoleStorage, save, userPlace, work, savedata, saveTarget,
                    !config.refreshToken.empty(), listing);
         syncDialog.Close();
     }
@@ -818,7 +852,7 @@ void runApp()
     // An ask a run cut short left would give another dialog "Cancel".
     cancelHint.Withdraw();
     ConsoleStorage consoleStorage;
-    const std::string action = TakeXmbAction(consoleStorage, xmbPlace);
+    const std::string action = TakeXmbAction(consoleStorage, signedOutPlace);
     // Without its game data the app has nowhere to keep what it makes, the rows' scripts and the
     // uninstall's copies of the system's files among it; the row's action taken already is lost
     // then, as the user is told the app cannot go on. Deleted in the Game Data Utility, it is made

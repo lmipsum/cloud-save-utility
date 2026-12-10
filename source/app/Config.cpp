@@ -2,37 +2,40 @@
 #include "app/Config.h"
 
 #include "app/DebugLog.h"
-#include "app/Files.h"
 #include "json/Json.h"
 
 namespace
 {
-const char kConfigFile[] = "/config.json";
-const char kConfigBackup[] = "/config.backup";
+const char kRefreshToken[] = "refresh_token";
+const char kRootId[] = "root_id";
 } // namespace
 
-bool LoadConfig(const std::string &directory, Config &config)
+bool LoadConfig(const UserSave &save, Config &config)
 {
-    const Json saved = LoadWithBackup(directory + kConfigFile, directory + kConfigBackup);
+    std::string text;
+    const Json saved = save.Read(configFile, text) ? Json::Parse(text) : Json();
     if (saved.IsEmpty())
     {
-        debugPrintf("LoadConfig: No readable config file\n");
+        debugPrintf("LoadConfig: no sign-in\n");
         return false;
     }
-    config.refreshToken = saved["refresh_token"].Str();
-    if (saved.Has("root_id"))
+    config.refreshToken = saved[kRefreshToken].Str();
+    if (saved.Has(kRootId))
     {
-        config.rootFolderId = saved["root_id"].Str();
+        config.rootFolderId = saved[kRootId].Str();
     }
-    debugPrintf("LoadConfig: Config file read\n");
     return true;
 }
 
-void SaveConfig(const std::string &directory, const Config &config)
+void SaveConfig(UserSave &save, const Config &config)
 {
+    if (config.refreshToken.empty())
+    {
+        save.Remove(configFile);
+        return;
+    }
     Json saved;
-    saved.Add("refresh_token", Json(config.refreshToken));
-    saved.Add("root_id", Json(config.rootFolderId));
-    SaveStateFile(saved, directory + kConfigFile);
-    SaveStateFile(saved, directory + kConfigBackup);
+    saved.Add(kRefreshToken, Json(config.refreshToken));
+    saved.Add(kRootId, Json(config.rootFolderId));
+    save.Write(configFile, saved.Str(), SaveFileKind::Protected);
 }

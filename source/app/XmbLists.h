@@ -10,11 +10,19 @@
 #include <string>
 #include <vector>
 
-/** Where the XMB finds the app's lists, and how its rows start the app. */
+/** Where the XMB finds a set of the app's lists, and how its rows start the app. */
 struct XmbPlace
 {
-    /** The folder of the list files, ending in a slash. */
+    /**
+     * The folder of the set's list files, ending in a slash: the logged-in user's save, or the
+     * signed-out lists in the game data (CSU_SIGNED_OUT_DIR), both CSU_LIST_DIR_LENGTH bytes.
+     */
     std::string directory;
+    /**
+     * The folder of what every user shares, ending in a slash: the folder row's own list file
+     * (XmbFolderFile()), and no ICON0.PNG.
+     */
+    std::string sharedDirectory;
     /** The folder of the rows' scripts, ending in a slash. */
     std::string scriptDirectory;
     /** The file a row's script writes its action to before it starts the app. */
@@ -25,7 +33,7 @@ struct XmbPlace
     std::string cloudIcon;
     /** The app's picture of its folder, which its row in the Game column shows. */
     std::string folderIcon;
-    /** The file the launcher plugin keeps the user's view in (ParseXmbView()). */
+    /** The file the launcher plugin keeps the view in (ParseXmbView()). */
     std::string viewFile;
 };
 
@@ -103,30 +111,38 @@ XmbView ParseXmbView(const std::string &text);
 /**
  * The list file of the menu, which opens the saves in the cloud in a view, named as long as
  * xmbMenuFile: the launcher plugin switches views by changing the name in the XMB's stored address,
- * and the XMB keeps each file it read by its name, so each view needs a file of its own.
- * @return such as "csu_m_dt.xml"
+ * and the XMB keeps each file it read by its name, so each view needs a file of its own. The view's
+ * letters are in capitals, as the save API names a save's files.
+ * @return such as "M_DT.XML"
  */
 std::string XmbMenuVariant(const XmbView &view);
 
 /**
  * The list file of the saves in the cloud in a view, as long as xmbSavesFile.
- * @return such as "csu_sa_dt.xml"
+ * @return such as "SA_DT.XML"
  */
 std::string XmbSavesVariant(const XmbView &view);
 
 /**
  * The list file of each game's saves in an order, as long as xmbGamesFile: only the saves in a
- * folder per game need it, so its group letter is always that one's, such as "csu_ga_dt.xml".
+ * folder per game need it, so its group letter is always that one's, such as "GA_DT.XML".
  */
 std::string XmbGamesVariant(XmbSort sort);
 
 /**
- * The view that lists saves to choose several from, in a sort, which its own list file holds,
- * named after it with ".xml".
+ * The view that lists saves to choose several from, in a sort, which the sort's list file holds
+ * (XmbSelectFile()).
  * @param titleId the game whose saves it lists; empty for the saves of every game
  * @return such as "csu_select_d", or "csu_select_d_BLES00001" for a game's
  */
 std::string XmbSelectView(XmbSort sort, const std::string &titleId = std::string());
+
+/**
+ * The list file of the saves to choose several from in a sort: the view of all saves and every
+ * game's view (XmbSelectView()).
+ * @return such as "SELECT_D.XML"
+ */
+std::string XmbSelectFile(XmbSort sort);
 
 /**
  * What a row of the XMB starts: a script in webMAN MOD's language that writes the row's action to
@@ -142,7 +158,7 @@ struct XmbScript
     std::string action;
 };
 
-/** A file of the lists in XmbPlace::directory. */
+/** A file of a set of lists in XmbPlace::directory. */
 struct XmbFile
 {
     std::string name;
@@ -152,18 +168,20 @@ struct XmbFile
 // How a row's script is named in XmbPlace::scriptDirectory, after the row's key.
 const char xmbScriptSuffix[] = CSU_SCRIPT_SUFFIX;
 
+// The folder row's own list file in XmbPlace::sharedDirectory, which opens the menu of the
+// logged-in user's lists.
+const char xmbFolderFile[] = CSU_FOLDER_LIST_FILE;
 // The list files' names in XmbPlace::directory. Each level of folders is a file of its own, as
 // the XMB opens a folder only from a file other than the one that lists it. These hold the view
 // the user chose last, which the XMB opens after the console starts.
-const char xmbFolderFile[] = CSU_FOLDER_LIST_FILE;
 const char xmbMenuFile[] = CSU_MENU_LIST_FILE;
 const char xmbSavesFile[] = CSU_SAVES_LIST_FILE;
 const char xmbGamesFile[] = CSU_GAMES_LIST_FILE;
 // The saves to choose several from, which only the save menu's selection page opens, in the
-// system's list dialog, are in files of their own: a view of all saves and one of each game's, in
-// every sort, a file each (XmbSelectView). Their rows are of the Saved Data Utility's own class,
-// for the wide row with the save's subtitle. On the XMB itself that class would open the system's
-// own options menu for a save that is not the console's, so no other file may list it.
+// system's list dialog, are in files of their own: a file a sort, with a view of all saves and one
+// of each game's (XmbSelectFile, XmbSelectView). Their rows are of the Saved Data Utility's own
+// class, for the wide row with the save's subtitle. On the XMB itself that class would open the
+// system's own options menu for a save that is not the console's, so no other file may list it.
 
 /**
  * The rows' index in XmbPlace::directory, from which the launcher plugin tells what a focused row
@@ -179,22 +197,25 @@ const char xmbGamesFile[] = CSU_GAMES_LIST_FILE;
  */
 const char xmbRowsFile[] = CSU_ROWS_FILE_NAME;
 
-/** The list files and the rows' scripts. */
+/** A set of lists: the list files of XmbPlace::directory. */
 struct XmbLists
 {
     /**
-     * Every file of XmbPlace::directory: the lists of every view, the saves to choose several
-     * from, and the rows' index.
+     * Every file of the set: the lists of every view, the saves to choose several from, and the
+     * rows' index.
      */
     std::vector<XmbFile> files;
-    /** Each row's script by its name in XmbPlace::scriptDirectory, with the action it leaves. */
-    std::vector<XmbScript> scripts;
 };
 
 /**
- * The files of older lists that these lists no longer have: a selection view of a game gone from
- * the cloud, the one file of every selection view that came before, or a view of a sort the lists
- * no longer offer. Only names the lists make are ever counted.
+ * Whether a file of XmbPlace::directory is one a set of lists has, of any view: in the user's save,
+ * every other file is the app's own.
+ */
+bool IsXmbListFile(const std::string &name);
+
+/**
+ * The files of older lists that these lists no longer have, such as a view of a sort the lists no
+ * longer offer. Only names the lists make are ever counted.
  * @param present the files in XmbPlace::directory
  */
 std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
@@ -209,12 +230,18 @@ const char xmbSignOut[] = "signout";
 const char xmbUninstall[] = "uninstall";
 
 /**
- * The XMB's lists in every view. Each row that acts starts a script, which leaves its action for
- * the app and asks the launcher plugin to start it; the XMB cannot start the app by itself. Without
- * Cobra, which loads the launcher, the rows that act are left out. The saves in the cloud
- * and the Local Storage folder, the system's own Saved Data Utility, come before the rows that act;
- * a save's row starts nothing, as its options menu acts on it, and has the same key in every view,
- * so a view can change without the app.
+ * The rows' scripts, by their names in XmbPlace::scriptDirectory, with the action each leaves:
+ * every set of lists, signed in or not, of any user, starts its rows by these.
+ */
+std::vector<XmbScript> XmbScripts();
+
+/**
+ * A set of the XMB's lists in every view. Each row that acts starts a script (XmbScripts()), which
+ * leaves its action for the app and asks the launcher plugin to start it; the XMB cannot start the
+ * app by itself. Without Cobra, which loads the launcher, the rows that act are left out. The saves
+ * in the cloud and the Local Storage folder, the system's own Saved Data Utility, come before the
+ * rows that act; a save's row starts nothing, as its options menu acts on it, and has the same key
+ * in every view, so a view can change without the app.
  * @param place where the lists are, and how the app is started
  * @param signedIn whether the user is signed in; without it only the sign-in and uninstall rows
  *        are listed
@@ -224,8 +251,8 @@ const char xmbUninstall[] = "uninstall";
  *        in the cloud and on their Information; empty when not known
  * @param games the games in the cloud by title, with their saves newest first
  * @param chosen the view the user chose last, which the files of the lists' own names hold
- * @param account the signed-in Google account as the app's folder row shows it under its title
- *        (ShownAccount); empty, as signed out, for none
+ * @param account the signed-in Google account as the sign-out row shows it under its title
+ *        (ShownAccount); empty for none
  * @return the files' content
  */
 XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool rowsRun,
@@ -242,9 +269,16 @@ XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool rowsRun,
 std::string XmbScriptText(const XmbPlace &place, const XmbScript &script);
 
 /**
+ * The folder row's own list file (xmbFolderFile), whose folder opens the menu of a set of lists.
+ * @param place where the set is
+ * @return the file's content
+ */
+std::string XmbFolderFile(const XmbPlace &place);
+
+/**
  * The element of category_game.xml that puts the app's folder in the XMB's Game column
  * (InsertXmbCategoryEntry(), RemoveXmbCategoryEntries()).
- * @param place where the lists are
+ * @param place where the folder row's own list file is
  * @return the element, without its indentation
  */
 std::string XmbCategoryEntry(const XmbPlace &place);

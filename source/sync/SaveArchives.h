@@ -29,7 +29,7 @@ std::string CloudTime(std::time_t time);
  * is moved aside only to be replaced by its copy in the cloud, which the sync or the user chose and
  * which stays there, so the one aside is never the only copy wanted. When the game wrote the save
  * again after the run ended, the sync state that run kept nothing of finds both sides changed and
- * asks. A name no save folder can have never goes into the savedata.
+ * asks. A name no save folder can have, or the app's own save's, never goes into the savedata.
  * @param storage the console's hard disk
  * @param savedata the user's savedata directory
  * @param workDirectory the user's work directory, which SaveArchives was given
@@ -141,10 +141,10 @@ class SaveArchives
      * Copies a save from the cloud into a place, as the Saved Data Utility copies one: never over
      * a save folder of the same name, and one whose game forbids copying never to another user or
      * a USB device. A save copied to a user is made that user's, and refused when it cannot be,
-     * rather than left one the game may refuse. A copy into the user's own savedata is written as
-     * Download() writes one, with its base; one elsewhere keeps no base. What a failed copy wrote
-     * is removed again, so that the next copy is not refused for it. A save copied whole has its
-     * folder registered.
+     * rather than left one the game may refuse; the app's own save is never copied. A copy into
+     * the user's own savedata is written as Download() writes one, with its base; one elsewhere
+     * keeps no base. What a failed copy wrote is removed again, so that the next copy is not
+     * refused for it. A save copied whole has its folder registered.
      * @param name the save
      * @param cloudSave its archive in the cloud
      * @param place where it goes

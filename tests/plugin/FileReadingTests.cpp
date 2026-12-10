@@ -44,15 +44,13 @@ std::string ViewName(const std::string &name)
            "</String></Pair>\n";
 }
 
-/** A view's file of names, in their order, with the lines around them. */
-std::string ViewFile(const std::string &id, const std::vector<std::string> &names)
+/** A view of names, in their order, with the lines around them. */
+std::string ViewOf(const std::string &id, const std::vector<std::string> &names)
 {
-    std::string file = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<XMBML version=\"1.0\">\n"
-                       "\t<View id=\"" +
-                       id + "\">\n\t\t<Attributes>\n";
+    std::string view = "\t<View id=\"" + id + "\">\n\t\t<Attributes>\n";
     for (const std::string &name : names)
     {
-        file += "\t\t\t<Table key=\"k_" + name + "\">\n" +
+        view += "\t\t\t<Table key=\"k_" + name + "\">\n" +
                 "\t\t\t\t<Pair key=\"Ps3SaveData:Common.title\"><String>T &amp; "
                 "&lt;x&gt;</String></Pair>\n" +
                 "\t\t\t\t<Pair key=\"Ps3SaveData:Ps3SaveData.subTitle\"><String>Sub " + name +
@@ -61,8 +59,25 @@ std::string ViewFile(const std::string &id, const std::vector<std::string> &name
                 "/dev_hdd0/home/00000001/savedata</String></Pair>\n" +
                 ViewName(name) + "\t\t\t</Table>\n";
     }
-    return file + "\t\t</Attributes>\n\t</View>\n</XMBML>\n";
+    return view + "\t\t</Attributes>\n\t</View>\n";
 }
+
+/** A sort's file of views, as the app writes the saves to choose from (XmbSelectFile). */
+std::string ViewFile(const std::string &views)
+{
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<XMBML version=\"1.0\">\n" + views +
+           "</XMBML>\n";
+}
+
+/** A view alone in its sort's file. */
+std::string ViewFile(const std::string &id, const std::vector<std::string> &names)
+{
+    return ViewFile(ViewOf(id, names));
+}
+
+// The files of the saves to choose from by date and by title, in the user's list folder.
+const std::string kByDate = std::string(kLists) + "SELECT_D.XML";
+const std::string kByTitle = std::string(kLists) + "SELECT_T.XML";
 
 /** 100 games of 20 saves each: the row index, and the names newest last. */
 std::vector<std::string> PutLargeLibrary(const ConsoleFiles &files)
@@ -143,9 +158,9 @@ TEST(SelectionViewOfALargeLibraryIsReadInItsOrderWithLittleHeap)
     const ConsoleFiles files;
     std::vector<std::string> names = PutLargeLibrary(files);
     std::vector<std::string> shown(names.rbegin(), names.rend());
-    files.Put(std::string(kLists) + "csu_select_d.xml", ViewFile("csu_select_d", shown));
+    files.Put(kByDate, ViewFile("csu_select_d", shown));
     const auto rowsBytes = std::filesystem::file_size(files.root + kRows);
-    const auto viewBytes = std::filesystem::file_size(files.root + kLists + "csu_select_d.xml");
+    const auto viewBytes = std::filesystem::file_size(files.root + kByDate);
     for (const std::size_t cap : kReadCaps)
     {
         stub_fs_set_read_cap(cap);
@@ -187,10 +202,11 @@ TEST(SelectionViewOfALargeLibraryIsReadInItsOrderWithLittleHeap)
         save_batch_free(batch);
         CHECK(files.LeftNothing());
     }
-    // A game's view takes room for its own saves, not for the index.
-    files.Put(std::string(kLists) + "csu_select_d_BLES00042.xml",
-              ViewFile("csu_select_d_BLES00042",
-                       std::vector<std::string>(names.begin() + 42 * 20, names.begin() + 43 * 20)));
+    // A game's view takes room for its own saves, not for the index nor the file's other views.
+    files.Put(kByDate, ViewFile(ViewOf("csu_select_d", shown) +
+                                ViewOf("csu_select_d_BLES00042",
+                                       std::vector<std::string>(names.begin() + 42 * 20,
+                                                                names.begin() + 43 * 20))));
     stub_fs_set_read_cap(0);
     stub_heap_take_peak();
     save_batch *game = save_batch_of_view("csu_select_d_BLES00042");
@@ -211,7 +227,7 @@ TEST(SelectionViewThatTheRowIndexDoesNotMatchIsRefused)
                          SaveRecord("BLES00001-B", "B again", "1 KB"));
     const auto refused = [&files](const std::string &content)
     {
-        files.Put(std::string(kLists) + "csu_select_t.xml", content);
+        files.Put(kByTitle, content);
         save_batch *batch = save_batch_of_view("csu_select_t");
         if (batch != nullptr)
         {
@@ -219,7 +235,7 @@ TEST(SelectionViewThatTheRowIndexDoesNotMatchIsRefused)
         }
         return batch == nullptr && files.LeftNothing();
     };
-    files.Put(std::string(kLists) + "csu_select_d.xml", ViewFile("csu_select_d", {"BLES00001-A"}));
+    files.Put(kByDate, ViewFile("csu_select_d", {"BLES00001-A"}));
     save_batch *one = save_batch_of_view("csu_select_d");
     CHECK(one != nullptr && one->count == 1 && one->saves[0].kilobytes == 1);
     if (one != nullptr)
@@ -230,11 +246,84 @@ TEST(SelectionViewThatTheRowIndexDoesNotMatchIsRefused)
     CHECK(refused(ViewFile("csu_select_t", {"BLES00001-A", "BLES00001-C"})));
     CHECK(refused(ViewFile("csu_select_t", {"BLES00001-B"})));
     CHECK(refused(ViewFile("csu_select_t", {"BLES00001-A", "bles00001-a"})));
-    CHECK(refused(ViewFile("csu_select_t", {"BLES00001-A"}) +
-                  "<Pair key=\"Ps3SaveData:Common.fileName\"><String>BLES00001-A"));
+    CHECK(refused(ViewFile("\t<View id=\"csu_select_t\">\n" + ViewName("BLES00001-A") +
+                           "<Pair key=\"Ps3SaveData:Common.fileName\"><String>BLES00001-A\n"
+                           "\t</View>\n")));
     CHECK(refused(ViewFile("csu_select_t", {})));
-    // A view with no file of its own.
+    // A view its sort's file has not, a sort with no file, or no view of the saves to choose from.
+    files.Put(kByTitle, ViewFile("csu_select_t", {"BLES00001-A"}));
     CHECK(save_batch_of_view("csu_select_t_BLES00009") == nullptr && files.LeftNothing());
+    CHECK(save_batch_of_view("csu_select_x") == nullptr && files.LeftNothing());
+    CHECK(save_batch_of_view("csu_saves_view") == nullptr && files.LeftNothing());
+}
+
+TEST(SelectionViewIsReadAloneFromTheFileOfItsSort)
+{
+    const ConsoleFiles files;
+    files.Put(kRows, SaveRecord("BLES00001-A", "A", "1 KB") +
+                         SaveRecord("BLES00001-B", "B", "2 KB") +
+                         SaveRecord("BLUS00002-C", "C", "4 KB"));
+    files.Put(kByDate, ViewFile(ViewOf("csu_select_d", {"BLUS00002-C", "BLES00001-B"}) +
+                                ViewOf("csu_select_d_BLES00001", {"BLES00001-B", "BLES00001-A"}) +
+                                ViewOf("csu_select_d_BLUS00002", {"BLUS00002-C"})));
+    const auto names = [](const char *view)
+    {
+        std::vector<std::string> read;
+        save_batch *batch = save_batch_of_view(view);
+        for (uint32_t i = 0; batch != nullptr && i < batch->count; ++i)
+        {
+            read.push_back(batch->saves[i].name);
+        }
+        if (batch != nullptr)
+        {
+            save_batch_free(batch);
+        }
+        return read;
+    };
+    // A view's id is no other's start: the view of all saves is not a game's.
+    CHECK(names("csu_select_d") == (std::vector<std::string>{"BLUS00002-C", "BLES00001-B"}));
+    CHECK(names("csu_select_d_BLES00001") ==
+          (std::vector<std::string>{"BLES00001-B", "BLES00001-A"}));
+    CHECK(names("csu_select_d_BLUS00002") == std::vector<std::string>{"BLUS00002-C"});
+    // The other sort's views are in the other sort's file.
+    CHECK(names("csu_select_t").empty());
+    CHECK(files.LeftNothing());
+}
+
+TEST(TheRowIndexAndTheSelectionViewsAreTheLoggedInUsers)
+{
+    const ConsoleFiles files;
+    const std::string other = "/dev_hdd0/home/00000002/savedata/" CSU_USER_SAVE_FOLDER "/";
+    std::filesystem::create_directories(files.root + other);
+    files.Put(kRows, SaveRecord("BLES00001-A", "A", "1 KB"));
+    files.Put(kByDate, ViewFile("csu_select_d", {"BLES00001-A"}));
+    files.Put(other + CSU_ROWS_FILE_NAME, SaveRecord("BLUS00002-C", "C", "1 KB"));
+    files.Put(other + "SELECT_D.XML", ViewFile("csu_select_d", {"BLUS00002-C"}));
+    const auto first = [](save_batch *batch)
+    {
+        const std::string name = batch != nullptr && batch->count == 1 ? batch->saves[0].name : "";
+        if (batch != nullptr)
+        {
+            save_batch_free(batch);
+        }
+        return name;
+    };
+    CHECK_EQUAL(std::string("BLES00001-A"), first(save_batch_of_view("csu_select_d")));
+    CHECK_EQUAL(std::string("BLES00001-A"), first(save_batch_of_save("BLES00001-A")));
+    stub_set_user(2);
+    CHECK_EQUAL(std::string("BLUS00002-C"), first(save_batch_of_view("csu_select_d")));
+    CHECK_EQUAL(std::string("BLUS00002-C"), first(save_batch_of_save("BLUS00002-C")));
+    CHECK(save_batch_of_save("BLES00001-A") == nullptr);
+    char path[SAVE_BATCH_VIEW_FILE_BYTES];
+    CHECK_EQUAL(
+        other + "SELECT_D.XML",
+        std::string(path, save_batch_view_file("csu_select_d_BLES00001", path, sizeof path)));
+    // No user known: no list of anyone's.
+    stub_set_user(0);
+    CHECK(save_batch_of_save("BLES00001-A") == nullptr);
+    CHECK_EQUAL(std::size_t(0), save_batch_view_file("csu_select_d", path, sizeof path));
+    stub_set_user(1);
+    CHECK(files.LeftNothing());
 }
 
 TEST(SaveAndGameBatchesTakeOnlyTheirSavesSelected)
@@ -276,7 +365,7 @@ TEST(RowIndexFindsTheOneRowOfATitleAndDescription)
         stub_fs_set_read_cap(cap);
         // The description is escaped in the index; the XMB's has the line break itself.
         char *found =
-            row_index_find("Game BLES00099", "Sub\tBLES00099-SLOT19\n01/11/2026", nullptr);
+            row_index_find(kRows, "Game BLES00099", "Sub\tBLES00099-SLOT19\n01/11/2026", nullptr);
         CHECK(found != nullptr &&
               std::string(found).find("\tBLES00099-SLOT19\t") != std::string::npos);
         if (found != nullptr)
@@ -284,15 +373,15 @@ TEST(RowIndexFindsTheOneRowOfATitleAndDescription)
             vsh_delete(found);
         }
         // A hundred game rows alike.
-        found = row_index_find("Game", "info", nullptr);
+        found = row_index_find(kRows, "Game", "info", nullptr);
         CHECK(found == nullptr);
     }
     files.Put(kRows, SaveRecord("BLES00001-A", "Same", "1 KB") +
                          SaveRecord("BLES00001-B", "Same", "1 KB"));
     // Two rows alike tell nothing apart.
-    CHECK(row_index_find("Game BLES00001", "Same\n01/11/2026", nullptr) == nullptr);
+    CHECK(row_index_find(kRows, "Game BLES00001", "Same\n01/11/2026", nullptr) == nullptr);
     files.Put(kRows, "G\tg\tBLES00001\tOne\tOne info\t1\n");
-    char *game = row_index_find("One", "One info", nullptr);
+    char *game = row_index_find(kRows, "One", "One info", nullptr);
     CHECK(game != nullptr && std::string(game) == "G\tg\tBLES00001\tOne\tOne info\t1");
     if (game != nullptr)
     {
@@ -313,19 +402,19 @@ TEST(RowsAlikeAreToldApartByTheFocusedRowsKeyOrNotAtAll)
     };
     files.Put(kRows, record("csu_save_0", "BLES00001-A") + record("csu_save_1", "BLES00001-B") +
                          record("csu_save_2", "BLES00001-C"));
-    CHECK(row_index_find("Game", line.c_str(), nullptr) == nullptr);
-    char *found = row_index_find("Game", line.c_str(), "csu_save_1");
+    CHECK(row_index_find(kRows, "Game", line.c_str(), nullptr) == nullptr);
+    char *found = row_index_find(kRows, "Game", line.c_str(), "csu_save_1");
     CHECK(found != nullptr && std::string(found).find("\tBLES00001-B\t") != std::string::npos);
     if (found != nullptr)
     {
         vsh_delete(found);
     }
-    CHECK(row_index_find("Game", line.c_str(), "csu_save_9") == nullptr);
+    CHECK(row_index_find(kRows, "Game", line.c_str(), "csu_save_9") == nullptr);
     // A key two rows share still tells nothing apart.
     files.Put(kRows, record("csu_save_0", "BLES00001-A") + record("csu_save_0", "BLES00001-B"));
-    CHECK(row_index_find("Game", line.c_str(), "csu_save_0") == nullptr);
+    CHECK(row_index_find(kRows, "Game", line.c_str(), "csu_save_0") == nullptr);
     files.Put(kRows, record("csu_save_0", "BLES00001-A"));
-    found = row_index_find("Game", line.c_str(), nullptr);
+    found = row_index_find(kRows, "Game", line.c_str(), nullptr);
     CHECK(found != nullptr);
     if (found != nullptr)
     {
@@ -337,8 +426,8 @@ TEST(RowsAlikeAreToldApartByTheFocusedRowsKeyOrNotAtAll)
 TEST(ListRowKeyIsTheKeyAtTheRowsPlaceInItsViewOrInItsFoldersView)
 {
     const ConsoleFiles files;
-    const std::string saves = std::string(kLists) + "csu_saves.xml";
-    const std::string games = std::string(kLists) + "csu_ga_tt.xml";
+    const std::string saves = std::string(kLists) + "SAVES.XML";
+    const std::string games = std::string(kLists) + "GA_TT.XML";
     files.Put(saves,
               "<XMBML version=\"1.0\">\n\t<View id=\"csu_saves_view\">\n\t\t<Attributes>\n"
               "\t\t\t<Table key=\"csu_game_0\">\n\t\t\t</Table>\n\t\t</Attributes>\n"

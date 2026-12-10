@@ -85,6 +85,7 @@ set(shared_sources
     common/row_texts.c
     common/save_batch.c
     common/traced_code.c
+    common/user_lists.c
     common/utf8.c
     common/widget_look.c
     common/widget_text.c
@@ -118,6 +119,7 @@ add_executable(csu-launcher
     launcher/source/explore_query.c
     launcher/source/explore_command_wait.c
     launcher/source/list_files.c
+    launcher/source/folder_owner.c
     launcher/source/list_switch.c
     launcher/source/save_register.c
     launcher/source/content_info.c
@@ -141,7 +143,8 @@ add_executable(csu-launcher
     launcher/source/proxy_forward_rule.c
     ${shared_sources})
 target_link_libraries(csu-launcher PRIVATE paf_stub vshtask_stub allocator_stub vshcommon_stub
-                                            vshmain_ext_stub vshmain_stub fs_stub sys_net_stub lv2)
+                                            vshmain_ext_stub vshmain_stub xsetting_stub fs_stub
+                                            sys_net_stub lv2)
 csu_sprx(csu-launcher csu_launcher)
 
 add_executable(csu-menu

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The row index and a view's file are read a line at a time (file_lines.h), twice: once to count
-// the saves kept and their texts' bytes, once to copy them into a batch of exactly that size.
+// the saves kept and their texts' bytes, once to copy them into a batch of exactly that size. Both
+// are the logged-in user's (user_lists.h); a view's file holds every view of its sort, of which
+// only the view's own lines are read.
 #include "save_batch.h"
 
 #include <stddef.h>
@@ -11,13 +13,21 @@
 #include "csu_text.h"
 #include "row_record.h"
 #include "save_folder_name.h"
+#include "user_lists.h"
 #include "vsh_types.h"
+#include "xmb_view.h"
 
 // A row's save folder name in a view's file, as the app's XmbLists writes it.
 #define NAME_START "<Pair key=\"Ps3SaveData:Common.fileName\"><String>"
 #define NAME_START_BYTES (sizeof NAME_START - 1)
 #define NAME_END '<'
 #define NAME_BYTES (SAVE_FOLDER_NAME_MAX + 1)
+// Where a view starts, with its id and a quote after it, and where it ends, in a view's file.
+#define VIEW_START "<View id=\""
+#define VIEW_START_BYTES (sizeof VIEW_START - 1)
+#define VIEW_ID_END '"'
+#define VIEW_END "</View>"
+// Room for the path of the logged-in user's row index.
 // A megabyte's size line ends in this unit; every other is in KB (the app's SizeText).
 #define MEGABYTE_UNIT 'M'
 #define KILOBYTES_PER_MEGABYTE 1024
@@ -26,9 +36,17 @@
 // Not a place in a batch.
 #define NO_PLACE (-1)
 
+/** The view of a file whose lines a read takes, and whether the read is in it. */
+typedef struct
+{
+    const char *view_id;
+    uint8_t in_view;
+} view_section;
+
 /** A view's save folder names in the view's order, and their places sorted by name. */
 typedef struct
 {
+    view_section section;
     uint32_t count;
     uint32_t room;
     char (*names)[NAME_BYTES];
@@ -86,6 +104,37 @@ static uint32_t size_kilobytes(const char *size)
 }
 
 /**
+ * Follows a line of a view's file: a view's start or end, or a line of the view.
+ * @return 1 for a line of the section's view, between its start and its end
+ */
+static int line_in_view(view_section *section, const char *line, size_t length)
+{
+    const char *end = line + length;
+    const char *start = find_text(line, end, VIEW_START);
+    if (start != NULL)
+    {
+        const char *id = start + VIEW_START_BYTES;
+        const size_t id_length = csu_text_length(section->view_id);
+        section->in_view = (size_t)(end - id) > id_length &&
+                           csu_text_equals_n(id, id_length, section->view_id) &&
+                           id[id_length] == VIEW_ID_END;
+        return 0;
+    }
+    if (find_text(line, end, VIEW_END) != NULL)
+    {
+        section->in_view = 0;
+    }
+    return section->in_view;
+}
+
+/** What a count of a view's names is at. */
+typedef struct
+{
+    view_section section;
+    uint32_t count;
+} view_count;
+
+/**
  * The save folder name a line of a view's file holds, NUL-ended in place.
  * @return NULL when the line holds none; else the name, or "" when it is not one a save folder
  *         can have
@@ -112,27 +161,36 @@ static const char *line_name(char *line, size_t length)
 }
 
 /**
- * Counts a view file's names; a name no save folder can have stops the read, as does a line too
- * long to read (file_lines.h), which may hold a name the list shows.
+ * Counts the names of a view of its file; a name no save folder can have stops the read, as does a
+ * line too long to read (file_lines.h), which may hold a name the list shows.
  */
 static int count_name(char *line, size_t length, void *data)
 {
+    view_count *view = (view_count *)data;
     if (line == NULL)
     {
         return 0;
     }
+    if (!line_in_view(&view->section, line, length))
+    {
+        return 1;
+    }
     const char *name = line_name(line, length);
-    *(uint32_t *)data += name != NULL;
+    view->count += name != NULL;
     return name == NULL || name[0] != '\0';
 }
 
-/** Keeps a view file's names, in order; more than were counted means a changed file. */
+/** Keeps the names of a view of its file, in order; more than were counted means a changed file. */
 static int store_name(char *line, size_t length, void *data)
 {
     view_names *view = (view_names *)data;
     if (line == NULL)
     {
         return 0;
+    }
+    if (!line_in_view(&view->section, line, length))
+    {
+        return 1;
     }
     const char *name = line_name(line, length);
     if (name == NULL)
@@ -174,18 +232,21 @@ static void sort_by_name(view_names *view)
 static int read_view_names(const char *view_id, view_names *view)
 {
     char path[SAVE_BATCH_VIEW_FILE_BYTES];
-    uint32_t count = 0;
+    view_count counted = {{view_id, 0}, 0};
     if (save_batch_view_file(view_id, path, sizeof path) == 0 ||
-        !file_lines_read(path, count_name, &count) || count == 0)
+        !file_lines_read(path, count_name, &counted) || counted.count == 0)
     {
         return 0;
     }
+    const uint32_t count = counted.count;
     view->names = (char (*)[NAME_BYTES])vsh_new(count * (NAME_BYTES + sizeof(uint32_t)));
     if (view->names == NULL)
     {
         return 0;
     }
     view->by_name = (uint32_t *)(view->names + count);
+    view->section.view_id = view_id;
+    view->section.in_view = 0;
     view->room = count;
     view->count = 0;
     if (!file_lines_read(path, store_name, view) || view->count != count)
@@ -323,7 +384,9 @@ static int on_record(char *line, size_t length, void *data)
  */
 static save_batch *read_saves(index_pass *pass, uint32_t count, int none_kept)
 {
-    if (!file_lines_read(CSU_ROWS_FILE, on_record, pass))
+    char rows[USER_LISTS_ROWS_PATH_BYTES];
+    if (user_lists_path(CSU_ROWS_FILE_NAME, rows, sizeof rows) == 0 ||
+        !file_lines_read(rows, on_record, pass))
     {
         csu_log("row index not read");
         return NULL;
@@ -353,7 +416,7 @@ static save_batch *read_saves(index_pass *pass, uint32_t count, int none_kept)
     pass->text = bytes + saves_bytes;
     pass->text_end = pass->text + pass->text_bytes;
     pass->kept = 0;
-    if (count > 0 && (!file_lines_read(CSU_ROWS_FILE, on_record, pass) || pass->kept != count))
+    if (count > 0 && (!file_lines_read(rows, on_record, pass) || pass->kept != count))
     {
         csu_log("row index changed");
         vsh_delete(batch);
@@ -402,12 +465,18 @@ size_t save_batch_view_id(char sort, const char *game_id, char *view_id, size_t 
 
 size_t save_batch_view_file(const char *view_id, char *path, size_t room)
 {
-    size_t length = csu_text_append(path, 0, room, CSU_LIST_DIR);
-    length = csu_text_append(path, length, room, view_id);
-    length = csu_text_append(path, length, room, CSU_LIST_SUFFIX);
-    const size_t whole =
-        csu_text_length(CSU_LIST_DIR) + csu_text_length(view_id) + csu_text_length(CSU_LIST_SUFFIX);
-    return length == whole ? length : 0;
+    const size_t stem = sizeof CSU_SELECT_VIEW_STEM - 1;
+    if (!csu_text_starts_with(view_id, CSU_SELECT_VIEW_STEM, NULL) ||
+        !xmb_view_is_sort(view_id[stem]))
+    {
+        return 0;
+    }
+    const char letter[] = {xmb_view_file_letter(view_id[stem]), '\0'};
+    char name[sizeof CSU_SELECT_LIST_STEM + 1 + sizeof CSU_LIST_SUFFIX];
+    size_t length = csu_text_append(name, 0, sizeof name, CSU_SELECT_LIST_STEM);
+    length = csu_text_append(name, length, sizeof name, letter);
+    csu_text_append(name, length, sizeof name, CSU_LIST_SUFFIX);
+    return user_lists_path(name, path, room);
 }
 
 save_batch *save_batch_of_view(const char *view_id)
@@ -530,6 +599,10 @@ static int on_texts_record(char *line, size_t length, void *data)
 int save_batch_read_texts(const char *name, save_texts_handler handler, void *data)
 {
     texts_search search = {name, handler, data, 0};
-    file_lines_read(CSU_ROWS_FILE, on_texts_record, &search);
+    char rows[USER_LISTS_ROWS_PATH_BYTES];
+    if (user_lists_path(CSU_ROWS_FILE_NAME, rows, sizeof rows) > 0)
+    {
+        file_lines_read(rows, on_texts_record, &search);
+    }
     return search.found;
 }

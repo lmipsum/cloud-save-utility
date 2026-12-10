@@ -105,10 +105,10 @@ static void free_unless(char *copy, const char *kept)
     }
 }
 
-char *row_index_find(const char *title, const char *info, const char *key)
+char *row_index_find(const char *rows, const char *title, const char *info, const char *key)
 {
     index_search search = {title, info, key, 0, 0, NULL, NULL};
-    const int read = file_lines_read(CSU_ROWS_FILE, on_record, &search);
+    const int read = file_lines_read(rows, on_record, &search);
     if (!read)
     {
         csu_log("no row index");

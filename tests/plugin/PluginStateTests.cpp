@@ -11,9 +11,11 @@ extern "C"
 #include "batch_ended.h"
 #include "destination.h"
 #include "focus_settle.h"
+#include "folder_owner.h"
 #include "game_front_rule.h"
 #include "group_icon.h"
 #include "heap_address.h"
+#include "list_files.h"
 #include "local_saves.h"
 #include "menu_rows.h"
 #include "menu_target.h"
@@ -27,6 +29,7 @@ extern "C"
 #include "sdu_queries.h"
 #include "sdu_menu.h"
 #include "upload_query.h"
+#include "user_lists.h"
 #include "utf8.h"
 #include "vsh_types.h"
 }
@@ -37,6 +40,7 @@ extern "C"
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -433,11 +437,11 @@ TEST(RowIndexLineTooLongIsSkippedAndAnEmptyKindIsNoRecord)
     {
         save_batch_free(game);
     }
-    char *found = row_index_find("Game", "01/11/2026  1 KB", nullptr);
+    char *found = row_index_find(kRows, "Game", "01/11/2026  1 KB", nullptr);
     // The two saves alike: no one row.
     CHECK(found == nullptr);
     files.Put(kRows, tooLong + "G\tg\tBLES00001\tOne\tOne info\t1\n");
-    found = row_index_find("One", "One info", nullptr);
+    found = row_index_find(kRows, "One", "One info", nullptr);
     CHECK(found != nullptr);
     if (found != nullptr)
     {
@@ -445,9 +449,10 @@ TEST(RowIndexLineTooLongIsSkippedAndAnEmptyKindIsNoRecord)
     }
     // A view whose line is too long to read may hide a name its list shows: refused.
     files.Put(kRows, Record("S", "BLES00001-A", "BLES00001"));
-    files.Put(std::string(kLists) + "csu_select_d.xml",
+    files.Put(std::string(kLists) + "SELECT_D.XML",
+              "\t<View id=\"csu_select_d\">\n"
               "<Pair key=\"Ps3SaveData:Common.fileName\"><String>BLES00001-A</String></Pair>\n" +
-                  std::string(5000, ' ') + "\n");
+                  std::string(5000, ' ') + "\n\t</View>\n");
     CHECK(save_batch_of_view("csu_select_d") == nullptr);
     CHECK(files.LeftNothing());
 }
@@ -865,8 +870,7 @@ TEST(TheAppsCopiesShowNoPlayStationPlusMark)
 
 TEST(TheAppsLocalStorageIsToldFromTheSystemsSavedDataUtilityByItsLists)
 {
-    CHECK(sdu_menu_list_of("xmb://localhost" CSU_LIST_DIR "csu_folder.xml"
-                           "#csu_folder_view.csu_folder") == SDU_MENU_LIST_INSTANCE);
+    CHECK(sdu_menu_list_of("xmb://localhost" CSU_FOLDER_LIST) == SDU_MENU_LIST_INSTANCE);
     // The Saved Data Utility's own Online Storage is one of its lists, as its queries are.
     CHECK(sdu_menu_list_of("xmb://localhost/%flash/xmb/category_game.xml#seg_sdplus") ==
           SDU_MENU_LIST_QUERY);
@@ -875,8 +879,9 @@ TEST(TheAppsLocalStorageIsToldFromTheSystemsSavedDataUtilityByItsLists)
     // The Game column's own list, above the system's Saved Data Utility, and the app's others.
     CHECK(sdu_menu_list_of("xmb://localhost/%flash/xmb/category_game.xml#root") ==
           SDU_MENU_LIST_OTHER);
-    CHECK(sdu_menu_list_of("xmb://localhost" CSU_LIST_DIR "csu_menu.xml"
-                           "#csu_menu_view") == SDU_MENU_LIST_OTHER);
+    CHECK(sdu_menu_list_of(
+              (std::string("xmb://localhost") + kLists + "MENU.XML#csu_menu_view").c_str()) ==
+          SDU_MENU_LIST_OTHER);
 }
 
 TEST(ACopysTargetIsAnLRecordOfPlainFieldsOrNone)
@@ -1062,4 +1067,114 @@ TEST(TheLauncherKeepsQuietOnlyWhileAnotherGameThanTheAppIsInFront)
     // A title ID that only starts as the app's is another game's.
     CHECK_EQUAL(int(GAME_FRONT_XMB), int(game_front_step(&watch, 0, nullptr, app)));
     CHECK_EQUAL(int(GAME_FRONT_OTHER), int(game_front_step(&watch, 2, "CSUT000012", app)));
+}
+
+namespace
+{
+/** The folder row's own file, its folder's source in the given list folder. */
+std::string FolderFile(const std::string &folder)
+{
+    return "<XMBML version=\"1.0\">\n\t<View id=\"" CSU_FOLDER_VIEW "\">\n\t\t<Items>\n"
+           "\t\t\t<Query class=\"type:x-xmb/folder-pixmap\" key=\"" CSU_FOLDER_KEY "\" src=\""
+           "xmb://localhost" +
+           folder + CSU_MENU_LIST_FILE "#csu_menu_view\"/>\n\t\t</Items>\n\t</View>\n</XMBML>\n";
+}
+
+/** The folder file pointed as the launcher points it, and whether it changed. */
+std::pair<std::string, int> Pointed(const std::string &folder, const char *user, int hasMenu)
+{
+    std::string text = FolderFile(folder);
+    const int changed = folder_owner_point(&text[0], user, hasMenu);
+    return {text, changed};
+}
+} // namespace
+
+TEST(TheFolderRowOpensTheLoggedInUsersMenuOrTheSignedOutOneWhenTheUserHasNone)
+{
+    const std::string own = kLists;
+    const std::string other = "/dev_hdd0/home/00000002/savedata/" CSU_USER_SAVE_FOLDER "/";
+    // Left at another user's lists: the logged-in user's, once they have a menu.
+    CHECK(Pointed(other, own.c_str(), 1) == std::make_pair(FolderFile(own), 1));
+    // A user with no lists gets the signed-out ones, from another user's or their own.
+    CHECK(Pointed(other, own.c_str(), 0) == std::make_pair(FolderFile(CSU_SIGNED_OUT_DIR), 1));
+    CHECK(Pointed(own, own.c_str(), 0) == std::make_pair(FolderFile(CSU_SIGNED_OUT_DIR), 1));
+    // From the signed-out lists to the user's, once the user signed in.
+    CHECK(Pointed(CSU_SIGNED_OUT_DIR, own.c_str(), 1) == std::make_pair(FolderFile(own), 1));
+    // Already right: no write.
+    CHECK(Pointed(own, own.c_str(), 1) == std::make_pair(FolderFile(own), 0));
+    CHECK(Pointed(CSU_SIGNED_OUT_DIR, "", 0) == std::make_pair(FolderFile(CSU_SIGNED_OUT_DIR), 0));
+    // No user known: the signed-out lists.
+    CHECK(Pointed(own, "", 1) == std::make_pair(FolderFile(CSU_SIGNED_OUT_DIR), 1));
+    // A source in no list folder, or no source at all, is left as it is.
+    std::string elsewhere = FolderFile("/dev_hdd0/tmp/");
+    CHECK(!folder_owner_point(&elsewhere[0], own.c_str(), 1) &&
+          elsewhere == FolderFile("/dev_hdd0/tmp/"));
+    std::string none = "<XMBML/>";
+    CHECK(!folder_owner_point(&none[0], own.c_str(), 1) && none == "<XMBML/>");
+}
+
+TEST(AUsersListFolderIsInTheUsersSaveOfTheApps)
+{
+    char folder[USER_LISTS_DIR_BYTES];
+    CHECK(user_lists_directory_of(1, folder) && std::string(folder) == kLists);
+    CHECK(user_lists_directory_of(99999999, folder) &&
+          std::string(folder) == "/dev_hdd0/home/99999999/savedata/" CSU_USER_SAVE_FOLDER "/");
+    CHECK(!user_lists_directory_of(0, folder));
+    CHECK(!user_lists_directory_of(-1, folder));
+    CHECK(!user_lists_directory_of(100000000, folder));
+    char path[USER_LISTS_DIR_BYTES + 16];
+    stub_set_user(12);
+    CHECK_EQUAL(std::string("/dev_hdd0/home/00000012/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML"),
+                std::string(path, user_lists_path("MENU.XML", path, sizeof path)));
+    CHECK_EQUAL(std::size_t(0), user_lists_path("MENU.XML", path, USER_LISTS_DIR_BYTES));
+    stub_set_user(0);
+    CHECK_EQUAL(std::size_t(0), user_lists_path("MENU.XML", path, sizeof path));
+    stub_set_user(1);
+}
+
+TEST(AListsFolderAndItsFilesAreTheFolderItIsIn)
+{
+    const std::string url = std::string("xmb://localhost") + kLists + "SA_TA.XML#csu_saves_view";
+    CHECK_EQUAL(std::string("xmb://localhost").size() + std::strlen(kLists),
+                list_file_folder(url.c_str()));
+    char path[USER_LISTS_DIR_BYTES + 16];
+    CHECK_EQUAL(std::string(kLists) + "ROWS.TXT",
+                std::string(path, list_file_path(url.c_str(), "ROWS.TXT", path, sizeof path)));
+    CHECK_EQUAL(std::size_t(0), list_file_path(url.c_str(), "ROWS.TXT", path, 20));
+    CHECK_EQUAL(std::size_t(0), list_file_folder("xmb://localhost/dev_hdd0/tmp/SA_TA.XML#v"));
+    CHECK_EQUAL(std::size_t(0),
+                list_file_path("xcb://localhost/query?x", "ROWS.TXT", path, sizeof path));
+}
+
+TEST(TheAppsOwnSaveIsNoneOfTheSavesToChooseFrom)
+{
+    const ConsoleFiles files;
+    const std::string savedata = "/dev_hdd0/home/00000001/savedata";
+    PutSave(files, savedata, "BLES00001-OPEN", Sfo("Game One", 0), 1);
+    PutSave(files, savedata, CSU_USER_SAVE_FOLDER, Sfo("Cloud Save Utility", 1), 1);
+    save_batch *batch = local_saves_of(savedata.c_str());
+    CHECK(batch != nullptr && batch->count == 1 &&
+          std::string(batch->saves[0].name) == "BLES00001-OPEN");
+    if (batch != nullptr)
+    {
+        save_batch_free(batch);
+    }
+    CHECK(local_saves_of_save(savedata.c_str(), CSU_USER_SAVE_FOLDER) == nullptr);
+    CHECK(files.LeftNothing());
+}
+
+TEST(TheFolderRowsFileIsLookedAtAgainOnceTheUserOrTheUsersMenuChanged)
+{
+    const folder_owner_seen first = FOLDER_OWNER_NOT_SEEN;
+    // Before the first look, any user is new, known or not, with a menu or not.
+    CHECK(folder_owner_changed(&first, 1, 1) && folder_owner_changed(&first, 1, 0) &&
+          folder_owner_changed(&first, 0, 0));
+    const folder_owner_seen seen = {1, 0};
+    CHECK(!folder_owner_changed(&seen, 1, 0));
+    // The user's menu appeared, as the app wrote the lists, or another user logged in.
+    CHECK(folder_owner_changed(&seen, 1, 1));
+    CHECK(folder_owner_changed(&seen, 2, 0));
+    // The menu went, as the user signed out.
+    const folder_owner_seen signedIn = {1, 1};
+    CHECK(folder_owner_changed(&signedIn, 1, 0));
 }

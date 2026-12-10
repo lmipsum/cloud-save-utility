@@ -38,6 +38,18 @@ std::string AsideFolder(const std::string &workDirectory, const std::string &nam
     return workDirectory + "/" + name + kAsideSuffix;
 }
 
+/** Whether a save is the app's own, which only the system's save API writes. */
+bool IsAppsSave(const std::string &name)
+{
+    const bool apps = save_folder_is_apps(name.data(), name.size()) != 0;
+    if (apps)
+    {
+        debugPrintf("SaveArchives: %s is the app's own save, which no archive replaces\n",
+                    name.c_str());
+    }
+    return apps;
+}
+
 /**
  * Whether a name ends in a suffix that follows something.
  * @param name the name; receives what comes before the suffix when it ends in it
@@ -69,8 +81,9 @@ void CleanUpSaveWrites(LocalStorage &storage, const std::string &savedata,
         else if (CutSuffix(name, kAsideSuffix))
         {
             const std::string folder = savedata + "/" + name;
-            // Only a save folder's own name goes into the savedata.
-            const bool restorable = save_folder_name_valid(name.data(), name.size()) != 0;
+            // Only a save folder's own name goes into the savedata, never the app's own save.
+            const bool restorable = save_folder_name_valid(name.data(), name.size()) &&
+                                    !save_folder_is_apps(name.data(), name.size());
             const bool restored =
                 restorable && !FileExists(storage, folder) && storage.Rename(path, folder);
             debugPrintf("CleanUpSaveWrites: %s %s\n", name.c_str(),
@@ -249,6 +262,11 @@ Downloaded SaveArchives::Download(const std::string &name, const CloudSave &clou
 bool SaveArchives::WriteOwn(const std::string &name, const CloudSave &cloudSave,
                             FetchedArchive &fetched)
 {
+    if (IsAppsSave(name))
+    {
+        m_storage.Remove(fetched.path);
+        return false;
+    }
     const std::string written = WrittenFolder(m_workDirectory, name);
     const std::string folder = m_savedata + "/" + name;
     m_storage.MakeDirectory(written);
@@ -294,6 +312,10 @@ bool SaveArchives::PutInPlace(const std::string &written, const std::string &fol
 Copied SaveArchives::Copy(const std::string &name, const CloudSave &cloudSave,
                           const CopyPlace &place)
 {
+    if (IsAppsSave(name))
+    {
+        return Copied::NotAllowed;
+    }
     // The plugin refuses such a copy before the app starts; a folder made since is refused here.
     FileStatus there;
     if (m_storage.Status(place.savedata + "/" + name, there))

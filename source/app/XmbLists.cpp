@@ -11,6 +11,7 @@
 #include "save_folder_name.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <functional>
 #include <iterator>
@@ -83,6 +84,11 @@ const char kSelectTitle[] = "Ps3SaveData:Common.title";
 const char kSelectSubtitle[] = "Ps3SaveData:Ps3SaveData.subTitle";
 const char kSelectDirectory[] = "Ps3SaveData:Common.dirPath";
 const char kSelectName[] = "Ps3SaveData:Common.fileName";
+// The rows' keys and the actions their scripts leave.
+const XmbScript kSignInScript{"csu_signin", xmbSignIn};
+const XmbScript kSyncScript{"csu_sync", xmbSync};
+const XmbScript kSignOutScript{"csu_signout", xmbSignOut};
+const XmbScript kUninstallScript{"csu_uninstall", xmbUninstall};
 // The rows' index: what tells a game's row from a save's, and what separates the fields.
 const char kGameRecord[] = "G";
 const char kCloudRecord[] = "C";
@@ -107,13 +113,27 @@ char GroupLetter(XmbGroup group)
     return kGroupLetters[static_cast<std::size_t>(group)];
 }
 
+/** A view's letter as a file's name has it, by the plugins' rule (xmb_view_file_letter()). */
+char FileLetter(char letter)
+{
+    return static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+}
+
 /**
  * A variant's name: its stem, the view's letters and the suffix, which make it as long as the file
  * of the lists' own name.
  */
 std::string VariantName(const char *stem, XmbSort sort, XmbGroup group)
 {
-    return stem + std::string(1, SortLetter(sort)) + GroupLetter(group) + CSU_LIST_SUFFIX;
+    return stem + std::string(1, FileLetter(SortLetter(sort))) + FileLetter(GroupLetter(group)) +
+           CSU_LIST_SUFFIX;
+}
+
+/** Whether a text ends with another. */
+bool EndsWith(const std::string &text, const std::string &end)
+{
+    return text.size() >= end.size() &&
+           text.compare(text.size() - end.size(), end.size(), end) == 0;
 }
 
 /** A text as an XML attribute or element holds it. */
@@ -162,10 +182,11 @@ std::string IconPair(const std::string &file, const char *systemIcon)
     return file.empty() ? Pair("icon_rsc", systemIcon) : Pair("icon", file);
 }
 
-/** Where the XMB reads a view of a list file. */
-std::string ViewSource(const XmbPlace &place, const std::string &file, const std::string &view)
+/** Where the XMB reads a view of a list file in a folder. */
+std::string ViewSource(const std::string &directory, const std::string &file,
+                       const std::string &view)
 {
-    return "xmb://localhost" + place.directory + file + "#" + view;
+    return CSU_XMB_URL_HOST + directory + file + "#" + view;
 }
 
 /** The pairs that make a row run its script, through idle_plugin: webMAN MOD's proxy or the app's.
@@ -222,38 +243,33 @@ struct MenuRows
     std::string actionItems;
 };
 
-/**
- * The menu's rows.
- * @param scripts receives the scripts of the rows that act
- */
+/** The menu's rows; the account is shown under the sign-out row. */
 MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool rowsRun,
-                      const std::string &freeSpace, std::vector<XmbScript> &scripts)
+                      const std::string &freeSpace, const std::string &account)
 {
     MenuRows rows{std::string(), signedIn, std::string(), std::string()};
     // A row's title is a system text, but the uninstall row's; its description, when it has one, is
     // the app's own.
-    const auto addAction = [&](const char *key, const char *icon, const std::string &titlePair,
-                               const char *info, const char *action)
+    const auto addAction = [&](const XmbScript &script, const char *icon,
+                               const std::string &titlePair, const std::string &info)
     {
         if (!rowsRun)
         {
             return;
         }
-        const std::string described = info != nullptr ? Pair("info", info) : std::string();
-        rows.tables +=
-            Table(key, Pair("icon_rsc", icon) + titlePair + described + ActionPairs(place, key));
-        rows.actionItems += ActionItem(key);
-        scripts.push_back(XmbScript{key, action});
+        const std::string described = info.empty() ? std::string() : Pair("info", info);
+        rows.tables += Table(script.key, Pair("icon_rsc", icon) + titlePair + described +
+                                             ActionPairs(place, script.key));
+        rows.actionItems += ActionItem(script.key);
     };
     // Last, signed in or not, as nothing of the cloud is needed to take the app off the console.
     const auto addUninstall = [&]()
     {
-        addAction("csu_uninstall", kUninstallIcon, Pair("title", kUninstallTitle), kUninstallInfo,
-                  xmbUninstall);
+        addAction(kUninstallScript, kUninstallIcon, Pair("title", kUninstallTitle), kUninstallInfo);
     };
     if (!signedIn)
     {
-        addAction("csu_signin", kAccountIcon, Pair("title_rsc", kSignInRsc), nullptr, xmbSignIn);
+        addAction(kSignInScript, kAccountIcon, Pair("title_rsc", kSignInRsc), std::string());
         addUninstall();
         return rows;
     }
@@ -264,8 +280,9 @@ MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool rowsRun,
     // gives its save rows' Options menu the app's copies to the cloud (plugin/launcher sdu_hook.h).
     rows.tables += Table(kLocalKey, Pair("title", kLocalTitle) + SavedDataUtilityPairs());
     rows.localItem = SavedDataUtilityItem(kLocalKey);
-    addAction("csu_sync", kSyncIcon, Pair("title_rsc", kSyncRsc), kSyncInfo, xmbSync);
-    addAction("csu_signout", kAccountIcon, Pair("title_rsc", kSignOutRsc), nullptr, xmbSignOut);
+    addAction(kSyncScript, kSyncIcon, Pair("title_rsc", kSyncRsc), kSyncInfo);
+    addAction(kSignOutScript, kAccountIcon, Pair("title_rsc", kSignOutRsc),
+              CutText(account, kInfoMaxBytes));
     addUninstall();
     return rows;
 }
@@ -273,9 +290,9 @@ MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool rowsRun,
 /** The menu's file, whose folder of the saves in the cloud opens a file of them. */
 std::string MenuDocument(const XmbPlace &place, const MenuRows &rows, const std::string &savesFile)
 {
-    const std::string cloud = rows.cloud
-                                  ? FolderItem(kCloudKey, ViewSource(place, savesFile, kSavesView))
-                                  : std::string();
+    const std::string cloud =
+        rows.cloud ? FolderItem(kCloudKey, ViewSource(place.directory, savesFile, kSavesView))
+                   : std::string();
     return Document(View(kMenuView, rows.tables, cloud + rows.localItem + rows.actionItems));
 }
 
@@ -410,15 +427,16 @@ std::string SavesDocument(const XmbPlace &place, const std::vector<GameRow> &gam
             Table(game.key, IconPair(FolderIcon(Sorted(game.saves, view.sort)), kDownloadedIcon) +
                                 Pair("title", CutText(game.game->title, kTitleMaxBytes)) +
                                 Pair("info", CutText(GameInfo(*game.game), kInfoMaxBytes)));
-        items += FolderItem(game.key, ViewSource(place, gamesFile, game.key + kGameViewSuffix));
+        items += FolderItem(game.key,
+                            ViewSource(place.directory, gamesFile, game.key + kGameViewSuffix));
     }
     return Document(View(kSavesView, tables, items));
 }
 
 /**
  * The folder the selection's row loads the save's icon from. A save that shows no icon of its own
- * names the lists' folder, which holds no save, so the row shows the system's image; the icon of a
- * save only in the cloud is never fetched for it.
+ * names the shared lists' folder, which holds no ICON0.PNG, as the user's save does, so the row
+ * shows the system's image; the icon of a save only in the cloud is never fetched for it.
  */
 std::string SelectIconDirectory(const XmbPlace &place, const XmbSave &save)
 {
@@ -429,7 +447,7 @@ std::string SelectIconDirectory(const XmbPlace &place, const XmbSave &save)
     {
         return save.icon.substr(0, save.icon.size() - inSaveFolder.size());
     }
-    return WithoutTrailingSlash(place.directory);
+    return WithoutTrailingSlash(place.sharedDirectory);
 }
 
 /**
@@ -461,8 +479,8 @@ std::string SelectView(const XmbPlace &place, const std::string &id,
 }
 
 /**
- * The files of the saves to choose several from, a view each: all saves, and each game's, in
- * every sort. A file per view, so that the plugin reads only the one it shows.
+ * The files of the saves to choose several from, a file a sort: the view of all saves, then each
+ * game's. The plugin reads only the view it shows of the file.
  */
 void AddSelectFiles(const XmbPlace &place, const std::vector<GameRow> &games,
                     const std::function<void(const std::string &, const std::string &)> &add)
@@ -475,19 +493,19 @@ void AddSelectFiles(const XmbPlace &place, const std::vector<GameRow> &games,
     for (const XmbSort sort : kSorts)
     {
         const std::string view = XmbSelectView(sort);
-        add(view + CSU_LIST_SUFFIX, Document(SelectView(place, view, Sorted(all, sort))));
+        std::string views = SelectView(place, view, Sorted(all, sort));
         for (const GameRow &game : games)
         {
-            // The game's ID names a file; one no save folder name could start with names none.
+            // The game's ID names a view; one no save folder name could start with names none.
             const std::string &titleId = game.game->titleId;
             if (!save_folder_name_valid(titleId.data(), titleId.size()))
             {
                 continue;
             }
             const std::string gameView = XmbSelectView(sort, titleId);
-            add(gameView + CSU_LIST_SUFFIX,
-                Document(SelectView(place, gameView, Sorted(game.saves, sort))));
+            views += SelectView(place, gameView, Sorted(game.saves, sort));
         }
+        add(XmbSelectFile(sort), Document(views));
     }
 }
 
@@ -629,24 +647,26 @@ std::string XmbGamesVariant(XmbSort sort)
     return VariantName(CSU_GAMES_LIST_STEM, sort, XmbGroup::ByTitle);
 }
 
+bool IsXmbListFile(const std::string &name)
+{
+    return EndsWith(name, CSU_LIST_SUFFIX) || name == xmbRowsFile;
+}
+
 std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
                                        const XmbLists &lists)
 {
-    // The names the lists make in a view's or a game's turn; the rest are the same in every lists.
+    // The names the lists make in a view's turn; the rest are the same in every lists.
     const char *const stems[] = {CSU_MENU_LIST_STEM, CSU_SAVES_LIST_STEM, CSU_GAMES_LIST_STEM,
-                                 CSU_SELECT_VIEW_STEM};
-    const std::string suffix(CSU_LIST_SUFFIX);
+                                 CSU_SELECT_LIST_STEM};
     std::vector<std::string> stale;
     for (const std::string &name : present)
     {
-        const bool listFile = name.size() > suffix.size() &&
-                              name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
         const bool ours = std::any_of(std::begin(stems), std::end(stems), [&name](const char *stem)
                                       { return name.compare(0, std::strlen(stem), stem) == 0; });
         const bool current =
             std::any_of(lists.files.begin(), lists.files.end(),
                         [&name](const XmbFile &file) { return file.name == name; });
-        if (listFile && ours && !current)
+        if (EndsWith(name, CSU_LIST_SUFFIX) && ours && !current)
         {
             stale.push_back(name);
         }
@@ -660,12 +680,22 @@ std::string XmbSelectView(XmbSort sort, const std::string &titleId)
     return titleId.empty() ? all : all + CSU_SELECT_GAME_SEPARATOR + titleId;
 }
 
+std::string XmbSelectFile(XmbSort sort)
+{
+    return CSU_SELECT_LIST_STEM + std::string(1, FileLetter(SortLetter(sort))) + CSU_LIST_SUFFIX;
+}
+
+std::vector<XmbScript> XmbScripts()
+{
+    return {kSignInScript, kSyncScript, kSignOutScript, kUninstallScript};
+}
+
 XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool rowsRun,
                       const std::string &freeSpace, const std::vector<XmbGame> &games,
                       const XmbView &chosen, const std::string &account)
 {
     XmbLists lists;
-    const MenuRows menu = MakeMenuRows(place, signedIn, rowsRun, freeSpace, lists.scripts);
+    const MenuRows menu = MakeMenuRows(place, signedIn, rowsRun, freeSpace, account);
     const std::vector<GameRow> rows = signedIn ? KeyRows(games) : std::vector<GameRow>();
     // A file comes after those it opens, so the XMB never opens one that is not written yet.
     const auto add = [&lists](const std::string &name, const std::string &content)
@@ -686,14 +716,6 @@ XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool rowsRun,
     add(xmbGamesFile, GamesDocument(rows, chosen.sort));
     add(xmbSavesFile, SavesDocument(place, rows, chosen, xmbGamesFile));
     add(xmbMenuFile, MenuDocument(place, menu, xmbSavesFile));
-    add(xmbFolderFile,
-        Document(View(
-            CSU_FOLDER_VIEW,
-            Table(CSU_FOLDER_KEY,
-                  Pair("icon", place.folderIcon) + Pair("title", kFolderTitle) +
-                      (signedIn && !account.empty() ? Pair("info", CutText(account, kInfoMaxBytes))
-                                                    : std::string())),
-            FolderItem(CSU_FOLDER_KEY, ViewSource(place, xmbMenuFile, kMenuView)))));
     AddSelectFiles(place, rows, add);
     add(xmbRowsFile, (menu.cloud ? CloudIndexLine(freeSpace) : std::string()) + RowsIndex(rows));
     return lists;
@@ -709,9 +731,18 @@ std::string XmbScriptText(const XmbPlace &place, const XmbScript &script)
            "\ndel " + place.launchRequest + "\nlogfile " + place.launchRequest + "\nlog launch\n";
 }
 
+std::string XmbFolderFile(const XmbPlace &place)
+{
+    return Document(
+        View(CSU_FOLDER_VIEW,
+             Table(CSU_FOLDER_KEY, Pair("icon", place.folderIcon) + Pair("title", kFolderTitle)),
+             FolderItem(CSU_FOLDER_KEY, ViewSource(place.directory, xmbMenuFile, kMenuView))));
+}
+
 std::string XmbCategoryEntry(const XmbPlace &place)
 {
-    return XmbCategoryElement(Escaped(ViewSource(place, xmbFolderFile, CSU_FOLDER_VIEW)));
+    return XmbCategoryElement(
+        Escaped(ViewSource(place.sharedDirectory, xmbFolderFile, CSU_FOLDER_VIEW)));
 }
 
 std::vector<XmbGame> XmbGames(SaveBrowser &browser, const LocalStorage &storage,

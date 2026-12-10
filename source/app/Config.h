@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "app/UserSave.h"
+
 #include <string>
 
-/** What the app keeps in config.json between runs: the sign-in and where the backup is. */
+/** The name of the user's sign-in in the user's save. */
+const char configFile[] = "CONFIG.DAT";
+
+/** What the app keeps of a user between runs: the sign-in and where the backup is. */
 struct Config
 {
     /** The Google refresh token; empty when nobody has signed in. */
@@ -13,16 +18,16 @@ struct Config
 };
 
 /**
- * Reads config.json, or its backup when config.json is missing or damaged.
- * @param directory where the files are
- * @param config receives the saved values; untouched when nothing can be read
- * @return false when neither file can be read
+ * Reads the user's sign-in from the user's save.
+ * @param save the user's save, loaded
+ * @param config receives the saved values; untouched when there are none
+ * @return false when the save has no sign-in, as when the user is signed out
  */
-bool LoadConfig(const std::string &directory, Config &config);
+bool LoadConfig(const UserSave &save, Config &config);
 
 /**
- * Saves config.json and its backup.
- * @param directory where the files go
+ * Stages the user's sign-in in the user's save; signed out, it stages its delete.
+ * @param save the user's save, which the caller commits
  * @param config the values to keep
  */
-void SaveConfig(const std::string &directory, const Config &config);
+void SaveConfig(UserSave &save, const Config &config);

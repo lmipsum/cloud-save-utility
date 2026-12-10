@@ -197,6 +197,16 @@ static int keep_save(saves_read *read, const char *name, const char *title, uint
 }
 
 /**
+ * Whether a folder's name is one of the user's saves: one a save folder can have, but not the
+ * app's own save, the user's sign-in and lists, which is never copied.
+ */
+static int user_save_name(const char *name)
+{
+    const size_t length = csu_text_length(name);
+    return save_folder_name_valid(name, length) && !save_folder_is_apps(name, length);
+}
+
+/**
  * Reads a save folder of the savedata folder as a save of the batch, with its size, its title and
  * its lock from its files.
  * @return 0 without room on the heap
@@ -207,7 +217,7 @@ static int read_one(saves_read *read, const char *savedata, const char *name,
     char folder[PATH_BYTES];
     char sfo[PATH_BYTES];
     folder_files files;
-    if (!save_folder_name_valid(name, csu_text_length(name)) || join(folder, savedata, name) == 0 ||
+    if (!user_save_name(name) || join(folder, savedata, name) == 0 ||
         join(sfo, folder, SFO_FILE) == 0 || !read_folder(folder, entries, &files))
     {
         return 1;
@@ -226,7 +236,7 @@ static int read_one(saves_read *read, const char *savedata, const char *name,
  */
 static int read_name(saves_read *read, const char *name)
 {
-    if (!save_folder_name_valid(name, csu_text_length(name)))
+    if (!user_save_name(name))
     {
         return 1;
     }

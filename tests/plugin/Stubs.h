@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The console's file calls and the VSH's allocator for the plugins' code on the PC, with what a
-// test needs to see: a console path such as /dev_hdd0/... is a file under a folder of the PC's,
-// reads can come in small parts, and the allocator counts its blocks and bytes.
+// The console's file calls, the VSH's allocator and its user settings for the plugins' code on the
+// PC, with what a test needs to see: a console path such as /dev_hdd0/... is a file under a folder
+// of the PC's, reads can come in small parts, the allocator counts its blocks and bytes, and the
+// logged-in user is the test's.
 
 #ifndef CSU_TEST_STUBS_H
 #define CSU_TEST_STUBS_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C"
@@ -33,6 +35,9 @@ extern "C"
 
     /** The most bytes the VSH's allocator had out at once since the last reset; resets it. */
     size_t stub_heap_take_peak(void);
+
+    /** The logged-in user's number, as the VSH's user settings tell it; 1 until set. */
+    void stub_set_user(int32_t user);
 
 #ifdef __cplusplus
 }

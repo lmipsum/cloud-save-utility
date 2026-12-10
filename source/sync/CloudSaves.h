@@ -49,7 +49,8 @@ std::string DescribeSave(const SaveTexts &texts);
 SaveTexts ReadDescription(const std::string &description);
 
 /**
- * The save archives in a cloud folder, by save name. Of two archives of one save the one the base
+ * The save archives in a cloud folder, by save name; an archive of the app's own save's name is
+ * none (save_folder_is_apps()). Of two archives of one save the one the base
  * names is taken, or else the one with the lower id, so every run takes the same. Two consoles
  * that each made an archive of a save before either saw the other's thus keep to their own,
  * rather than one silently overwriting the other's progress.

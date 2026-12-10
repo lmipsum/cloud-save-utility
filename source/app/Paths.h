@@ -14,11 +14,11 @@ static_assert(std::string_view(APP_ID) == CSU_APP_FOLDER,
 
 // The app's own files in its game data: a Google client of the user's own, which takes the place of
 // the published one; the note kept once the user was told the console lacks Cobra, so it is told
-// once; a folder per user (Profile.h); and a work folder per user, where saves' archives and save
-// folders wait while they move (SaveArchives.h).
+// once; and a work folder per user (Profile.h), where saves' archives and save folders wait while
+// they move (SaveArchives.h). A user's sign-in and sync state are in the user's save
+// (ConsoleSaveStore.h).
 #define USER_CLIENT_FILE CSU_DATA_DIR "client.json"
 #define COBRA_MISSING_TOLD CSU_DATA_DIR "cobra_missing.txt"
-#define PROFILES_DIR CSU_DATA_DIR "users/"
 #define WORK_DIR CSU_DATA_DIR "work/"
 
 #endif

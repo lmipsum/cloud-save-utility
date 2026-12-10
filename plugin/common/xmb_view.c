@@ -33,6 +33,16 @@ int xmb_view_is_group(char letter)
     return letter_in(letter, XMB_VIEW_GROUP_LETTERS);
 }
 
+char xmb_view_file_letter(char letter)
+{
+    return letter >= 'a' && letter <= 'z' ? (char)(letter - 'a' + 'A') : letter;
+}
+
+char xmb_view_letter_of_file(char letter)
+{
+    return letter >= 'A' && letter <= 'Z' ? (char)(letter - 'A' + 'a') : letter;
+}
+
 xmb_view xmb_view_read(void)
 {
     xmb_view view = {XMB_VIEW_SORT_LETTERS[0], XMB_VIEW_GROUP_LETTERS[0]};

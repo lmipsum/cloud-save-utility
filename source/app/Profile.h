@@ -14,7 +14,7 @@
 std::optional<std::string> FindLoggedInUser();
 
 /**
- * Makes a directory of the app's for one user, such as where it keeps the user's own files.
+ * Makes a directory of the app's for one user, such as the user's work folder.
  * @param storage the console's hard disk
  * @param parent the directory that holds one directory per user, ending in a slash
  * @param user the user's folder name under /dev_hdd0/home

@@ -17,8 +17,9 @@
 
 /**
  * The saves of a savedata folder in the folder's order, by their folders' names alone: every
- * folder of a name a save folder can have, none selected, each unseen until the selection list
- * shows it, without a title or a size, none locked yet.
+ * folder of a name a save folder can have but the app's own save (save_folder_is_apps), none
+ * selected, each unseen until the selection list shows it, without a title or a size, none locked
+ * yet.
  * @return NULL when the folder cannot be read or has no save
  */
 save_batch *local_saves_of(const char *savedata);
@@ -28,7 +29,7 @@ save_batch *local_saves_of(const char *savedata);
  * locked: the save of a Copy, which no list shows first. It cannot be copied, and is locked, when
  * its PARAM.SFO cannot be read as one (a broken save), when it has the attribute that forbids
  * copying it (CELL_SAVEDATA_ATTR_NODUPLICATE).
- * @return NULL when the folder has no save of the name
+ * @return NULL when the folder has no save of the name, or the name is the app's own save
  */
 save_batch *local_saves_of_save(const char *savedata, const char *name);
 

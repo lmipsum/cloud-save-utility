@@ -26,7 +26,17 @@ XMB's Game column beside the system's Saved Data Utility and works like it.
 
 The **Cloud Save Utility** folder in the Game column holds:
 
-- **Sync with Server**: syncs the saved data of this PS3 with Google Drive.
+- **Sync with Server**: brings this PS3's saved data and Google Drive up to date with each other.
+  It runs only when chosen, and remembers what both sides held after the last sync, so it can tell
+  which side changed:
+  - Changed or new on this PS3: copied to the cloud.
+  - Changed or new in the cloud: copied to this PS3, except saved data kept in the cloud only,
+    which comes down when chosen in **Cloud Storage**.
+  - Changed on both sides: it asks, once per game. Yes keeps the cloud's copy, No this PS3's.
+  - Deleted on this PS3: it asks, once per game. Yes brings it back; No leaves it in the cloud
+    and asks again at the next sync. **Cloud Storage → Delete** removes it from the cloud.
+
+  The questions come once everything else is done.
 - **Cloud Storage**: the saved data in Google Drive. Triangle offers Copy, Copy Multiple, Delete,
   Delete Multiple, Information, Sort By and Group Content, as in the system's Saved Data Utility.
 - **Local Storage**: the system's Saved Data Utility, where Copy and Copy Multiple can also copy to
@@ -34,14 +44,16 @@ The **Cloud Save Utility** folder in the Game column holds:
 - **Sign Out**
 - **Uninstall Cloud Save Utility**
 
+Each PS3 user signs in and syncs on their own; the sign-in is kept in the user's saved data.
+
 Google Drive keeps the saved data in a folder named **Cloud Save Utility**.
 
 ## Uninstall
 
 1. Choose **Uninstall Cloud Save Utility**, then let it restart the PS3.
 2. Delete **Cloud Save Utility** from the Game column.
-3. To also remove the files it keeps, the sign-in among them, delete **Cloud Save Utility** in
-   **Game Data Utility**.
+3. To also remove the files it keeps, delete **Cloud Save Utility** in **Game Data Utility**, and
+   each user's sign-in in **Saved Data Utility**.
 
 ## Development
 

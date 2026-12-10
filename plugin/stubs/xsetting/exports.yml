@@ -1,4 +1,4 @@
-# The VSH's xsetting library, whose user settings tell the save menu who is logged in; the NID is
+# The VSH's xsetting library, whose user settings tell the modules who is logged in; the NID is
 # the system's.
 library: xsetting
 module: xsetting

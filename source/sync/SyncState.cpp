@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/SyncState.h"
 
-#include "app/Files.h"
 #include "json/Json.h"
 
 namespace
 {
-// The key of the base array in the state file, and of each base's fields.
+// The state's file in the user's save.
+const char kStateFile[] = "STATE.DAT";
+// The key of the base array in the state, and of each base's fields.
 const char kSaves[] = "saves";
 const char kName[] = "name";
 const char kFileId[] = "id";
@@ -14,15 +15,13 @@ const char kMd5[] = "md5";
 const char kFingerprint[] = "fingerprint";
 } // namespace
 
-SyncState::SyncState(const std::string &file, const std::string &backup)
-    : m_file(file), m_backup(backup)
-{
-}
+SyncState::SyncState(UserSave &save) : m_save(save) {}
 
 bool SyncState::Load()
 {
     m_bases.clear();
-    const Json state = LoadWithBackup(m_file, m_backup);
+    std::string text;
+    const Json state = m_save.Read(kStateFile, text) ? Json::Parse(text) : Json();
     if (!state.Has(kSaves))
     {
         return false;
@@ -61,7 +60,7 @@ void SyncState::Forget(const std::string &name)
     m_bases.erase(name);
 }
 
-void SyncState::Save() const
+bool SyncState::Save() const
 {
     Json::Array saves;
     for (const auto &base : m_bases)
@@ -75,7 +74,8 @@ void SyncState::Save() const
     }
     Json state;
     state.Add(kSaves, Json(saves));
-    // One after the other, so a power cut leaves at most one of the two half written.
-    SaveStateFile(state, m_backup);
-    SaveStateFile(state, m_file);
+    // No backup is kept: a broken save counts as signed out, and the next sync finds the bases
+    // again by the MD5 of each save's archive.
+    m_save.Write(kStateFile, state.Str(), SaveFileKind::Protected);
+    return m_save.Commit();
 }

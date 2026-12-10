@@ -83,30 +83,55 @@
 // app brings it, so it goes with the app.
 #define CSU_PROXY_BUNDLED CSU_PLUGIN_DIR "csu_proxy.sprx"
 
-// The XMB's lists of the app, and the app's index of their rows.
+// The XMB's lists of the app. The app's folder row in the Game column is a list file of its own in
+// the game data, which the system's category_game.xml line names: its list file, the view it opens
+// and its key, which make the list's address (CSU_FOLDER_LIST). Its folder opens the logged-in
+// user's lists, which the app and the launcher point it at (plugin/launcher folder_owner.h).
 #define CSU_LIST_DIR CSU_XMB_DIR "lists/"
-#define CSU_LIST_SUFFIX ".xml"
-// The start of every list file's name of the app's, its folder's among them: each list name and
-// stem below starts with it, as the stems are the XMB's view ids too, beside the system's own.
-#define CSU_LIST_PREFIX "csu_"
-#define CSU_ROWS_FILE_NAME "csu_rows.txt"
-#define CSU_ROWS_FILE CSU_LIST_DIR CSU_ROWS_FILE_NAME
-// The app's folder row in the Game column: its list file, the view it opens and its key, which
-// make the list's address (CSU_FOLDER_LIST).
+// How the XMB's address of a local list file starts, before the file's path.
+#define CSU_XMB_URL_HOST "xmb://localhost"
 #define CSU_FOLDER_LIST_FILE "csu_folder.xml"
 #define CSU_FOLDER_VIEW "csu_folder_view"
 #define CSU_FOLDER_KEY "csu_folder"
-#define CSU_FOLDER_LIST CSU_LIST_DIR CSU_FOLDER_LIST_FILE "#" CSU_FOLDER_VIEW "." CSU_FOLDER_KEY
-// The lists of the saves in the cloud, a file a view, named by its stem, the view's sort letter
-// and group letter: "csu_menu.xml" and "csu_m_<sort><group>.xml", and so on.
-#define CSU_MENU_LIST_FILE "csu_menu.xml"
-#define CSU_MENU_LIST_STEM "csu_m_"
-#define CSU_SAVES_LIST_FILE "csu_saves.xml"
-#define CSU_SAVES_LIST_STEM "csu_sa_"
-#define CSU_GAMES_LIST_FILE "csu_games.xml"
-#define CSU_GAMES_LIST_STEM "csu_ga_"
-// The lists of the saves to choose several from: a file a view, the stem and the view's sort
-// letter, then the separator and the game's ID for a game's.
+#define CSU_FOLDER_LIST_PATH CSU_LIST_DIR CSU_FOLDER_LIST_FILE
+// Where the launcher writes the folder row's file before it takes the file's place, so that the
+// file is never found cut short.
+#define CSU_FOLDER_LIST_NEXT_PATH CSU_LIST_DIR "csu_folder.tmp"
+#define CSU_FOLDER_LIST CSU_FOLDER_LIST_PATH "#" CSU_FOLDER_VIEW "." CSU_FOLDER_KEY
+// A user's own lists are in the user's saved data of the app's, a save the system's save API alone
+// writes: in /dev_hdd0/home/<user's 8 digits>/savedata/CSUT00001-DATA/, with the user's sign-in
+// and sync state. A user signed out sees the shared signed-out menu in the game data. Both folders'
+// paths are as long, so that the folder file can name either one in its place.
+#define CSU_USER_HOME_DIR "/dev_hdd0/home/"
+#define CSU_USER_DIGITS 8
+#define CSU_USER_SAVE_FOLDER CSU_APP_FOLDER "-DATA"
+#define CSU_USER_SAVE_IN_HOME "/savedata/" CSU_USER_SAVE_FOLDER "/"
+#define CSU_SIGNED_OUT_DIR CSU_XMB_DIR "signout/"
+#define CSU_LIST_DIR_LENGTH                                                                        \
+    (sizeof CSU_USER_HOME_DIR - 1 + CSU_USER_DIGITS + sizeof CSU_USER_SAVE_IN_HOME - 1)
+#ifdef __cplusplus
+static_assert(sizeof CSU_SIGNED_OUT_DIR - 1 == CSU_LIST_DIR_LENGTH,
+              "the signed-out folder is not as long as a user's");
+#else
+_Static_assert(sizeof CSU_SIGNED_OUT_DIR - 1 == CSU_LIST_DIR_LENGTH,
+               "the signed-out folder is not as long as a user's");
+#endif
+// The list files, named as the save API names a save's files (8.3, capitals, digits, '-' and '_'):
+// a file a view, named by its stem, the view's sort letter and group letter in capitals:
+// "MENU.XML" and "M_<sort><group>.XML", and so on, each variant as long as its list's own name.
+#define CSU_LIST_SUFFIX ".XML"
+#define CSU_MENU_LIST_FILE "MENU.XML"
+#define CSU_MENU_LIST_STEM "M_"
+#define CSU_SAVES_LIST_FILE "SAVES.XML"
+#define CSU_SAVES_LIST_STEM "SA_"
+#define CSU_GAMES_LIST_FILE "GAMES.XML"
+#define CSU_GAMES_LIST_STEM "GA_"
+// The app's index of the rows of a user's lists.
+#define CSU_ROWS_FILE_NAME "ROWS.TXT"
+// The lists of the saves to choose several from: a file a sort, the stem and the sort's letter in
+// capitals, which holds the view of all saves and every game's. A view's id is its own stem and the
+// sort's letter, then the separator and the game's ID for a game's.
+#define CSU_SELECT_LIST_STEM "SELECT_"
 #define CSU_SELECT_VIEW_STEM "csu_select_"
 #define CSU_SELECT_GAME_SEPARATOR "_"
 

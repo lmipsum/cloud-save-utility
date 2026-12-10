@@ -21,7 +21,7 @@ SHARED	:= sync/SyncState.cpp sync/SaveScanner.cpp sync/Sync.cpp sync/Tar.cpp syn
 	   app/XmbPick.cpp app/LauncherSetup.cpp app/Notice.cpp app/SaveRegisterRequest.cpp \
 	   app/CancelHintRequest.cpp app/XmbCategory.cpp app/CategoryFileWriter.cpp app/FileSafety.cpp \
 	   app/Uninstall.cpp app/Config.cpp app/SavedDataUtilityRow.cpp app/Png.cpp net/HttpStatus.cpp \
-	   drive/TrashAnswer.cpp
+	   drive/TrashAnswer.cpp app/UserSave.cpp app/XmbWrite.cpp app/UserSignIn.cpp
 SOURCES	:= $(wildcard *.cpp) $(addprefix ../source/,$(SHARED))
 # The app's code that reads with the plugins' C files (../shared), which only the plugin tests
 # build, and what its tests use of the app's tests.
@@ -48,6 +48,7 @@ PLUGIN_C	:= common/file_lines.c common/save_batch.c common/row_record.c common/c
 	   common/made_rows.c common/sfo.c common/utf8.c launcher/source/focus_settle.c \
 	   launcher/source/row_index.c \
 	   launcher/source/list_row_key.c launcher/source/list_files.c launcher/source/sdu_menu.c launcher/source/group_icon.c \
+	   launcher/source/folder_owner.c common/user_lists.c \
 	   launcher/source/launcher_state.c launcher/source/launcher_teardown.c \
 	   launcher/source/uninstall_watch.c launcher/source/loaded_stamp.c \
 	   launcher/source/panel_stop_rule.c \

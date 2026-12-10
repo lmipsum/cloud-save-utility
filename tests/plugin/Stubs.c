@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "vsh_types.h"
+#include "xsetting.h"
 
 #define PATH_BYTES 1024
 #define DIRECTORIES 4
@@ -22,6 +23,7 @@ static int g_opens;
 static int g_blocks;
 static size_t g_bytes;
 static size_t g_peak;
+static int32_t g_user = 1;
 static DIR *g_directories[DIRECTORIES];
 // The PC's path of each open directory, which its entries' sizes are read under.
 static char g_directory_paths[DIRECTORIES][PATH_BYTES];
@@ -245,4 +247,20 @@ int cellFsClosedir(int directory)
     const int closed = closedir(g_directories[directory]);
     g_directories[directory] = NULL;
     return closed;
+}
+
+void stub_set_user(int32_t user)
+{
+    g_user = user;
+}
+
+static int32_t current_user(void)
+{
+    return g_user;
+}
+
+const xsetting_users_table *xsetting_users(void)
+{
+    static const xsetting_users_table kUsers = {{NULL}, current_user};
+    return &kUsers;
 }

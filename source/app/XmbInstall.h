@@ -29,16 +29,6 @@ bool InstallXmbFolder(LocalStorage &storage, const XmbPlace &place);
 bool UninstallXmbFolder(LocalStorage &storage);
 
 /**
- * Writes the XMB's lists in the order they come, and the rows' scripts in place of those of the
- * last lists.
- * @param storage the console's hard disk
- * @param place where the lists go
- * @param lists the files' content
- * @return false when one could not be written
- */
-bool WriteXmbLists(LocalStorage &storage, const XmbPlace &place, const XmbLists &lists);
-
-/**
  * Takes the action a row of the XMB left for the app, so it is done once. An action left long ago,
  * when a row's script wrote it but the app did not start, is dropped rather than done on a later
  * start.

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "list_row_key.h"
 
+#include "csu_paths.h"
 #include "file_lines.h"
 #include "csu_text.h"
 
-#define URL_SCHEME "xmb://localhost"
 #define VIEW_START "<View id=\""
 #define ITEMS_START "<Items>"
 #define ITEMS_END "</Items>"
@@ -141,7 +141,7 @@ static int on_line(char *line, size_t length, void *data)
 static int split_url(const char *url, char *file, char *view, char *folder_key)
 {
     size_t scheme = 0;
-    if (!csu_text_starts_with(url, URL_SCHEME, &scheme))
+    if (!csu_text_starts_with(url, CSU_XMB_URL_HOST, &scheme))
     {
         return 0;
     }

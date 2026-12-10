@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Check.h"
+#include "FolderSaveStore.h"
 #include "SaveFiles.h"
 #include "TestCloud.h"
 #include "TestConsole.h"
@@ -11,10 +12,14 @@
 #include "app/LauncherSetup.h"
 #include "app/Notice.h"
 #include "app/SaveRegisterRequest.h"
+#include "app/Config.h"
 #include "app/Uninstall.h"
+#include "app/UserSave.h"
 #include "app/XmbCategory.h"
 #include "app/XmbLists.h"
 #include "app/XmbPick.h"
+#include "app/UserSignIn.h"
+#include "app/XmbWrite.h"
 #include "csu_paths.h"
 #include "drive/TrashAnswer.h"
 #include "net/HttpStatus.h"
@@ -129,6 +134,28 @@ const char kUploaded[] = "Copy completed.\nSave Destination: Cloud Storage";
  * Fills a console with the logged-in user's saves, another user's save of the same name, and a
  * memory card.
  */
+/** Where a console's user keeps the user's save in the tests. */
+std::string SaveFolder(const TestConsole &on)
+{
+    return on.Scratch() + "/save";
+}
+
+/** The sync state a console's user keeps in the user's save, loaded. */
+struct KeptState
+{
+    explicit KeptState(TestConsole &on) : store(on, SaveFolder(on)), save(store), state(save)
+    {
+        save.Load();
+        state.Load();
+    }
+    KeptState(const KeptState &) = delete;
+    KeptState &operator=(const KeptState &) = delete;
+
+    FolderSaveStore store;
+    UserSave save;
+    SyncState state;
+};
+
 void PutSaves(TestConsole &console)
 {
     console.Put(std::string(kSave) + "/PARAM.SFO", MakeSfo("Game One"), kWritten);
@@ -165,12 +192,11 @@ struct Setup
     /** One run of the app on a console, with the state that console kept, which it keeps. */
     bool Run(TestConsole &on, const std::string &savedata)
     {
-        SyncState state(on.Scratch() + "/state.json", on.Scratch() + "/state.backup");
-        state.Load();
-        const bool ran =
-            Sync(cloud, state, on, registry, display, clock, rootId, savedata, on.Scratch(), target)
-                .Run();
-        state.Save();
+        KeptState kept(on);
+        const bool ran = Sync(cloud, kept.state, on, registry, display, clock, rootId, savedata,
+                              on.Scratch(), target)
+                             .Run();
+        kept.state.Save();
         return ran;
     }
 
@@ -239,10 +265,11 @@ struct Setup
 struct Browsing
 {
     Browsing(Setup &setup, TestConsole &on)
-        : state(on.Scratch() + "/state.json", on.Scratch() + "/state.backup"),
+        : store(on, SaveFolder(on)), save(store), state(save),
           browser(setup.cloud, state, on, setup.registry, setup.rootId, kSavedata, on.Scratch(),
                   setup.target)
     {
+        save.Load();
         state.Load();
         browser.Refresh();
     }
@@ -253,6 +280,8 @@ struct Browsing
     Browsing(const Browsing &) = delete;
     Browsing &operator=(const Browsing &) = delete;
 
+    FolderSaveStore store;
+    UserSave save;
     SyncState state;
     SaveBrowser browser;
 };
@@ -858,19 +887,19 @@ TEST(SyncKeepsItsStateOnlyOnceItEnds)
 {
     Setup setup;
     PutSaves(setup.console);
-    const std::string file = setup.console.Scratch() + "/state.json";
-    SyncState state(file, setup.console.Scratch() + "/state.backup");
-    state.Load();
-    CHECK(Sync(setup.cloud, state, setup.console, setup.registry, setup.display, setup.clock,
+    KeptState run(setup.console);
+    CHECK(Sync(setup.cloud, run.state, setup.console, setup.registry, setup.display, setup.clock,
                setup.rootId, kSavedata, setup.console.Scratch(), nullptr)
               .Run());
     // Every save got its base, which nothing wrote yet.
-    CHECK_EQUAL(std::size_t(2), state.Names().size());
-    CHECK(!setup.console.Exists(file));
-    state.Save();
-    SyncState kept(file, setup.console.Scratch() + "/state.backup");
-    CHECK(kept.Load());
-    CHECK(kept.Names() == state.Names());
+    CHECK_EQUAL(std::size_t(2), run.state.Names().size());
+    CHECK_EQUAL(0, run.store.stores);
+    CHECK(run.state.Save());
+    // In one write of the user's save, its file kept from all but the save API.
+    CHECK_EQUAL(1, run.store.stores);
+    CHECK(run.store.kinds["STATE.DAT"] == SaveFileKind::Protected);
+    KeptState kept(setup.console);
+    CHECK(kept.state.Names() == run.state.Names());
 }
 
 TEST(DownloadReplacesTheSaveFolderWholeWithoutWritingInTheSavedata)
@@ -890,8 +919,8 @@ TEST(DownloadReplacesTheSaveFolderWholeWithoutWritingInTheSavedata)
     setup.Run(other, kSavedata);
     CHECK(other.List(kSave) == std::vector<std::string>{"DATA.BIN"});
     CHECK_EQUAL(std::string("played on"), other.Content(std::string(kSave) + "/DATA.BIN"));
-    // Nothing of the download is left in the work directory but the state.
-    CHECK(other.List(other.Scratch()) == (std::vector<std::string>{"state.backup", "state.json"}));
+    // Nothing of the download is left in the work directory but the user's save.
+    CHECK(other.List(other.Scratch()) == std::vector<std::string>{"save"});
 }
 
 TEST(DownloadThatCannotPutTheSaveInPlaceLeavesItAsItWas)
@@ -1127,13 +1156,23 @@ TEST(RegisterRequestAddsALinePerFolder)
 
 namespace
 {
-const XmbPlace kXmbPlace{"/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/lists/",
+const XmbPlace kXmbPlace{"/dev_hdd0/home/00000001/savedata/CSUT00001-DATA/",
+                         "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/lists/",
                          "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/scripts/",
                          "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/act.txt",
                          "/dev_hdd0/tmp/launch",
                          "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/cloud_folder.png",
                          "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/utility_folder.png",
                          "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/view.txt"};
+// The lists a user signed out sees.
+const XmbPlace kSignedOutPlace{"/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/signout/",
+                               kXmbPlace.sharedDirectory,
+                               kXmbPlace.scriptDirectory,
+                               kXmbPlace.actionFile,
+                               kXmbPlace.launchRequest,
+                               kXmbPlace.cloudIcon,
+                               kXmbPlace.folderIcon,
+                               kXmbPlace.viewFile};
 const DateStyle kXmbDates{DateOrder::DayMonthYear, false, 0};
 
 const XmbView kNewestByTitle{XmbSort::DateNewest, XmbGroup::ByTitle};
@@ -1268,7 +1307,7 @@ TEST(XmbListsKeepEveryIndexAndSelectionLineWithinThePluginsLine)
     std::size_t longestLine = 0;
     for (const auto &listed : lists.files)
     {
-        if (listed.name != xmbRowsFile && listed.name.rfind("csu_select_", 0) != 0)
+        if (listed.name != xmbRowsFile && listed.name.rfind("SELECT_", 0) != 0)
         {
             continue;
         }
@@ -1311,10 +1350,8 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     CHECK(signedOutMenu.find("<String>msg_signin</String>") != std::string::npos);
     CHECK(signedOutMenu.find("msg_sync_with_server") == std::string::npos);
     CHECK(signedOutMenu.find("Cloud Storage") == std::string::npos);
-    // Signed out, the app's folder row tells no account.
-    CHECK(ListFile(signedOut, xmbFolderFile).find("<Pair key=\"info") == std::string::npos);
+    CHECK(signedOutMenu.find("msg_signout") == std::string::npos);
     CHECK(ListFile(signedOut, xmbRowsFile).empty());
-    CHECK(TableHasIcon(ListFile(signedOut, xmbFolderFile), "csu_folder", kXmbPlace.folderIcon));
     const XmbSave inCloud =
         ListedSave("BLES00001-SAVE", "Game One (BLES00001)", "Chapter \"3\" & more", false);
     const XmbSave downloaded = ListedSave("BLES00001-AUTO", "Game One (BLES00001)", "Auto", true);
@@ -1326,19 +1363,15 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
                                         {XmbGame{"Game One", "BLES00001", {inCloud, downloaded}},
                                          XmbGame{"Game Two", "BLUS00002", {otherInCloud, other}}},
                                         kNewestByTitle, "Name (m•••l@gmail.com)");
-    const std::string folder = ListFile(lists, xmbFolderFile);
     const std::string menu = ListFile(lists, xmbMenuFile);
     const std::string saves = ListFile(lists, xmbSavesFile);
     const std::string games = ListFile(lists, xmbGamesFile);
-    CHECK(folder.find(
-              "src=\"xmb://localhost/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/lists/csu_menu.xml#") !=
-          std::string::npos);
     CHECK(menu.find("<Pair key=\"title_rsc\"><String>msg_sync_with_server</String>") !=
           std::string::npos);
     CHECK(menu.find("msg_signout") != std::string::npos);
     CHECK(menu.find("msg_signin") == std::string::npos);
-    // Only the sync and uninstall rows have descriptions of the app's own, and the saves in the
-    // cloud tell how full the Google storage is; the others have none.
+    // Only the sync and uninstall rows have descriptions of the app's own, the saves in the cloud
+    // tell how full the Google storage is, and the sign-out row the account; the others have none.
     CHECK(menu.find("Syncs your saved data with Google Drive.") != std::string::npos);
     CHECK(menu.find("Removes Cloud Save Utility's XMB entries") != std::string::npos);
     std::size_t infos = 0;
@@ -1347,16 +1380,15 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     {
         ++infos;
     }
-    CHECK_EQUAL(std::size_t(3), infos);
-    CHECK(folder.find("<String>Cloud Save Utility</String>") != std::string::npos);
-    // Under its title, the signed-in Google account, its address masked.
-    CHECK(folder.find("<Pair key=\"info\"><String>Name (m•••l@gmail.com)"
-                      "</String>") != std::string::npos);
+    CHECK_EQUAL(std::size_t(4), infos);
+    // Under the sign-out row's title, the signed-in Google account, its address masked.
+    const std::size_t signOut = menu.find("<Table key=\"csu_signout\">");
+    CHECK(menu.find("<Pair key=\"info\"><String>Name (m•••l@gmail.com)</String>", signOut) <
+          menu.find("</Table>", signOut));
     // The rows show the system's icons; the app's folder and its Cloud Storage row show the app's
     // pictures of its folder and of the cloud.
     CHECK(menu.find("<String>tex_loading_icon</String>") != std::string::npos);
     CHECK(TableHasIcon(menu, "csu_cloud", kXmbPlace.cloudIcon));
-    CHECK(TableHasIcon(folder, "csu_folder", kXmbPlace.folderIcon));
     CHECK(menu.find("<String>tex_Avatar_Default</String>") != std::string::npos);
     // The saves in the cloud come first, sign out last.
     CHECK(menu.find("<String>Cloud Storage</String>") < menu.find("msg_sync_with_server"));
@@ -1376,7 +1408,8 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     CHECK(menu.find("<String>3.2 GB / 15 GB</String>") != std::string::npos);
     // The saves are in a folder of their own, in a file of their own, a folder per game, whose
     // saves are in yet another file.
-    CHECK(menu.find("csu_saves.xml#") != std::string::npos);
+    CHECK(menu.find("src=\"xmb://localhost/dev_hdd0/home/00000001/savedata/CSUT00001-DATA/"
+                    "SAVES.XML#") != std::string::npos);
     CHECK(menu.find("Game One") == std::string::npos);
     CHECK(saves.find("<String>Game One</String>") != std::string::npos);
     CHECK(saves.find("<String>BLES00001 | 2 saves</String>") != std::string::npos);
@@ -1388,7 +1421,7 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
                      "ICON0.PNG</String>") > saves.find("<String>Game One</String>"));
     CHECK(saves.find("<Pair key=\"icon\"><String>/dev_hdd0/home/00000001/savedata/BLUS00002-AUTO/"
                      "ICON0.PNG</String>") < saves.find("<String>Game Two</String>"));
-    CHECK(saves.find("csu_games.xml#csu_game_1_view") != std::string::npos);
+    CHECK(saves.find("GAMES.XML#csu_game_1_view") != std::string::npos);
     CHECK(saves.find("BLES00001-SAVE") == std::string::npos);
     CHECK(games.find("<View id=\"csu_game_0_view\">") < games.find("Game One (BLES00001)"));
     CHECK(games.find("Game One (BLES00001)") < games.find("<View id=\"csu_game_1_view\">"));
@@ -1404,7 +1437,7 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     CHECK(menu.find("<String>/play.ps3/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/scripts/csu_sync.bat"
                     "</String>") != std::string::npos);
     bool syncScript = false;
-    for (const XmbScript &script : lists.scripts)
+    for (const XmbScript &script : XmbScripts())
     {
         syncScript = syncScript || (script.key == "csu_sync" && script.action == xmbSync);
         CHECK(script.key.rfind("csu_save_", 0) != 0);
@@ -1624,7 +1657,6 @@ TEST(XmbListsWhoseRowsCannotRunOnlyListTheSaves)
     CHECK(ListFile(lists, XmbSavesVariant(kNewestByTitle)).find("Game One") != std::string::npos);
     CHECK(ListFile(lists, xmbSavesFile).find("Save") != std::string::npos);
     CHECK(ListFile(lists, xmbSavesFile).find("/play.ps3") == std::string::npos);
-    CHECK(lists.scripts.empty());
 }
 
 TEST(XmbFolderGoesAfterTheSavedDataUtilityOnce)
@@ -2304,11 +2336,11 @@ TEST(TheUninstallRowLeavesItsActionSignedInOrNotAndOnlyWhenRowsRun)
         CHECK(menu.find("<String>item_tex_cam_icon</String>") != std::string::npos);
         // The last row.
         CHECK(menu.rfind("key=\"csu_uninstall\"") > menu.rfind("<Item "));
-        const auto script =
-            std::find_if(lists.scripts.begin(), lists.scripts.end(),
-                         [](const XmbScript &row) { return row.key == "csu_uninstall"; });
-        CHECK(script != lists.scripts.end());
-        if (script != lists.scripts.end())
+        const std::vector<XmbScript> scripts = XmbScripts();
+        const auto script = std::find_if(scripts.begin(), scripts.end(), [](const XmbScript &row)
+                                         { return row.key == "csu_uninstall"; });
+        CHECK(script != scripts.end());
+        if (script != scripts.end())
         {
             CHECK_EQUAL(std::string(xmbUninstall), script->action);
         }
@@ -2408,10 +2440,9 @@ TEST(XmbViewIsReadFromTheLettersThePluginWrites)
 
 TEST(XmbVariantsAreAsLongAsTheListsOwnFilesAndAllWritten)
 {
-    CHECK_EQUAL(std::string("csu_m_ta.xml"),
-                XmbMenuVariant(XmbView{XmbSort::Title, XmbGroup::All}));
-    CHECK_EQUAL(std::string("csu_sa_dt.xml"), XmbSavesVariant(kNewestByTitle));
-    CHECK_EQUAL(std::string("csu_ga_tt.xml"), XmbGamesVariant(XmbSort::Title));
+    CHECK_EQUAL(std::string("M_TA.XML"), XmbMenuVariant(XmbView{XmbSort::Title, XmbGroup::All}));
+    CHECK_EQUAL(std::string("SA_DT.XML"), XmbSavesVariant(kNewestByTitle));
+    CHECK_EQUAL(std::string("GA_TT.XML"), XmbGamesVariant(XmbSort::Title));
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", SortableGames(), kNewestByTitle);
     std::vector<std::string> names;
     for (const XmbSort sort : kAllSorts)
@@ -2435,13 +2466,9 @@ TEST(XmbVariantsAreAsLongAsTheListsOwnFilesAndAllWritten)
     }
     for (const XmbSort sort : kAllSorts)
     {
-        for (const char *titleId : {"", "BLES00001", "BLUS00002"})
-        {
-            names.push_back(XmbSelectView(sort, titleId) + ".xml");
-        }
+        names.push_back(XmbSelectFile(sort));
     }
-    names.insert(names.end(),
-                 {xmbFolderFile, xmbMenuFile, xmbSavesFile, xmbGamesFile, xmbRowsFile});
+    names.insert(names.end(), {xmbMenuFile, xmbSavesFile, xmbGamesFile, xmbRowsFile});
     std::vector<std::string> written;
     for (const XmbFile &file : lists.files)
     {
@@ -2452,7 +2479,14 @@ TEST(XmbVariantsAreAsLongAsTheListsOwnFilesAndAllWritten)
     CHECK(names == written);
     CHECK(FileIndex(lists, xmbGamesFile) < FileIndex(lists, xmbSavesFile));
     CHECK(FileIndex(lists, xmbSavesFile) < FileIndex(lists, xmbMenuFile));
-    CHECK(FileIndex(lists, xmbMenuFile) < FileIndex(lists, xmbFolderFile));
+    // Each a name the save API takes: 8.3, capitals, digits, '-' and '_'.
+    for (const std::string &name : written)
+    {
+        const std::size_t dot = name.find('.');
+        CHECK(dot != std::string::npos && dot <= 8 && name.size() - dot - 1 <= 3);
+        CHECK(name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") ==
+              std::string::npos);
+    }
 }
 
 TEST(XmbAllSavesAreListedInOneListInEverySortWithTheSameRows)
@@ -2480,17 +2514,20 @@ TEST(XmbSavesToChooseFromAreListedForAllAndPerGameInEverySort)
     games[0].saves[1].icon = "/dev_hdd0/home/00000001/savedata/BLES00001-B/ICON0.PNG";
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", games, kNewestByTitle);
     const char selectClass[] = "type:x-xcb/savedata-ps3delegate";
-    // Each view is the one view of a file of its own, named after it.
+    // Each view is one of the views of its sort's file, all saves' first.
     const auto view = [&lists](XmbSort sort, const std::string &titleId)
     {
         const std::string id = XmbSelectView(sort, titleId);
-        const std::string file = ListFile(lists, id + ".xml");
+        const std::string file = ListFile(lists, XmbSelectFile(sort));
         const std::size_t start = file.find("<View id=\"" + id + "\">");
-        return start == std::string::npos || file.find("<View ", start + 1) != std::string::npos
-                   ? std::string()
-                   : file.substr(start, file.find("</View>", start) - start);
+        return start == std::string::npos ? std::string()
+                                          : file.substr(start, file.find("</View>", start) - start);
     };
-    const std::string file = ListFile(lists, XmbSelectView(XmbSort::DateNewest) + ".xml");
+    const std::string file = ListFile(lists, XmbSelectFile(XmbSort::DateNewest));
+    CHECK(file.find("<View id=\"csu_select_d\">") <
+          file.find("<View id=\"csu_select_d_BLES00001\">"));
+    CHECK_EQUAL(std::string("SELECT_D.XML"), XmbSelectFile(XmbSort::DateNewest));
+    CHECK_EQUAL(std::string("SELECT_T.XML"), XmbSelectFile(XmbSort::Title));
     CHECK_EQUAL(std::string("csu_select_d"), XmbSelectView(XmbSort::DateNewest));
     CHECK_EQUAL(std::string("csu_select_t_BLES00001"), XmbSelectView(XmbSort::Title, "BLES00001"));
     // The rows come as the XMB's lists have them in the same sort.
@@ -2501,7 +2538,7 @@ TEST(XmbSavesToChooseFromAreListedForAllAndPerGameInEverySort)
     CHECK_EQUAL(std::string("1,0"), SaveKeyOrder(view(XmbSort::Title, "BLES00001"), selectClass));
     CHECK_EQUAL(std::string("2"), SaveKeyOrder(view(XmbSort::Title, "BLUS00002"), selectClass));
     // A save with an icon of its own names the folder it is in; one without names a folder that
-    // holds no save, so the system's image shows.
+    // holds no ICON0.PNG, as the user's save does, so the system's image shows.
     const std::string withIcon = RowTable(file, "csu_save_1");
     CHECK(withIcon.find("<Pair key=\"Ps3SaveData:Common.title\"><String>Alpha</String>") !=
           std::string::npos);
@@ -2518,12 +2555,12 @@ TEST(XmbSavesToChooseFromAreListedForAllAndPerGameInEverySort)
     // The XMB's own lists never have the class: there it would open the system's options menu.
     for (const XmbFile &listed : lists.files)
     {
-        CHECK(listed.name.rfind("csu_select_", 0) == 0 ||
+        CHECK(listed.name.rfind("SELECT_", 0) == 0 ||
               listed.content.find(selectClass) == std::string::npos);
     }
     // Signed out there are no saves to choose from.
-    const XmbLists signedOut = MakeXmbLists(kXmbPlace, false, true, "", {}, kNewestByTitle);
-    CHECK(ListFile(signedOut, XmbSelectView(XmbSort::DateNewest) + ".xml").find("<Item ") ==
+    const XmbLists signedOut = MakeXmbLists(kSignedOutPlace, false, true, "", {}, kNewestByTitle);
+    CHECK(ListFile(signedOut, XmbSelectFile(XmbSort::DateNewest)).find("<Item ") ==
           std::string::npos);
 }
 
@@ -2540,31 +2577,25 @@ TEST(XmbSavesToChooseFromLeaveOutNamesNoSaveFolderCanHave)
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", games, kNewestByTitle);
     for (const XmbSort sort : kAllSorts)
     {
-        for (const char *titleId : {"", "BLES00001"})
-        {
-            const std::string file = ListFile(lists, XmbSelectView(sort, titleId) + ".xml");
-            CHECK(file.find("Odd") == std::string::npos);
-            CHECK(file.find("<String>BLES00001-A</String>") != std::string::npos);
-        }
+        const std::string file = ListFile(lists, XmbSelectFile(sort));
+        CHECK(file.find("Odd") == std::string::npos);
+        CHECK(file.find("<String>BLES00001-A</String>") != std::string::npos);
     }
-    // Nor does a game's ID that no save folder name starts with name a file.
+    // Nor does a game's ID that no save folder name starts with name a view.
     games.push_back(XmbGame{"Odd game", "../SYS", {ListedSave("../SYSTEM", "Odd", "Odd", false)}});
     const XmbLists withOddGame = MakeXmbLists(kXmbPlace, true, true, "", games, kNewestByTitle);
-    for (const auto &listed : withOddGame.files)
-    {
-        CHECK(listed.name.find('/') == std::string::npos);
-    }
+    CHECK(ListFile(withOddGame, XmbSelectFile(XmbSort::Title)).find("../SYS") == std::string::npos);
     // The XMB's own lists still show them, as before.
     bool shown = false;
     for (const auto &listed : lists.files)
     {
-        shown = shown || (listed.name.rfind("csu_select_", 0) != 0 &&
+        shown = shown || (listed.name.rfind("SELECT_", 0) != 0 &&
                           listed.content.find("BLES00001-lower") != std::string::npos);
     }
     CHECK(shown);
 }
 
-TEST(XmbSavesToChooseFromOfALargeLibraryAreSmallFilesAView)
+TEST(XmbSavesToChooseFromOfALargeLibraryAreAFileASort)
 {
     std::vector<XmbGame> games;
     for (int g = 0; g < 100; ++g)
@@ -2582,18 +2613,21 @@ TEST(XmbSavesToChooseFromOfALargeLibraryAreSmallFilesAView)
         games.push_back(game);
     }
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", games, kNewestByTitle);
-    const std::string all = ListFile(lists, XmbSelectView(XmbSort::DateNewest) + ".xml");
-    // 2000 saves: the view of all is one file the plugin reads alone, a part at a time.
+    const std::string file = ListFile(lists, XmbSelectFile(XmbSort::DateNewest));
+    // 2000 saves, in the view of all and once more in their games' views: the plugin reads the
+    // file a line at a time, and only the lines of the view it shows.
     std::size_t rows = 0;
-    for (std::size_t at = all.find("<Item "); at != std::string::npos;
-         at = all.find("<Item ", at + 1))
+    for (std::size_t at = file.find("<Item "); at != std::string::npos;
+         at = file.find("<Item ", at + 1))
     {
         ++rows;
     }
-    CHECK_EQUAL(std::size_t(2000), rows);
-    CHECK(all.size() < 1024 * 1024);
+    CHECK_EQUAL(std::size_t(4000), rows);
+    CHECK(file.size() < 2 * 1024 * 1024);
     // A game's view holds that game's saves only.
-    const std::string one = ListFile(lists, XmbSelectView(XmbSort::Title, "BLES00042") + ".xml");
+    const std::string titled = ListFile(lists, XmbSelectFile(XmbSort::Title));
+    const std::size_t start = titled.find("<View id=\"csu_select_t_BLES00042\">");
+    const std::string one = titled.substr(start, titled.find("</View>", start) - start);
     CHECK(one.find("BLES00042-SLOT19") != std::string::npos);
     CHECK(one.find("BLES00041-") == std::string::npos && one.size() < 16 * 1024);
 }
@@ -2601,29 +2635,27 @@ TEST(XmbSavesToChooseFromOfALargeLibraryAreSmallFilesAView)
 TEST(XmbFilesOfOlderListsAreStaleAndNoOthers)
 {
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", SortableGames(), kNewestByTitle);
-    std::vector<std::string> present{"csu_select_d.xml", "csu_select_d_GONE00001.xml",
-                                     "csu_select_o.xml",
-                                     XmbSelectView(XmbSort::Title, "BLES00001") + ".xml"};
+    std::vector<std::string> present{"SELECT_O.XML"};
     // The views of the sorts the lists offered before: oldest first and by size.
-    for (const char *old : {"csu_m_ot.xml", "csu_m_sa.xml", "csu_sa_oa.xml", "csu_sa_st.xml",
-                            "csu_ga_ot.xml", "csu_ga_st.xml"})
+    for (const char *old :
+         {"M_OT.XML", "M_SA.XML", "SA_OA.XML", "SA_ST.XML", "GA_OT.XML", "GA_ST.XML"})
     {
         present.push_back(old);
     }
-    // Every file of these lists stays, and so does anything not of the lists' naming.
+    // Every file of these lists stays, and so does anything not of the lists' naming: the user's
+    // sign-in and sync state among them, in the user's save.
     for (const XmbFile &file : lists.files)
     {
         present.push_back(file.name);
     }
-    for (const char *other :
-         {"csu_m_ot.txt", "csu_m_", "csu_mine.xml", "csu_saves.xml.bak", "notes.xml", "view.txt"})
+    for (const char *other : {"M_OT.TXT", "M_", "MINE.XML", "SAVES.BAK", "NOTES.XML", "CONFIG.DAT",
+                              "STATE.DAT", "ICON0.PNG", "PARAM.SFO"})
     {
         present.push_back(other);
     }
     CHECK(StaleXmbFiles(present, lists) ==
-          (std::vector<std::string>{"csu_select_d_GONE00001.xml", "csu_select_o.xml",
-                                    "csu_m_ot.xml", "csu_m_sa.xml", "csu_sa_oa.xml",
-                                    "csu_sa_st.xml", "csu_ga_ot.xml", "csu_ga_st.xml"}));
+          (std::vector<std::string>{"SELECT_O.XML", "M_OT.XML", "M_SA.XML", "SA_OA.XML",
+                                    "SA_ST.XML", "GA_OT.XML", "GA_ST.XML"}));
 }
 
 TEST(XmbGamesAreFoldersByTitleWithTheirSavesInEverySort)
@@ -2632,8 +2664,8 @@ TEST(XmbGamesAreFoldersByTitleWithTheirSavesInEverySort)
     const std::string byTitle =
         ListFile(lists, XmbSavesVariant(XmbView{XmbSort::Title, XmbGroup::ByTitle}));
     CHECK(SaveKeyOrder(byTitle).empty());
-    CHECK(byTitle.find("csu_ga_tt.xml#csu_game_0_view") != std::string::npos);
-    CHECK(byTitle.find("csu_ga_tt.xml#csu_game_1_view") != std::string::npos);
+    CHECK(byTitle.find("GA_TT.XML#csu_game_0_view") != std::string::npos);
+    CHECK(byTitle.find("GA_TT.XML#csu_game_1_view") != std::string::npos);
     CHECK(byTitle.find("<String>Alpha</String>") < byTitle.find("<String>beta</String>"));
     // Within a game the saves go by the sort; its saves share the title, so they go by subtitle.
     const auto alpha = [&lists](XmbSort sort)
@@ -2661,7 +2693,7 @@ TEST(XmbListsOwnFilesHoldTheChosenViewAndOpenEachOther)
                          xmbGamesFile),
                 ListFile(other, xmbSavesFile));
     CHECK_EQUAL(ListFile(other, XmbGamesVariant(XmbSort::Title)), ListFile(other, xmbGamesFile));
-    CHECK(ListFile(other, xmbFolderFile).find(std::string(xmbMenuFile) + "#") != std::string::npos);
+    CHECK(XmbFolderFile(kXmbPlace).find(std::string(xmbMenuFile) + "#") != std::string::npos);
 }
 
 TEST(XmbRowsIndexTellsTheTextsOfEachRow)
@@ -2728,7 +2760,7 @@ TEST(XmbLocalStorageIsTheSystemsSavedDataUtilityUnderItsOwnTitle)
     // When the rows cannot run too, as it runs no script; signed out it is not listed.
     CHECK(menu.find("key=\"csu_local\" attr=\"csu_local\"/>") != std::string::npos);
     const std::string signedOut =
-        ListFile(MakeXmbLists(kXmbPlace, false, true, "", {}, kNewestByTitle), xmbMenuFile);
+        ListFile(MakeXmbLists(kSignedOutPlace, false, true, "", {}, kNewestByTitle), xmbMenuFile);
     CHECK(signedOut.find("csu_local") == std::string::npos);
 }
 
@@ -2840,10 +2872,8 @@ TEST(SaveThatCannotBeMadeThisUsersIsDownloadedAsItIsAndIsNamed)
     Setup setup;
     setup.console.MakeDirectories(kSavedata);
     StoreForeignSave(setup, kDamaged);
-    SyncState state(setup.console.Scratch() + "/state.json",
-                    setup.console.Scratch() + "/state.backup");
-    state.Load();
-    Sync sync(setup.cloud, state, setup.console, setup.registry, setup.display, setup.clock,
+    KeptState kept(setup.console);
+    Sync sync(setup.cloud, kept.state, setup.console, setup.registry, setup.display, setup.clock,
               setup.rootId, kSavedata, setup.console.Scratch(), &kHere);
     CHECK(sync.Run());
     CHECK(sync.NotResigned() == std::vector<std::string>{kForeignSave});
@@ -3960,4 +3990,277 @@ TEST(XmbDeleteOfSeveralStopsOnTheBackButtonWithoutAQuestion)
     CHECK(changed && stop.closed && stop.questions.empty());
     CHECK(notice.text.empty() && notice.system.empty());
     CHECK(setup.ArchiveId("BLES00001-SAVE").empty() && !setup.ArchiveId("BLUS00002-AUTO").empty());
+}
+
+TEST(TheAppsOwnSaveIsNeverSyncedNorUploadedFromAUsbDevice)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    const std::string own = std::string(kSavedata) + "/" CSU_USER_SAVE_FOLDER;
+    setup.console.Put(own + "/PARAM.SFO", MakeSfo("Cloud Save Utility"), kWritten);
+    setup.console.Put(own + "/CONFIG.DAT", "sign-in", kWritten);
+    PutUsbSave(setup.console, kUsbSaves, CSU_USER_SAVE_FOLDER, "usb");
+    CHECK(SaveScanner(setup.console, kSavedata).Names() ==
+          (std::vector<std::string>{"BLES00001-SAVE", "BLUS00002-AUTO"}));
+    CHECK(SaveScanner(setup.console, kUsbSaves).Names().empty());
+    CHECK(setup.Run());
+    CHECK(setup.ArchiveId(CSU_USER_SAVE_FOLDER).empty());
+    CHECK(!setup.ArchiveId("BLES00001-SAVE").empty());
+}
+
+TEST(AnActionForTheAppsOwnSaveIsRefused)
+{
+    XmbBatch batch;
+    for (const char *first :
+         {"delete", "upload", "upload:usb:000", "copy:user:00000002", "copy:usb:000"})
+    {
+        CHECK(ReadXmbBatch(std::string(first) + "\nBLES00001-SAVE", batch));
+        CHECK(!ReadXmbBatch(std::string(first) + "\n" CSU_USER_SAVE_FOLDER, batch));
+        CHECK(!ReadXmbBatch(std::string(first) + "\nBLES00001-SAVE\n" CSU_USER_SAVE_FOLDER, batch));
+    }
+}
+
+TEST(TheUserSaveStagesWritesAndDeletesAndCommitsThemInOneWrite)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    // A user who never signed in has no save.
+    CHECK(save.Load() == SaveLoad::Missing);
+    CHECK(save.Names().empty());
+    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    save.Write("MENU.XML", "menu", SaveFileKind::Plain);
+    std::string content;
+    CHECK(save.Read("MENU.XML", content) && content == "menu");
+    CHECK_EQUAL(0, store.stores);
+    CHECK(save.Commit());
+    CHECK_EQUAL(1, store.stores);
+    CHECK(store.kinds["STATE.DAT"] == SaveFileKind::Protected);
+    CHECK(store.kinds["MENU.XML"] == SaveFileKind::Plain);
+    // Nothing staged, or a file written as it is, is no write.
+    save.Write("MENU.XML", "menu", SaveFileKind::Plain);
+    save.Remove("GONE.XML");
+    CHECK(save.Commit());
+    CHECK_EQUAL(1, store.stores);
+    // A file written, then deleted, is only deleted.
+    save.Write("MENU.XML", "other", SaveFileKind::Plain);
+    save.Remove("MENU.XML");
+    CHECK(save.Commit());
+    CHECK_EQUAL(2, store.stores);
+    UserSave again(store);
+    CHECK(again.Load() == SaveLoad::Loaded);
+    CHECK(again.Names() == std::vector<std::string>{"STATE.DAT"});
+}
+
+TEST(TheUserSaveKeepsStagedWhatItCouldNotWrite)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    save.Load();
+    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    store.failing = true;
+    CHECK(!save.Commit());
+    store.failing = false;
+    CHECK(save.Commit());
+    UserSave again(store);
+    std::string content;
+    CHECK(again.Load() == SaveLoad::Loaded && again.Read("STATE.DAT", content) &&
+          content == "state");
+}
+
+TEST(TheSignInIsKeptProtectedInTheUsersSaveAndGoesWithTheListsAtTheSignOut)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    save.Load();
+    Config config;
+    CHECK(!LoadConfig(save, config));
+    config.refreshToken = "token";
+    config.rootFolderId = "folder";
+    SaveConfig(save, config);
+    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    CHECK(WriteUserXmbLists(save, MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle)));
+    CHECK(store.kinds[configFile] == SaveFileKind::Protected);
+    UserSave loaded(store);
+    loaded.Load();
+    Config read;
+    CHECK(LoadConfig(loaded, read) && read.refreshToken == "token" &&
+          read.rootFolderId == "folder");
+    // The sign-out deletes the sign-in and the lists in one write; the sync state stays.
+    const int stores = store.stores;
+    SaveConfig(loaded, Config());
+    CHECK(RemoveUserXmbLists(loaded));
+    CHECK_EQUAL(stores + 1, store.stores);
+    CHECK(console.List(SaveFolder(console)) == std::vector<std::string>{"STATE.DAT"});
+}
+
+TEST(UserListsGoIntoTheUsersSaveAndOlderOnesLeaveItInTheSameWrite)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    save.Load();
+    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    save.Write("M_OT.XML", "a view no longer offered", SaveFileKind::Plain);
+    CHECK(save.Commit());
+    const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", SortableGames(), kNewestByTitle);
+    const int stores = store.stores;
+    CHECK(WriteUserXmbLists(save, lists));
+    CHECK_EQUAL(stores + 1, store.stores);
+    std::vector<std::string> expected{"STATE.DAT"};
+    for (const XmbFile &file : lists.files)
+    {
+        expected.push_back(file.name);
+        CHECK(store.kinds[file.name] == SaveFileKind::Plain);
+        CHECK_EQUAL(file.content, console.Content(SaveFolder(console) + "/" + file.name));
+    }
+    std::vector<std::string> present = console.List(SaveFolder(console));
+    std::sort(present.begin(), present.end());
+    std::sort(expected.begin(), expected.end());
+    CHECK(present == expected);
+}
+
+TEST(SignedOutListsAndTheFolderRowsFileGoToTheGameData)
+{
+    TestConsole console;
+    CHECK(WriteXmbLists(console, kSignedOutPlace,
+                        MakeXmbLists(kSignedOutPlace, false, true, "", {}, kNewestByTitle)));
+    const std::string menu = console.Content(kSignedOutPlace.directory + xmbMenuFile);
+    CHECK(menu.find("msg_signin") != std::string::npos);
+    CHECK(menu.find("msg_signout") == std::string::npos);
+    // Every list folder's path is as long, so the launcher points the folder row's file at
+    // another in place.
+    CHECK_EQUAL(kXmbPlace.directory.size(), kSignedOutPlace.directory.size());
+    CHECK_EQUAL(std::size_t(CSU_LIST_DIR_LENGTH), kSignedOutPlace.directory.size());
+    CHECK(WriteXmbFolder(console, kSignedOutPlace));
+    const std::string folder = console.Content(kXmbPlace.sharedDirectory + xmbFolderFile);
+    CHECK(folder.find("src=\"xmb://localhost/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/signout/"
+                      "MENU.XML#csu_menu_view\"") != std::string::npos);
+    CHECK(folder.find("<String>Cloud Save Utility</String>") != std::string::npos);
+    CHECK(TableHasIcon(folder, "csu_folder", kXmbPlace.folderIcon));
+    // The account shows under the sign-out row: the folder row tells none.
+    CHECK(folder.find("<Pair key=\"info") == std::string::npos);
+    CHECK(XmbFolderFile(kXmbPlace).find("src=\"xmb://localhost/dev_hdd0/home/00000001/savedata/"
+                                        "CSUT00001-DATA/MENU.XML#csu_menu_view\"") !=
+          std::string::npos);
+    CHECK_EQUAL(Replaced(XmbFolderFile(kXmbPlace), kXmbPlace.directory, kSignedOutPlace.directory),
+                folder);
+}
+
+TEST(EveryRunWritesEveryRowsScriptAndDeletesOnlyOthers)
+{
+    TestConsole console;
+    const std::string scripts = kXmbPlace.scriptDirectory;
+    console.Put(scripts + "csu_save_0.bat", "a row of older lists", kWritten);
+    console.Put(scripts + "csu_sync.bat", "an older script", kWritten);
+    CHECK(WriteXmbScripts(console, kXmbPlace));
+    std::vector<std::string> present = console.List(scripts);
+    std::sort(present.begin(), present.end());
+    CHECK(present == (std::vector<std::string>{"csu_signin.bat", "csu_signout.bat", "csu_sync.bat",
+                                               "csu_uninstall.bat"}));
+    for (const XmbScript &script : XmbScripts())
+    {
+        CHECK_EQUAL(XmbScriptText(kXmbPlace, script),
+                    console.Content(scripts + script.key + xmbScriptSuffix));
+    }
+}
+
+TEST(AnArchiveInTheCloudOfTheAppsOwnSavesNameIsNoSaveOfAnyList)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    setup.Run();
+    // An archive of the app's own save's name, which no Cloud Save Utility uploads.
+    TestCloudItem item = setup.cloud.Items().at(setup.ArchiveId("BLES00001-SAVE"));
+    item.title = CSU_USER_SAVE_FOLDER ".tar";
+    setup.cloud.Store(item);
+    TestConsole other;
+    const std::string own = std::string(kSavedata) + "/" CSU_USER_SAVE_FOLDER;
+    other.Put(own + "/CONFIG.DAT", "sign-in", kWritten);
+    CHECK(setup.Run(other, kSavedata));
+    CHECK(other.List(own) == std::vector<std::string>{"CONFIG.DAT"});
+    CHECK_EQUAL(std::string("sign-in"), other.Content(own + "/CONFIG.DAT"));
+    CHECK(other.Exists(kSave));
+    Browsing browsing(setup, other);
+    CHECK(!browsing.browser.Has(CSU_USER_SAVE_FOLDER));
+    CHECK(browsing.browser.Has("BLES00001-SAVE"));
+}
+
+TEST(AUserSavesFileWrittenAsItIsButOfAnotherKindIsAChange)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    save.Load();
+    save.Write("STATE.DAT", "state", SaveFileKind::Plain);
+    CHECK(save.Commit());
+    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    CHECK(save.Commit());
+    CHECK_EQUAL(2, store.stores);
+    CHECK(store.kinds["STATE.DAT"] == SaveFileKind::Protected);
+    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    CHECK(save.Commit());
+    CHECK_EQUAL(2, store.stores);
+}
+
+TEST(ASaveThatCouldNotBeReadCountsAsSignedOutAndTakesNoWrite)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    save.Load();
+    Config config;
+    CHECK(KeepSignIn(save, config, "token"));
+    const int stores = store.stores;
+    // A failure the system does not call a broken save, as of the disk: the sign-in it may hold
+    // is not this run's, and nothing of the run is written over it.
+    store.loadFails = SaveLoad::Unknown;
+    UserSave unread(store);
+    CHECK(unread.Load() == SaveLoad::Unknown);
+    Config none;
+    CHECK(!LoadConfig(unread, none) && none.refreshToken.empty());
+    unread.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    CHECK(!unread.Commit());
+    CHECK(!KeepSignIn(unread, none, "other") && none.refreshToken.empty());
+    CHECK_EQUAL(stores, store.stores);
+    CHECK(console.List(SaveFolder(console)) == std::vector<std::string>{configFile});
+    // A broken one is signed out too, and the next write makes it anew.
+    store.loadFails = SaveLoad::Broken;
+    UserSave broken(store);
+    CHECK(broken.Load() == SaveLoad::Broken && broken.Names().empty());
+    CHECK(KeepSignIn(broken, none, "other"));
+    CHECK_EQUAL(stores + 1, store.stores);
+}
+
+TEST(ASignInOrOutTheSaveCannotKeepLeavesTheSaveAndTheSignInAsTheyWere)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    save.Load();
+    Config config;
+    store.failing = true;
+    CHECK(!KeepSignIn(save, config, "token"));
+    CHECK(config.refreshToken.empty() && !LoadConfig(save, config));
+    // Nothing of it is left staged for a later write to keep.
+    store.failing = false;
+    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    CHECK(save.Commit());
+    CHECK(console.List(SaveFolder(console)) == std::vector<std::string>{"STATE.DAT"});
+    CHECK(KeepSignIn(save, config, "token") && config.refreshToken == "token");
+    CHECK(WriteUserXmbLists(save, MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle)));
+    const std::vector<std::string> kept = console.List(SaveFolder(console));
+    store.failing = true;
+    CHECK(!ForgetSignIn(save, config));
+    Config read;
+    CHECK(config.refreshToken == "token" && LoadConfig(save, read) && read.refreshToken == "token");
+    store.failing = false;
+    const int stores = store.stores;
+    CHECK(save.Commit());
+    CHECK_EQUAL(stores, store.stores);
+    CHECK(console.List(SaveFolder(console)) == kept);
+    CHECK(ForgetSignIn(save, config) && config.refreshToken.empty());
+    CHECK(console.List(SaveFolder(console)) == std::vector<std::string>{"STATE.DAT"});
 }

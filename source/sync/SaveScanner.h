@@ -56,7 +56,10 @@ class SaveScanner
 
     /** The user's save folders, sorted by name. */
     std::vector<LocalSave> Scan() const;
-    /** The save folders' names alone, sorted, which a single listing gives. */
+    /**
+     * The save folders' names alone, sorted, which a single listing gives; never the app's own
+     * save (save_folder_is_apps()).
+     */
     std::vector<std::string> Names() const;
     /**
      * One save folder as it is now.
