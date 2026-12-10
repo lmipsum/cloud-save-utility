@@ -8,6 +8,7 @@ extern "C"
 #include "dxt5.h"
 }
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -26,7 +27,7 @@ std::vector<std::uint8_t> PixelAt(const std::vector<std::uint8_t> &rgba, std::ui
 
 std::vector<std::uint8_t> Decode(const Bytes &blocks, std::uint32_t width, std::uint32_t height)
 {
-    std::vector<std::uint8_t> rgba(width * height * 4, 0x5a);
+    std::vector<std::uint8_t> rgba(std::size_t{width} * height * 4, 0x5a);
     dxt5_decode(blocks.data(), width, height, rgba.data());
     return rgba;
 }

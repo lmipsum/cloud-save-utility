@@ -51,7 +51,7 @@ Picture FolderTexture()
     Picture folder;
     folder.width = 200;
     folder.height = 140;
-    folder.rgba.assign(folder.width * folder.height * 4, 0);
+    folder.rgba.assign(std::size_t{folder.width} * folder.height * 4, 0);
     for (unsigned y = 3; y < 3 + 134; ++y)
     {
         for (unsigned x = 2; x < 2 + 195; ++x)
