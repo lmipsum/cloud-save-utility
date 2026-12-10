@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "proxy_map.h"
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
 #include <stdint.h>
 #include <sys/lv2_syscall.h>
-#include <sys/socket.h>
 
 #include "cobra_map.h"
 #include "csu_file.h"
@@ -14,7 +11,6 @@
 #include "csu_text.h"
 #include "explore_query.h"
 #include "list_files.h"
-#include "sys_net.h"
 #include "webman_proxy.h"
 
 #define IDLE_PLUGIN "/dev_flash/vsh/module/idle_plugin.sprx"
@@ -25,8 +21,6 @@
 #define VSH_PLUGIN_SLOTS 7
 // The module name webMAN MOD runs under.
 #define WEBMAN_NAME "WWWD"
-// webMAN's server, which its proxy hands the rows' actions to.
-#define WEBMAN_PORT 80
 // What PS3MAPI writes of a slot: its module's name and the file it was loaded from.
 #define PLUGIN_NAME_ROOM 32
 #define PLUGIN_FILE_ROOM 512
@@ -53,28 +47,6 @@ static int webman_in_slot(void)
         }
     }
     return 0;
-}
-
-/**
- * Whether webMAN's server takes a connection, as webMAN's proxy asks it before each action, and
- * as it blocks: without a server, the console's own address refuses at once.
- */
-static int webman_answers(void)
-{
-    const int socket_id = sys_net_socket(AF_INET, SOCK_STREAM, 0);
-    if (socket_id < 0)
-    {
-        return 0;
-    }
-    struct sockaddr_in server = {0};
-    server.sin_len = sizeof server;
-    server.sin_family = AF_INET;
-    server.sin_port = htons(WEBMAN_PORT);
-    server.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    const int answered = sys_net_connect(socket_id, &server, sizeof server) == 0;
-    sys_net_socketclose(socket_id);
-    csu_log(answered ? "proxy: webMAN's server answers" : "proxy: webMAN's server refuses");
-    return answered;
 }
 
 /** Where the user is, as explore_plugin's query names the list. */
@@ -123,14 +95,15 @@ static void take_step(enum proxy_map_step step)
 void proxy_map_update(proxy_place *place, int webman_proxy_there)
 {
     const int in_slot = webman_in_slot();
-    // Where the user is only matters while webMAN is there to ask.
-    const enum user_place user = in_slot ? user_place_now() : USER_PLACE_UNKNOWN;
-    const int webman_runs = proxy_map_webman_runs(in_slot, user, &place->webman, webman_answers);
-    take_step(proxy_map_next(webman_runs, webman_proxy_there, csu_file_exists(CSU_PROXY_BUNDLED),
+    // Where the user is only matters while webMAN is there to take the place.
+    const enum user_place user =
+        proxy_map_place(in_slot ? user_place_now() : USER_PLACE_UNKNOWN, &place->user);
+    take_step(proxy_map_next(in_slot, user, webman_proxy_there, csu_file_exists(CSU_PROXY_BUNDLED),
                              &place->mapped));
 }
 
 void proxy_map_release(proxy_place *place)
 {
-    take_step(proxy_map_teardown(&place->mapped));
+    take_step(
+        proxy_map_teardown(webman_in_slot() && csu_file_exists(WEBMAN_PROXY_SPRX), &place->mapped));
 }

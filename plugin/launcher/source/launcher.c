@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The XMB's rows start Cloud Save Utility through this VSH plugin, the way its own icon starts it;
-// without webMAN MOD to run their scripts, it puts the app's proxy in their way (proxy_map_rule.h),
-// with webMAN's proxy beside it for webMAN's own rows (proxy_forward_rule.h).
+// it puts the app's proxy in their way, on the app's lists always and elsewhere without webMAN MOD
+// to run their scripts (proxy_map_rule.h), with webMAN's proxy beside it for webMAN's own rows
+// (proxy_forward_rule.h).
 // The app's results show through it too, as the XMB's notifications, and the saves it downloaded
 // are registered through it in the system's saved data list; its copy and delete bars get the
 // system's "Cancel" from it. And Triangle on one of the app's rows with options opens the save

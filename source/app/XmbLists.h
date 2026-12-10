@@ -146,9 +146,8 @@ std::string XmbSelectFile(XmbSort sort);
 
 /**
  * What a row of the XMB starts: a script in webMAN MOD's language that writes the row's action to
- * the action file and asks the launcher plugin to start the app. webMAN runs it, or the app's proxy
- * when webMAN does not run; webMAN runs scripts in its user mode, where its web commands write no
- * files.
+ * the action file and asks the launcher plugin to start the app. The app's proxy runs it the way
+ * webMAN does; webMAN runs scripts in its user mode, where its web commands write no files.
  */
 struct XmbScript
 {

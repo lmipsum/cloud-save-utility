@@ -203,154 +203,36 @@ TEST(AScriptWithWindowsLineEndsAndBlankLinesRuns)
 
 namespace
 {
-// What the launcher sees of webMAN MOD and the app in a round.
+// What the launcher sees of webMAN MOD, the user and the app in a round.
 const int kNoWebman = 0;
 const int kWebman = 1;
 const int kNoWebmanProxy = 0;
 const int kWebmanProxy = 1;
 const int kAppDeleted = 0;
 const int kApp = 1;
-
-// webMAN's slot, its server and where the user is, as the launcher asks them.
-const int kOutOfSlot = 0;
-const int kInSlot = 1;
 const enum user_place kElsewhere = USER_PLACE_ELSEWHERE;
 const enum user_place kOnAppList = USER_PLACE_APP_LIST;
 const enum user_place kUnknown = USER_PLACE_UNKNOWN;
-int serverAnswers = 0;
-int serverAsked = 0;
-
-int AskServer()
-{
-    ++serverAsked;
-    return serverAnswers;
-}
-
-/** A server that answers or not, not asked yet. */
-void ServerAnswering(int answers)
-{
-    serverAnswers = answers;
-    serverAsked = 0;
-}
 } // namespace
 
-TEST(WebmanOutOfItsSlotDoesNotRunAndItsServerIsNotAsked)
+TEST(AKnownPlaceIsTheRoundsPlace)
 {
-    ServerAnswering(1);
-    webman_answer last = {};
+    enum user_place last = kOnAppList;
 
-    const int runs = proxy_map_webman_runs(kOutOfSlot, kOnAppList, &last, AskServer);
+    const enum user_place place = proxy_map_place(kElsewhere, &last);
 
-    CHECK(!runs);
-    CHECK_EQUAL(0, serverAsked);
+    CHECK_EQUAL(kElsewhere, place);
+    CHECK_EQUAL(kElsewhere, last);
 }
 
-TEST(AWebmanThatAnsweredDoesNotRunOnceOutOfItsSlot)
+TEST(AnUnknownPlaceKeepsThePlaceLastSeen)
 {
-    ServerAnswering(1);
-    webman_answer last = {};
-    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
+    enum user_place last = kOnAppList;
 
-    const int runs = proxy_map_webman_runs(kOutOfSlot, kOnAppList, &last, AskServer);
+    const enum user_place place = proxy_map_place(kUnknown, &last);
 
-    CHECK(!runs);
-    CHECK_EQUAL(1, serverAsked);
-}
-
-TEST(WebmanInItsSlotRunsWhileTheUserIsElsewhereAndItsServerIsNotAsked)
-{
-    ServerAnswering(0);
-    webman_answer last = {};
-
-    const int runs = proxy_map_webman_runs(kInSlot, kElsewhere, &last, AskServer);
-
-    CHECK(runs);
-    CHECK_EQUAL(0, serverAsked);
-}
-
-TEST(WebmanRunsWhenItsServerAnswersAsTheUserComesOntoTheAppsLists)
-{
-    ServerAnswering(1);
-    webman_answer last = {};
-
-    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-
-    CHECK(runs);
-    CHECK_EQUAL(1, serverAsked);
-}
-
-TEST(AWebmanThatStoppedItselfDoesNotRunOnceTheUserComesOntoTheAppsLists)
-{
-    ServerAnswering(0);
-    webman_answer last = {};
-
-    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-
-    CHECK(!runs);
-}
-
-TEST(WebmansServerIsAskedOnceWhileTheUserStaysOnTheAppsLists)
-{
-    ServerAnswering(0);
-    webman_answer last = {};
-    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-
-    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-
-    CHECK(!runs);
-    CHECK_EQUAL(1, serverAsked);
-}
-
-TEST(AStoppedWebmanStaysStoppedWhileTheUserIsElsewhere)
-{
-    ServerAnswering(0);
-    webman_answer last = {};
-    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-
-    const int runs = proxy_map_webman_runs(kInSlot, kElsewhere, &last, AskServer);
-
-    CHECK(!runs);
-    CHECK_EQUAL(1, serverAsked);
-}
-
-TEST(WebmansServerIsAskedAgainOnceTheUserComesBackOntoTheAppsLists)
-{
-    ServerAnswering(0);
-    webman_answer last = {};
-    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-    proxy_map_webman_runs(kInSlot, kElsewhere, &last, AskServer);
-    serverAnswers = 1;
-
-    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-
-    CHECK(runs);
-    CHECK_EQUAL(2, serverAsked);
-}
-
-TEST(AnUnknownPlaceNeitherAsksWebmansServerNorForgetsItWasAsked)
-{
-    ServerAnswering(0);
-    webman_answer last = {};
-    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-    proxy_map_webman_runs(kInSlot, kUnknown, &last, AskServer);
-
-    const int runs = proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-
-    CHECK(!runs);
-    CHECK_EQUAL(1, serverAsked);
-}
-
-TEST(AStoppedWebmanBackInItsSlotIsTakenToRunUntilAsked)
-{
-    ServerAnswering(0);
-    webman_answer last = {};
-    proxy_map_webman_runs(kInSlot, kOnAppList, &last, AskServer);
-    proxy_map_webman_runs(kOutOfSlot, kElsewhere, &last, AskServer);
-
-    const int runs = proxy_map_webman_runs(kInSlot, kElsewhere, &last, AskServer);
-
-    CHECK(runs);
-    CHECK_EQUAL(1, serverAsked);
+    CHECK_EQUAL(kOnAppList, place);
+    CHECK_EQUAL(kOnAppList, last);
 }
 
 TEST(EveryListOfTheAppsIsOneOfItsLists)
@@ -406,7 +288,8 @@ TEST(WithoutWebmanTheLauncherMapsTheProxy)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_SET, step);
     CHECK(mapped);
@@ -416,16 +299,18 @@ TEST(WithoutWebmanTheLauncherLeavesItsMappingAsItIs)
 {
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
 }
 
-TEST(WhileWebmanRunsWithItsProxyTheLauncherLeavesIdlePluginToIt)
+TEST(ElsewhereThanOnTheAppsListsTheLauncherLeavesIdlePluginToWebmansProxy)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_next(kWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
     CHECK(!mapped);
@@ -434,19 +319,21 @@ TEST(WhileWebmanRunsWithItsProxyTheLauncherLeavesIdlePluginToIt)
 TEST(OnceWebmanWentTheLauncherMapsTheProxyAgain)
 {
     int mapped = 0;
-    proxy_map_next(kWebman, kWebmanProxy, kApp, &mapped);
+    proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_SET, step);
 }
 
-TEST(WhileWebmanRunsWithoutItsProxyTheLauncherMapsTheProxyEveryRound)
+TEST(WhileWebmanIsInItsSlotWithoutItsProxyTheLauncherMapsTheProxyEveryRound)
 {
     // webMAN maps the place to nothing as it refreshes, with no round of the launcher's told.
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_next(kWebman, kNoWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kNoWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_RENEW, step);
     CHECK(mapped);
@@ -456,7 +343,8 @@ TEST(WithTheAppDeletedTheLauncherTakesItsMappingBack)
 {
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kAppDeleted, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kAppDeleted, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_CLEAR, step);
     CHECK(!mapped);
@@ -466,7 +354,8 @@ TEST(WithTheAppDeletedAndNoMappingTheLauncherLeavesIdlePlugin)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kAppDeleted, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kAppDeleted, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
 }
@@ -475,7 +364,7 @@ TEST(TheTeardownTakesTheLaunchersOwnMappingBack)
 {
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_teardown(&mapped);
+    const enum proxy_map_step step = proxy_map_teardown(kNoWebman, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_CLEAR, step);
     CHECK(!mapped);
@@ -485,16 +374,27 @@ TEST(TheTeardownLeavesAMappingNotTheLaunchersOwn)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_teardown(&mapped);
+    const enum proxy_map_step step = proxy_map_teardown(kWebman, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
 }
 
-TEST(WhileWebmanRunsWithItsProxyAndTheAppIsDeletedTheLauncherLeavesIdlePluginToWebman)
+TEST(TheTeardownGivesTheLaunchersOwnMappingToWebmansProxy)
+{
+    int mapped = 1;
+
+    const enum proxy_map_step step = proxy_map_teardown(kWebman, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(WithWebmansProxyAndTheAppDeletedTheLauncherLeavesIdlePluginToWebman)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_next(kWebman, kWebmanProxy, kAppDeleted, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kAppDeleted, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
     CHECK(!mapped);
@@ -504,9 +404,81 @@ TEST(AProxyOfWebmansThatCameWhileTheAppsHeldThePlaceGetsItAtOnce)
 {
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_next(kWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(OnTheAppsListsTheLauncherMapsTheProxyThoughWebmanIsInItsSlotWithItsProxy)
+{
+    int mapped = 0;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_SET, step);
+    CHECK(mapped);
+}
+
+TEST(OnTheAppsListsTheLauncherMapsTheProxyEveryRoundWhileWebmanIsInItsSlot)
+{
+    // webMAN takes the place back as it refreshes, with no round of the launcher's told.
+    int mapped = 1;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_RENEW, step);
+    CHECK(mapped);
+}
+
+TEST(OffTheAppsListsTheLauncherGivesThePlaceBackToWebmansProxy)
+{
+    int mapped = 0;
+    proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(OnTheAppsListsWithTheAppDeletedTheLauncherGivesThePlaceToWebmansProxy)
+{
+    int mapped = 1;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kAppDeleted, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(WebmanUnloadedWhileTheUserStaysOnTheAppsListsLeavesThePlaceToTheApp)
+{
+    // webMAN's unload leaves it in its slot with its proxy; the query may go unread meanwhile.
+    enum user_place last = USER_PLACE_UNKNOWN;
+    int mapped = 0;
+    proxy_map_next(kWebman, proxy_map_place(kOnAppList, &last), kWebmanProxy, kApp, &mapped);
+    proxy_map_next(kWebman, proxy_map_place(kUnknown, &last), kWebmanProxy, kApp, &mapped);
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, proxy_map_place(kOnAppList, &last), kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_RENEW, step);
+    CHECK(mapped);
+}
+
+TEST(BeforeThePlaceIsKnownIdlePluginIsLeftToWebmansProxy)
+{
+    int mapped = 0;
+
+    const enum proxy_map_step step = proxy_map_next(kWebman, kUnknown, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_KEEP, step);
     CHECK(!mapped);
 }
 

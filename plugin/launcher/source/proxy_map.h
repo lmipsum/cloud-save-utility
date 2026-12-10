@@ -11,8 +11,8 @@ typedef struct
 {
     /** Whether the launcher's mapping holds. */
     int mapped;
-    /** What webMAN's server last answered. */
-    webman_answer webman;
+    /** Where the user was last seen (proxy_map_place). */
+    enum user_place user;
 } proxy_place;
 
 /**
