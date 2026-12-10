@@ -80,9 +80,8 @@ SaveStatus SaveBrowser::Status(const std::string &name)
         return SaveStatus::Missing;
     }
     const SaveBase *base = m_state.Find(name);
-    const bool baseSaysSame = base != nullptr && !base->downloading &&
-                              base->fileId == cloud.fileId && base->md5 == cloud.md5 &&
-                              base->fingerprint == local.fingerprint;
+    const bool baseSaysSame = base != nullptr && base->fileId == cloud.fileId &&
+                              base->md5 == cloud.md5 && base->fingerprint == local.fingerprint;
     if (baseSaysSame || m_archives.ArchiveMd5(local) == cloud.md5)
     {
         return SaveStatus::Same;
@@ -98,13 +97,13 @@ Copied SaveBrowser::Copy(const std::string &name, const CopyPlace &place)
 
 Uploaded SaveBrowser::Upload(const std::string &name)
 {
-    return UploadWith(m_scanner, m_archives, name, false,
-                      [this](const LocalSave &save, const Json &item)
-                      {
-                          m_state.Record(save.name,
-                                         SaveBase{item["id"].Str(), item["md5Checksum"].Str(),
-                                                  save.fingerprint, false});
-                      });
+    return UploadWith(
+        m_scanner, m_archives, name, false,
+        [this](const LocalSave &save, const Json &item)
+        {
+            m_state.Record(save.name,
+                           SaveBase{item["id"].Str(), item["md5Checksum"].Str(), save.fingerprint});
+        });
 }
 
 Uploaded SaveBrowser::UploadFrom(const std::string &folder, const std::string &name)

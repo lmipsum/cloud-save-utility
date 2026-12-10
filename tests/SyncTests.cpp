@@ -162,14 +162,16 @@ struct Setup
         rootId = cloud.CreateFolder(driveFolderName, "root")["id"].Str();
     }
 
-    /** One run of the app on a console, with the state that console kept. */
+    /** One run of the app on a console, with the state that console kept, which it keeps. */
     bool Run(TestConsole &on, const std::string &savedata)
     {
         SyncState state(on.Scratch() + "/state.json", on.Scratch() + "/state.backup");
         state.Load();
-        return Sync(cloud, state, on, registry, display, clock, rootId, savedata, on.Scratch(),
-                    target)
-            .Run();
+        const bool ran =
+            Sync(cloud, state, on, registry, display, clock, rootId, savedata, on.Scratch(), target)
+                .Run();
+        state.Save();
+        return ran;
     }
 
     /** One run of the app on the logged-in user's console. */
@@ -230,7 +232,10 @@ struct Setup
         return files;
     }
 };
-/** The cloud's saves as one console of the user sees them, to download or delete one by one. */
+/**
+ * The cloud's saves as one console of the user sees them, to download or delete one by one; the
+ * state is kept once it ends, as the app keeps it once an action ends.
+ */
 struct Browsing
 {
     Browsing(Setup &setup, TestConsole &on)
@@ -241,6 +246,12 @@ struct Browsing
         state.Load();
         browser.Refresh();
     }
+    ~Browsing()
+    {
+        state.Save();
+    }
+    Browsing(const Browsing &) = delete;
+    Browsing &operator=(const Browsing &) = delete;
 
     SyncState state;
     SaveBrowser browser;
@@ -843,7 +854,26 @@ TEST(OnlySaveArchivesAreDownloadedAndOfTwoTheFirst)
     CHECK(!other.Exists(std::string(kSavedata) + "/notes"));
 }
 
-TEST(DownloadCutShortIsDoneAgain)
+TEST(SyncKeepsItsStateOnlyOnceItEnds)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    const std::string file = setup.console.Scratch() + "/state.json";
+    SyncState state(file, setup.console.Scratch() + "/state.backup");
+    state.Load();
+    CHECK(Sync(setup.cloud, state, setup.console, setup.registry, setup.display, setup.clock,
+               setup.rootId, kSavedata, setup.console.Scratch(), nullptr)
+              .Run());
+    // Every save got its base, which nothing wrote yet.
+    CHECK_EQUAL(std::size_t(2), state.Names().size());
+    CHECK(!setup.console.Exists(file));
+    state.Save();
+    SyncState kept(file, setup.console.Scratch() + "/state.backup");
+    CHECK(kept.Load());
+    CHECK(kept.Names() == state.Names());
+}
+
+TEST(DownloadReplacesTheSaveFolderWholeWithoutWritingInTheSavedata)
 {
     Setup setup;
     PutSaves(setup.console);
@@ -851,16 +881,100 @@ TEST(DownloadCutShortIsDoneAgain)
     TestConsole other;
     other.MakeDirectories(kSavedata);
     setup.Run(other, kSavedata);
-    // The run ended after one file of the save was written.
-    other.Put(std::string(kSave) + "/DATA.BIN", "half", kChanged);
-    SyncState state(other.Scratch() + "/state.json", other.Scratch() + "/state.backup");
-    state.Load();
-    SaveBase base = *state.Find("BLES00001-SAVE");
-    base.downloading = true;
-    state.Record("BLES00001-SAVE", base);
+    // The save loses a file and changes another on the first console.
+    setup.console.Remove(std::string(kSave) + "/PARAM.SFO");
+    setup.console.Put(std::string(kSave) + "/DATA.BIN", "played on", kChanged);
+    setup.Run();
+    // The save is written elsewhere, then moved in.
+    other.FailWritesIn(kSavedata, 0);
+    setup.Run(other, kSavedata);
+    CHECK(other.List(kSave) == std::vector<std::string>{"DATA.BIN"});
+    CHECK_EQUAL(std::string("played on"), other.Content(std::string(kSave) + "/DATA.BIN"));
+    // Nothing of the download is left in the work directory but the state.
+    CHECK(other.List(other.Scratch()) == (std::vector<std::string>{"state.backup", "state.json"}));
+}
+
+TEST(DownloadThatCannotPutTheSaveInPlaceLeavesItAsItWas)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    setup.Run();
+    TestConsole other;
+    other.MakeDirectories(kSavedata);
+    setup.Run(other, kSavedata);
+    setup.console.Put(std::string(kSave) + "/DATA.BIN", "played on", kChanged);
+    setup.Run();
+    // The work directory's names of the save folder a download replaces (SaveArchives.cpp).
+    other.FailRenamesTo(other.Scratch() + "/BLES00001-SAVE.old");
     setup.Run(other, kSavedata);
     CHECK_EQUAL(std::string("data-1"), other.Content(std::string(kSave) + "/DATA.BIN"));
-    CHECK_EQUAL(0, setup.cloud.Updates());
+    CHECK(other.Exists(std::string(kSave) + "/PARAM.SFO"));
+    CHECK(!other.Exists(other.Scratch() + "/BLES00001-SAVE.new"));
+    // Its base still says it is the earlier copy, so the next run downloads it.
+    other.FailRenamesTo(std::string());
+    setup.Run(other, kSavedata);
+    CHECK_EQUAL(std::string("played on"), other.Content(std::string(kSave) + "/DATA.BIN"));
+}
+
+TEST(SaveWritesARunLeftAreCleanedUpAtTheStart)
+{
+    TestConsole console;
+    const std::string work = "/dev_hdd0/game/CSUT00001DATA/USRDIR/work/00000001";
+    // The work directory's names of a download's new folder and of the save folder it replaces
+    // (SaveArchives.cpp).
+    console.Put(work + "/BLES00001-SAVE.new/DATA.BIN", "half", kWritten);
+    console.Put(work + "/BLUS00002-AUTO.old/DATA.BIN", "kept", kWritten);
+    console.Put(work + "/BLES00003-DONE.old/DATA.BIN", "replaced", kWritten);
+    console.Put(std::string(kSavedata) + "/BLES00003-DONE/DATA.BIN", "new", kChanged);
+    console.Put(work + "/BLES00004-MOVE.tar", "archive", kWritten);
+    console.Put(work + "/bles00005-lower.old/DATA.BIN", "odd", kWritten);
+    CleanUpSaveWrites(console, kSavedata, work);
+    // A folder not yet in place goes; one moved aside goes back where its save is missing.
+    CHECK_EQUAL(std::string("kept"),
+                console.Content(std::string(kSavedata) + "/BLUS00002-AUTO/DATA.BIN"));
+    // Beside a save folder in place, one aside goes, as does one of a name no save can have.
+    CHECK_EQUAL(std::string("new"),
+                console.Content(std::string(kSavedata) + "/BLES00003-DONE/DATA.BIN"));
+    CHECK(console.List(work) == std::vector<std::string>{"BLES00004-MOVE.tar"});
+    CHECK(console.List(kSavedata) ==
+          (std::vector<std::string>{"BLES00003-DONE", "BLUS00002-AUTO"}));
+}
+
+TEST(ARunCutOffWithBothFoldersOfASaveInTheWorkDirectoryPutsTheOneAsideBack)
+{
+    TestConsole console;
+    const std::string work = "/dev_hdd0/game/CSUT00001DATA/USRDIR/work/00000001";
+    console.Put(work + "/BLES00001-SAVE.new/DATA.BIN", "half", kWritten);
+    console.Put(work + "/BLES00001-SAVE.old/DATA.BIN", "data-1", kWritten);
+    console.MakeDirectories(kSavedata);
+    CleanUpSaveWrites(console, kSavedata, work);
+    CHECK_EQUAL(std::string("data-1"), console.Content(std::string(kSave) + "/DATA.BIN"));
+    CHECK(console.List(work).empty());
+}
+
+TEST(ASaveThatCannotBePutBackStopsTheRunAndComesBackAtTheNextStart)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    setup.Run();
+    TestConsole other;
+    other.MakeDirectories(kSavedata);
+    setup.Run(other, kSavedata);
+    setup.console.Put(std::string(kSave) + "/DATA.BIN", "played on", kChanged);
+    setup.console.Put(std::string(kSavedata) + "/BLUS00002-AUTO/DATA.BIN", "played too", kChanged);
+    setup.Run();
+    // Neither the new folder nor the one moved aside gets into the save's place.
+    other.FailRenamesTo(kSave);
+    setup.Run(other, kSavedata);
+    CHECK(!other.Exists(kSave));
+    CHECK_EQUAL(std::string("data-1"),
+                other.Content(other.Scratch() + "/BLES00001-SAVE.old/DATA.BIN"));
+    // The saves after it are left alone.
+    CHECK_EQUAL(std::string("data-2"),
+                other.Content(std::string(kSavedata) + "/BLUS00002-AUTO/DATA.BIN"));
+    other.FailRenamesTo(std::string());
+    CleanUpSaveWrites(other, kSavedata, other.Scratch());
+    CHECK_EQUAL(std::string("data-1"), other.Content(std::string(kSave) + "/DATA.BIN"));
 }
 
 TEST(BrowserListsTheGamesWithTheirSaves)
@@ -916,8 +1030,7 @@ TEST(BrowserCopiesAMissingSaveToTheUserWithoutAsking)
     CHECK_EQUAL(std::string("data-1"), other.Content(std::string(kSave) + "/DATA.BIN"));
     // What was copied is the base, as after a sync.
     const SaveBase *base = browsing.state.Find("BLES00001-SAVE");
-    CHECK(base != nullptr && base->fileId == setup.ArchiveId("BLES00001-SAVE") &&
-          !base->downloading);
+    CHECK(base != nullptr && base->fileId == setup.ArchiveId("BLES00001-SAVE"));
     CHECK(browsing.browser.Copy("BLES00001-SAVE", own) == Copied::Exists);
 }
 
@@ -3220,8 +3333,7 @@ TEST(XmbCopyToThisUserIsADownloadWithItsBase)
                  CopyPlace{kSavedata, nullptr, &setup.registry, false}, display, &copied);
     CHECK(copied && HasCopy(other, kSavedata, "BLUS00002-AUTO", "data-2"));
     const SaveBase *base = browsing.state.Find("BLUS00002-AUTO");
-    CHECK(base != nullptr && base->fileId == setup.ArchiveId("BLUS00002-AUTO") &&
-          !base->downloading);
+    CHECK(base != nullptr && base->fileId == setup.ArchiveId("BLUS00002-AUTO"));
     CHECK(browsing.browser.Status("BLUS00002-AUTO") == SaveStatus::Same);
 }
 
@@ -3236,10 +3348,10 @@ TEST(XmbCopyToThisUserThatFailsHalfwayLeavesNothingAndCanBeDoneAgain)
     Browsing browsing(setup, other);
     const std::string folder = std::string(kSavedata) + "/BLES00001-SAVE";
     const CopyPlace here{kSavedata, nullptr, &setup.registry, false};
-    // The disk fails after the first file of the save.
-    other.FailWritesIn(folder, 1);
+    // The disk fails after the first file of the save, which is written in the work directory.
+    other.FailWritesIn(other.Scratch(), 1);
     CHECK(browsing.browser.Copy("BLES00001-SAVE", here) == Copied::Failed);
-    CHECK(!other.Exists(folder));
+    CHECK(!other.Exists(folder) && other.List(other.Scratch()).empty());
     CHECK(browsing.state.Find("BLES00001-SAVE") == nullptr && setup.registry.folders.empty());
     // Nothing of it refuses the next copy.
     other.FailWritesIn(std::string(), 0);

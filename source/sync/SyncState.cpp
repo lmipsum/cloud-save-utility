@@ -12,7 +12,6 @@ const char kName[] = "name";
 const char kFileId[] = "id";
 const char kMd5[] = "md5";
 const char kFingerprint[] = "fingerprint";
-const char kDownloading[] = "downloading";
 } // namespace
 
 SyncState::SyncState(const std::string &file, const std::string &backup)
@@ -30,8 +29,8 @@ bool SyncState::Load()
     }
     for (const Json &save : state[kSaves].AsArray())
     {
-        m_bases[save[kName].Str()] = SaveBase{save[kFileId].Str(), save[kMd5].Str(),
-                                              save[kFingerprint].Str(), save.Has(kDownloading)};
+        m_bases[save[kName].Str()] =
+            SaveBase{save[kFileId].Str(), save[kMd5].Str(), save[kFingerprint].Str()};
     }
     return true;
 }
@@ -55,13 +54,11 @@ const SaveBase *SyncState::Find(const std::string &name) const
 void SyncState::Record(const std::string &name, const SaveBase &base)
 {
     m_bases[name] = base;
-    Save();
 }
 
 void SyncState::Forget(const std::string &name)
 {
     m_bases.erase(name);
-    Save();
 }
 
 void SyncState::Save() const
@@ -74,10 +71,6 @@ void SyncState::Save() const
         save.Add(kFileId, Json(base.second.fileId));
         save.Add(kMd5, Json(base.second.md5));
         save.Add(kFingerprint, Json(base.second.fingerprint));
-        if (base.second.downloading)
-        {
-            save.Add(kDownloading, Json("yes"));
-        }
         saves.push_back(save);
     }
     Json state;

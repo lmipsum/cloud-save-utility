@@ -338,12 +338,13 @@ struct RunListing
 };
 
 /**
- * Brings the user's saves and their backup in line.
+ * Brings the user's saves and their backup in line, and keeps the sync state it ends with.
+ * @param work the user's work directory
  * @param listing receives the backup folder
  * @return what came of it, as the user is told it
  */
-Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::string &savedata,
-               const SaveTarget *target, RunListing &listing)
+Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::string &work,
+               const std::string &savedata, const SaveTarget *target, RunListing &listing)
 {
     syncDialog.Open();
     std::string folderId;
@@ -358,8 +359,9 @@ Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::s
         state.Load();
         DownloadRegistry registry(storage);
         Sync sync(drive, state, storage, registry, syncDialog, systemClock, folderId, savedata,
-                  profile, target);
+                  work, target);
         done = sync.Run();
+        state.Save();
         notResigned = sync.NotResigned().size();
     }
     const bool full = done && drive.IsFull();
@@ -403,8 +405,9 @@ Notice runSync(ConsoleStorage &storage, const std::string &profile, const std::s
  * @param signedIn whether the user is signed in, without which only the sign-in row is listed
  * @param listing what the run's action found in the cloud already
  */
-void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::string &savedata,
-                const SaveTarget *target, bool signedIn, const RunListing &listing)
+void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::string &work,
+                const std::string &savedata, const SaveTarget *target, bool signedIn,
+                const RunListing &listing)
 {
     // How long it takes is logged, to tell what keeps the user waiting.
     const std::time_t started = systemClock.Seconds();
@@ -419,7 +422,7 @@ void refreshXmb(ConsoleStorage &storage, const std::string &profile, const std::
         SyncState state(stateFile(profile), stateBackup(profile));
         state.Load();
         DownloadRegistry registry(storage);
-        SaveBrowser browser(drive, state, storage, registry, folderId, savedata, profile, target);
+        SaveBrowser browser(drive, state, storage, registry, folderId, savedata, work, target);
         // A user who has never synced has no backup folder, and so no saves to list.
         if (!folderId.empty() && !browser.Refresh())
         {
@@ -499,12 +502,13 @@ Notice runBatchAction(ConsoleStorage &storage, SaveBrowser &browser, SaveRegistr
 }
 
 /**
- * Does what a row of the XMB asked for.
+ * Does what a row of the XMB asked for; what it changed of the sync state is kept once it ends.
+ * @param work the user's work directory
  * @param action the action the row left
  * @param listing receives what the action found in the cloud
  * @return what came of it, as the user is told it; empty for an action this app does not know
  */
-Notice runXmbAction(ConsoleStorage &storage, const std::string &profile,
+Notice runXmbAction(ConsoleStorage &storage, const std::string &profile, const std::string &work,
                     const std::string &savedata, const SaveTarget *target, Config &config,
                     const std::string &action, RunListing &listing)
 {
@@ -523,7 +527,7 @@ Notice runXmbAction(ConsoleStorage &storage, const std::string &profile,
     }
     if (action == xmbSync)
     {
-        return runSync(storage, profile, savedata, target, listing);
+        return runSync(storage, profile, work, savedata, target, listing);
     }
     std::string folderId;
     XmbBatch batch;
@@ -542,7 +546,7 @@ Notice runXmbAction(ConsoleStorage &storage, const std::string &profile,
     SyncState state(stateFile(profile), stateBackup(profile));
     state.Load();
     DownloadRegistry registry(storage);
-    SaveBrowser browser(drive, state, storage, registry, folderId, savedata, profile, target);
+    SaveBrowser browser(drive, state, storage, registry, folderId, savedata, work, target);
     if (folderId.empty())
     {
         return Result("There are no saves in the cloud.", "{explore_plugin:msg_error_no_savedata}");
@@ -555,6 +559,7 @@ Notice runXmbAction(ConsoleStorage &storage, const std::string &profile,
     bool listed = true;
     const Notice picked =
         runBatchAction(storage, browser, registry, batch, savedata, changed, listed);
+    state.Save();
     // Nothing copied to this user, moved to the trash or copied to the cloud: the saves show as the
     // lists have them.
     if (!changed)
@@ -664,8 +669,10 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
         stopWith(unknownUserMessage);
         return;
     }
-    const std::string profile = MakeProfileDirectory(consoleStorage, PROFILES_DIR, *user);
+    const std::string profile = MakeUserDirectory(consoleStorage, PROFILES_DIR, *user);
+    const std::string work = MakeUserDirectory(consoleStorage, WORK_DIR, *user);
     const std::string savedata = SavedataDirectory(*user);
+    CleanUpSaveWrites(consoleStorage, savedata, work);
     // Saves of another user or console are made this user's as they are downloaded.
     const std::optional<SaveTarget> target = ReadSaveTarget(*user);
     const SaveTarget *saveTarget = target ? &*target : nullptr;
@@ -683,7 +690,7 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
     const bool startedSignedOut = config.refreshToken.empty();
     if (startedSignedOut)
     {
-        refreshXmb(consoleStorage, profile, savedata, saveTarget, false, RunListing());
+        refreshXmb(consoleStorage, profile, work, savedata, saveTarget, false, RunListing());
     }
     // Without a sign-in the XMB has nothing to list.
     const std::string action =
@@ -691,8 +698,8 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
     RunListing listing;
     if (!action.empty())
     {
-        tell(consoleStorage,
-             runXmbAction(consoleStorage, profile, savedata, saveTarget, config, action, listing));
+        tell(consoleStorage, runXmbAction(consoleStorage, profile, work, savedata, saveTarget,
+                                          config, action, listing));
     }
     // A quit from the XMB leaves the lists as they are: the system may end the app any time.
     if (exitapp != 0)
@@ -708,8 +715,8 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
         {
             syncDialog.ShowWaiting("Updating the list...");
         }
-        refreshXmb(consoleStorage, profile, savedata, saveTarget, !config.refreshToken.empty(),
-                   listing);
+        refreshXmb(consoleStorage, profile, work, savedata, saveTarget,
+                   !config.refreshToken.empty(), listing);
         syncDialog.Close();
     }
     if (saveTarget == nullptr)

@@ -39,11 +39,11 @@ std::optional<std::string> FindLoggedInUser()
     return std::string(user);
 }
 
-std::string MakeProfileDirectory(LocalStorage &storage, const std::string &profiles,
-                                 const std::string &user)
+std::string MakeUserDirectory(LocalStorage &storage, const std::string &parent,
+                              const std::string &user)
 {
-    const std::string directory = profiles + user;
-    storage.MakeDirectory(WithoutTrailingSlash(profiles));
+    const std::string directory = parent + user;
+    storage.MakeDirectory(WithoutTrailingSlash(parent));
     storage.MakeDirectory(directory);
     return directory;
 }

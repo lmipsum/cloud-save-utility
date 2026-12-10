@@ -22,6 +22,21 @@
  */
 std::string CloudTime(std::time_t time);
 
+/**
+ * Finishes what a run that ended while putting a downloaded save in place left in the work
+ * directory (SaveArchives::WriteOwn()): a new save folder not yet in place goes; a save folder
+ * moved aside goes back in place when the savedata has no folder of its name, else it goes: a save
+ * is moved aside only to be replaced by its copy in the cloud, which the sync or the user chose and
+ * which stays there, so the one aside is never the only copy wanted. When the game wrote the save
+ * again after the run ended, the sync state that run kept nothing of finds both sides changed and
+ * asks. A name no save folder can have never goes into the savedata.
+ * @param storage the console's hard disk
+ * @param savedata the user's savedata directory
+ * @param workDirectory the user's work directory, which SaveArchives was given
+ */
+void CleanUpSaveWrites(LocalStorage &storage, const std::string &savedata,
+                       const std::string &workDirectory);
+
 /** What downloading a save came to. */
 enum class Downloaded
 {
@@ -84,7 +99,8 @@ class SaveArchives
      * @param registry where each save folder a download wrote whole is registered
      * @param display what the user sees of a download
      * @param savedata the user's savedata directory
-     * @param workDirectory where archives are kept while they move
+     * @param workDirectory where archives are kept while they move, and save folders while they
+     *        are written; on the savedata's disk, as a save folder moves from there into place
      * @param target whom a save downloaded is made to belong to; null to leave downloads as they
      *        are, and to refuse copies to the user
      */
@@ -110,11 +126,12 @@ class SaveArchives
      */
     std::string ArchiveMd5(const LocalSave &save);
     /**
-     * Downloads a save from the cloud. The archive's MD5 and every header are checked before
-     * any file of the save is replaced, and the base says a download is under way until every file
-     * is written, so a disk failure halfway is known to the next run. A save of another user or
-     * console is made the target's; one that cannot be is still downloaded, as it is. A save
-     * downloaded whole has its folder registered, so that the system lists it.
+     * Downloads a save from the cloud. The archive's MD5 and every header are checked, and the save
+     * is written whole in the work directory, before its folder takes the place of the save's: a
+     * disk failure or a run that ends halfway leaves the save as it was (CleanUpSaveWrites()).
+     * A save of another user or console is made the target's; one that cannot be is still
+     * downloaded, as it is. A save downloaded whole has its folder registered, so that the system
+     * lists it.
      * @param name the save
      * @param cloudSave its archive in the cloud
      * @return what came of it
@@ -126,8 +143,8 @@ class SaveArchives
      * a USB device. A save copied to a user is made that user's, and refused when it cannot be,
      * rather than left one the game may refuse. A copy into the user's own savedata is written as
      * Download() writes one, with its base; one elsewhere keeps no base. What a failed copy wrote
-     * is removed again, with the base it was given, so that the next copy is not refused for it.
-     * A save copied whole has its folder registered.
+     * is removed again, so that the next copy is not refused for it. A save copied whole has its
+     * folder registered.
      * @param name the save
      * @param cloudSave its archive in the cloud
      * @param place where it goes
@@ -157,8 +174,15 @@ class SaveArchives
      * the same work directory
      */
     void UploadQueue(const std::vector<std::string> &names);
-    /** True when the user stopped or the cloud has no room left. */
+    /** True when the user stopped, the cloud has no room left or a save is out of place (Lost()).
+     */
     bool Stopped() const;
+    /**
+     * True when a save folder moved aside could not be put back after its new one failed to take
+     * its place: the savedata lacks the save, which waits in the work directory until the next
+     * run's CleanUpSaveWrites(), so nothing more of this run may act on the saves.
+     */
+    bool Lost() const;
 
   private:
     /** Where a file's content lies in an archive. */
@@ -190,10 +214,22 @@ class SaveArchives
     bool Fetch(const std::string &name, const CloudSave &cloudSave, FetchedArchive &fetched);
     /**
      * Writes a fetched archive into the user's own save folder, with its base, as Download()
-     * describes; the archive is removed.
-     * @return false when a file cannot be written
+     * describes: into a new folder in the work directory, which then takes the place of the save
+     * folder; the archive is removed.
+     * @return false when a file cannot be written or the folder cannot be put in place; the save
+     * folder is then as it was
      */
     bool WriteOwn(const std::string &name, const CloudSave &cloudSave, FetchedArchive &fetched);
+    /**
+     * Puts a save folder written whole in place of the save's, which waits aside until then.
+     * @param written the new folder
+     * @param folder the save folder, which may be there or not
+     * @param aside where the save folder waits until the new one is in place
+     * @return false when the new folder is not in place; the save folder is then as it was, or
+     *         aside when it cannot be put back (Lost())
+     */
+    bool PutInPlace(const std::string &written, const std::string &folder,
+                    const std::string &aside);
     /**
      * Removes what a copy that failed wrote: half a save is no save, and its folder would refuse
      * the next copy.
@@ -268,4 +304,5 @@ class SaveArchives
     const std::string m_savedata;
     const std::string m_workDirectory;
     const SaveTarget *m_target;
+    bool m_lost;
 };

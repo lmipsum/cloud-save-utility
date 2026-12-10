@@ -14,11 +14,11 @@
 std::optional<std::string> FindLoggedInUser();
 
 /**
- * Makes the directory where the app keeps a user's own files: the sign-in and the sync state.
+ * Makes a directory of the app's for one user, such as where it keeps the user's own files.
  * @param storage the console's hard disk
- * @param profiles the directory that holds one directory per user, ending in a slash
+ * @param parent the directory that holds one directory per user, ending in a slash
  * @param user the user's folder name under /dev_hdd0/home
  * @return the directory
  */
-std::string MakeProfileDirectory(LocalStorage &storage, const std::string &profiles,
-                                 const std::string &user);
+std::string MakeUserDirectory(LocalStorage &storage, const std::string &parent,
+                              const std::string &user);

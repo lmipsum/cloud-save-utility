@@ -35,7 +35,8 @@ class Sync
      * @param clock tells how long the sync has taken, and so about how long the rest will
      * @param rootFolderId the cloud id of the Cloud Save Utility folder
      * @param savedata the user's savedata directory
-     * @param workDirectory where archives are kept while they move
+     * @param workDirectory where archives and downloaded save folders are kept while they move
+     *        (SaveArchives)
      * @param target whom a save downloaded is made to belong to; null to leave saves as they are
      */
     Sync(CloudStorage &cloud, SyncState &state, LocalStorage &storage, SaveRegistry &registry,
