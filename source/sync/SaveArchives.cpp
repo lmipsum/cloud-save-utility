@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/SaveArchives.h"
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 #include "sync/GameName.h"
 #include "sync/ParamPfd.h"
 #include "sync/ParamSfo.h"
 #include "sync/Tar.h"
+#include "sync/TextSuffix.h"
+#include "save_folder_name.h"
 
 #include <algorithm>
 #include <ctime>
@@ -19,8 +21,80 @@ namespace
 const unsigned long long kPieceBytes = 1024 * 1024;
 // More than a PARAM.SFO or a PARAM.PFD ever holds; a larger one would fill the console's memory.
 const unsigned long long kSigningFileLimit = 64 * 1024;
+// What follows a save's name in the work directory: the new folder a download writes, and the save
+// folder it replaces, which waits there until the new one is in place. A save folder's name has no
+// dot, so neither is ever a save's own.
+const char kWrittenSuffix[] = ".new";
+const char kAsideSuffix[] = ".old";
 
+/** Where a download writes a save folder before it is put in place. */
+std::string WrittenFolder(const std::string &workDirectory, const std::string &name)
+{
+    return workDirectory + "/" + name + kWrittenSuffix;
+}
+
+/** Where a save folder waits while a download's new one takes its place. */
+std::string AsideFolder(const std::string &workDirectory, const std::string &name)
+{
+    return workDirectory + "/" + name + kAsideSuffix;
+}
+
+/** Whether a save is the app's own, which only the system's save API writes. */
+bool IsAppsSave(const std::string &name)
+{
+    const bool apps = save_folder_is_app_save(name.data(), name.size()) != 0;
+    if (apps)
+    {
+        debugPrintf("SaveArchives: %s is the app's own save, which no archive replaces\n",
+                    name.c_str());
+    }
+    return apps;
+}
+
+/**
+ * Whether a name ends in a suffix that follows something.
+ * @param name the name; receives what comes before the suffix when it ends in it
+ */
+bool CutSuffix(std::string &name, const std::string &suffix)
+{
+    if (name.size() <= suffix.size() || !EndsWith(name, suffix))
+    {
+        return false;
+    }
+    name.erase(name.size() - suffix.size());
+    return true;
+}
 } // namespace
+
+void CleanUpSaveWrites(LocalStorage &storage, const std::string &savedata,
+                       const std::string &workDirectory)
+{
+    for (const std::string &entry : storage.List(workDirectory))
+    {
+        const std::string path = workDirectory + "/" + entry;
+        std::string name = entry;
+        if (CutSuffix(name, kWrittenSuffix))
+        {
+            debugPrintf("CleanUpSaveWrites: %s was not put in place\n", name.c_str());
+            RemoveTree(storage, path);
+        }
+        else if (CutSuffix(name, kAsideSuffix))
+        {
+            const std::string folder = savedata + "/" + name;
+            // Only a save folder's own name goes into the savedata, never the app's own save.
+            const bool restorable = save_folder_name_valid(name.data(), name.size()) &&
+                                    !save_folder_is_app_save(name.data(), name.size());
+            const bool restored =
+                restorable && !FileExists(storage, folder) && storage.Rename(path, folder);
+            debugPrintf("CleanUpSaveWrites: %s %s\n", name.c_str(),
+                        restored ? "is back in place" : "was replaced");
+            if (!restored)
+            {
+                RemoveTree(storage, path);
+            }
+        }
+    }
+}
 
 std::string CloudTime(std::time_t time)
 {
@@ -39,7 +113,7 @@ SaveArchives::SaveArchives(CloudStorage &cloud, SyncState &state, LocalStorage &
                            const SaveTarget *target)
     : m_cloud(cloud), m_state(state), m_storage(storage), m_registry(registry), m_display(display),
       m_scanner(storage, savedata), m_savedata(savedata), m_workDirectory(workDirectory),
-      m_target(target)
+      m_target(target), m_lost(false)
 {
 }
 
@@ -167,6 +241,10 @@ Downloaded SaveArchives::Download(const std::string &name, const CloudSave &clou
 {
     m_display.SetText(ProgressBar::Current,
                       "Downloading " + GameName(TitleId(name), cloudSave.texts.title));
+    if (IsAppsSave(name))
+    {
+        return Downloaded::Failed;
+    }
     FetchedArchive fetched;
     if (!Fetch(name, cloudSave, fetched))
     {
@@ -188,36 +266,55 @@ Downloaded SaveArchives::Download(const std::string &name, const CloudSave &clou
 bool SaveArchives::WriteOwn(const std::string &name, const CloudSave &cloudSave,
                             FetchedArchive &fetched)
 {
-    m_state.Record(name, SaveBase{cloudSave.fileId, cloudSave.md5, std::string(), true});
+    const std::string written = WrittenFolder(m_workDirectory, name);
     const std::string folder = m_savedata + "/" + name;
-    m_storage.MakeDirectory(folder);
-    const LocalSave before = m_scanner.ScanSave(name);
-    const bool written = WriteSaveFiles(folder, fetched.path, fetched.files, fetched.signing);
+    m_storage.MakeDirectory(written);
+    const bool whole = WriteSaveFiles(written, fetched.path, fetched.files, fetched.signing);
     m_storage.Remove(fetched.path);
-    if (!written)
+    if (!whole || !PutInPlace(written, folder, AsideFolder(m_workDirectory, name)))
     {
+        RemoveTree(m_storage, written);
         return false;
     }
-    for (const std::string &old : before.files)
-    {
-        const bool kept =
-            std::any_of(fetched.files.begin(), fetched.files.end(),
-                        [&old](const ArchivedFile &file) { return file.name == old; });
-        if (!kept)
-        {
-            m_storage.Remove(folder + "/" + old);
-        }
-    }
-    m_state.Record(name, SaveBase{cloudSave.fileId, cloudSave.md5,
-                                  m_scanner.ScanSave(name).fingerprint, false});
+    m_state.Record(name,
+                   SaveBase{cloudSave.fileId, cloudSave.md5, m_scanner.ScanSave(name).fingerprint});
     m_registry.Register(folder);
     debugPrintf("SaveArchives::WriteOwn: %s saved\n", name.c_str());
+    return true;
+}
+
+bool SaveArchives::PutInPlace(const std::string &written, const std::string &folder,
+                              const std::string &aside)
+{
+    const bool replacing = FileExists(m_storage, folder);
+    if (replacing && !m_storage.Rename(folder, aside))
+    {
+        debugPrintf("SaveArchives::PutInPlace: %s cannot be moved aside\n", folder.c_str());
+        return false;
+    }
+    if (!m_storage.Rename(written, folder))
+    {
+        debugPrintf("SaveArchives::PutInPlace: %s cannot be put in place\n", folder.c_str());
+        if (replacing && !m_storage.Rename(aside, folder))
+        {
+            debugPrintf("SaveArchives::PutInPlace: SAVE OUT OF PLACE: %s cannot be put back from "
+                        "%s; the run stops\n",
+                        folder.c_str(), aside.c_str());
+            m_lost = true;
+        }
+        return false;
+    }
+    RemoveTree(m_storage, aside);
     return true;
 }
 
 Copied SaveArchives::Copy(const std::string &name, const CloudSave &cloudSave,
                           const CopyPlace &place)
 {
+    if (IsAppsSave(name))
+    {
+        return Copied::NotAllowed;
+    }
     // The plugin refuses such a copy before the app starts; a folder made since is refused here.
     FileStatus there;
     if (m_storage.Status(place.savedata + "/" + name, there))
@@ -247,14 +344,7 @@ Copied SaveArchives::Copy(const std::string &name, const CloudSave &cloudSave,
     }
     if (own)
     {
-        if (WriteOwn(name, cloudSave, fetched))
-        {
-            return Copied::Done;
-        }
-        // A copy to the user starts from no folder of the name: a half one goes, with its base.
-        RemoveHalfCopy(m_savedata + "/" + name, fetched.files);
-        m_state.Forget(name);
-        return Copied::Failed;
+        return WriteOwn(name, cloudSave, fetched) ? Copied::Done : Copied::Failed;
     }
     return WriteElsewhere(name, fetched, place);
 }
@@ -418,5 +508,10 @@ void SaveArchives::UploadQueue(const std::vector<std::string> &names)
 
 bool SaveArchives::Stopped() const
 {
-    return m_display.Cancelled() || m_cloud.IsFull();
+    return m_display.Cancelled() || m_cloud.IsFull() || m_lost;
+}
+
+bool SaveArchives::Lost() const
+{
+    return m_lost;
 }

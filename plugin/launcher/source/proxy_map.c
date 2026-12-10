@@ -4,16 +4,15 @@
 #include <stdint.h>
 #include <sys/lv2_syscall.h>
 
+#include "cobra_map.h"
 #include "csu_file.h"
 #include "csu_log.h"
 #include "csu_paths.h"
 #include "csu_text.h"
-#include "proxy_map_rule.h"
+#include "explore_query.h"
+#include "list_files.h"
 #include "webman_proxy.h"
 
-// Cobra's syscall 35 maps a path to another for the whole system, and a NULL target maps it back,
-// as webMAN MOD maps idle_plugin to its proxy.
-#define SYSCALL_MAP_PATH 35
 #define IDLE_PLUGIN "/dev_flash/vsh/module/idle_plugin.sprx"
 // Cobra's syscall 8 with PS3MAPI's opcode names the VSH plugin in a slot.
 #define SYSCALL_COBRA 8
@@ -33,8 +32,8 @@ static void slot_plugin(unsigned int slot, char *name, char *file)
                 (uint64_t)(uintptr_t)name, (uint64_t)(uintptr_t)file);
 }
 
-/** Whether webMAN MOD is among the running VSH plugins. */
-static int webman_runs(void)
+/** Whether webMAN MOD is among the VSH plugins, running or stopped. */
+static int webman_in_slot(void)
 {
     for (unsigned int slot = 0; slot < VSH_PLUGIN_SLOTS; ++slot)
     {
@@ -50,10 +49,23 @@ static int webman_runs(void)
     return 0;
 }
 
+/** Where the user is, as explore_plugin's query names the list. */
+static enum xmb_place xmb_place_now(void)
+{
+    explore_url query;
+    if (!explore_query_url(&query))
+    {
+        return XMB_PLACE_UNKNOWN;
+    }
+    char url[EXPLORE_URL_MAX];
+    explore_url_copy(&query, url);
+    return list_file_is_apps(url) ? XMB_PLACE_APP_LIST : XMB_PLACE_ELSEWHERE;
+}
+
 /** Maps idle_plugin to a module, or back to the system's with NULL. */
 static void map_idle_plugin(const char *module)
 {
-    lv2syscall2(SYSCALL_MAP_PATH, (uint64_t)(uintptr_t)IDLE_PLUGIN, (uint64_t)(uintptr_t)module);
+    cobra_map_path(IDLE_PLUGIN, module);
 }
 
 /** Does a step of proxy_map_rule.h. */
@@ -80,13 +92,17 @@ static void take_step(enum proxy_map_step step)
     }
 }
 
-void proxy_map_update(int *mapped, int webman_proxy_there)
+void proxy_map_update(proxy_place *place, int webman_proxy_there)
 {
-    take_step(proxy_map_next(webman_runs(), webman_proxy_there, csu_file_exists(CSU_PROXY_BUNDLED),
-                             mapped));
+    place->webman_in_slot = webman_in_slot();
+    // Where the user is only matters while webMAN is there to take the place.
+    const enum xmb_place where = place->webman_in_slot ? xmb_place_now() : XMB_PLACE_UNKNOWN;
+    take_step(proxy_map_next(place->webman_in_slot, where, webman_proxy_there,
+                             csu_file_exists(CSU_PROXY_BUNDLED), &place->mapped));
 }
 
-void proxy_map_release(int *mapped)
+void proxy_map_release(proxy_place *place)
 {
-    take_step(proxy_map_teardown(mapped));
+    take_step(
+        proxy_map_teardown(webman_in_slot() && csu_file_exists(WEBMAN_PROXY_SPRX), &place->mapped));
 }

@@ -9,7 +9,7 @@
 
 #include "csu_file.h"
 #include "csu_text.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "vsh_memory.h"
 
 // The VSH's code, where the pad poll's pattern is searched for.

@@ -13,15 +13,12 @@
 #include "menu_target.h"
 #include "option_menu.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 #include "paf.h"
 #include "xmb_state.h"
 #include "view_load.h"
 
-#define PLUGIN_DIR CSU_APP_DIR "plugins/"
-#define MENU_RCO PLUGIN_DIR "csu_menu.rco"
-#define MENU_SPRX PLUGIN_DIR "csu_menu.sprx"
 // Below explore_plugin's 0x31, so the menu is drawn over the XMB, and above the clock's 0x14; at
 // the default 100 the XMB's background covers it.
 #define MENU_DRAW_PRIORITY 0x30
@@ -118,7 +115,7 @@ int menu_view_page_open(void)
 
 int menu_view_load(launcher_state *state)
 {
-    if (!csu_file_exists(MENU_RCO) || !csu_file_exists(MENU_SPRX))
+    if (!csu_file_exists(CSU_MENU_RCO) || !csu_file_exists(CSU_MENU_SPRX))
     {
         csu_log("menu view files missing");
         return 0;
@@ -128,7 +125,7 @@ int menu_view_load(launcher_state *state)
         csu_log("launcher tears down: menu view not loaded");
         return 0;
     }
-    const view_request request = {CSU_MENU_VIEW, MENU_RCO, MENU_SPRX, MENU_DRAW_PRIORITY};
+    const view_request request = {CSU_MENU_VIEW, CSU_MENU_RCO, CSU_MENU_SPRX, MENU_DRAW_PRIORITY};
     const int asked = view_load(&request, (void *)on_view_loaded);
     if (!asked)
     {

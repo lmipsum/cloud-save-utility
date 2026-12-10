@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "auth/GoogleDeviceAuth.h"
 
-#include "net/HttpClient.h"
 #include "json/Json.h"
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
+#include "net/HttpClient.h"
 
 #include <cstdlib>
 

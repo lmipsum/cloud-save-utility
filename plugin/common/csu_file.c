@@ -6,6 +6,11 @@
 
 #include "csu_text.h"
 
+// A folder's path and a name of up to 255 bytes in it.
+#define DIRECTORY_FILE_PATH_BYTES 320
+// What lv2 makes a folder with, as the app makes its own.
+#define DIRECTORY_MODE 0755
+
 int64_t csu_read_file(const char *path, char *buffer, uint64_t room)
 {
     int file;
@@ -65,4 +70,63 @@ int csu_file_exists(const char *path)
 int csu_remove_file(const char *path)
 {
     return cellFsUnlink(path) == 0 || !csu_file_exists(path);
+}
+
+/**
+ * A folder's path without its slash, as lv2's folder calls take it.
+ * @return the path's length; 0 when it does not fit or ends in no slash
+ */
+static size_t without_slash(const char *directory, char *path, size_t room)
+{
+    const size_t length = csu_text_append(path, 0, room, directory);
+    if (length < 2 || length != csu_text_length(directory) || path[length - 1] != '/')
+    {
+        return 0;
+    }
+    path[length - 1] = '\0';
+    return length - 1;
+}
+
+int csu_make_directory(const char *directory)
+{
+    char path[DIRECTORY_FILE_PATH_BYTES];
+    if (without_slash(directory, path, sizeof path) == 0)
+    {
+        return 0;
+    }
+    cellFsMkdir(path, DIRECTORY_MODE);
+    return csu_file_exists(path);
+}
+
+/** Whether a name in a folder is the folder itself or the one it is in. */
+static int is_dot_entry(const char *name)
+{
+    return csu_text_equals(name, ".") || csu_text_equals(name, "..");
+}
+
+int csu_remove_directory(const char *directory)
+{
+    char path[DIRECTORY_FILE_PATH_BYTES];
+    const size_t folder = without_slash(directory, path, sizeof path);
+    int handle;
+    if (folder == 0 || cellFsOpendir(path, &handle) != 0)
+    {
+        return folder != 0 && !csu_file_exists(path);
+    }
+    path[folder] = '/';
+    CellFsDirent entry;
+    uint64_t read = 0;
+    while (cellFsReaddir(handle, &entry, &read) == 0 && read > 0)
+    {
+        const size_t name = csu_text_length(entry.d_name);
+        if (!is_dot_entry(entry.d_name) &&
+            csu_text_append(path, folder + 1, sizeof path, entry.d_name) == folder + 1 + name)
+        {
+            cellFsUnlink(path);
+        }
+    }
+    cellFsClosedir(handle);
+    path[folder] = '\0';
+    cellFsRmdir(path);
+    return !csu_file_exists(path);
 }

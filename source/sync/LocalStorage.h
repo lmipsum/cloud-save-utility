@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 
 #include <cstddef>
 #include <ctime>
@@ -101,10 +101,10 @@ class LocalStorage
     /** Deletes a file; one that is not there is fine. */
     virtual void Remove(const std::string &path) = 0;
     /**
-     * Gives a file another name in its directory.
-     * @param from the file
-     * @param to its new name; there must be no file of that name
-     * @return false when the file keeps its name
+     * Moves a file or a directory to another path on the same disk, in its directory or another.
+     * @param from the file or directory
+     * @param to its new path; there must be nothing there
+     * @return false when it stays where it was
      */
     virtual bool Rename(const std::string &from, const std::string &to) = 0;
     /** Creates a directory; one that exists already stays as it is. */
@@ -150,6 +150,22 @@ inline bool RemoveFiles(LocalStorage &storage, const std::vector<std::string> &p
         }
     }
     return removed;
+}
+
+/**
+ * Deletes a file, or a directory with everything in it; one that is not there is fine.
+ * @param storage the disk
+ * @param path the file or directory
+ */
+inline void RemoveTree(LocalStorage &storage, const std::string &path)
+{
+    // A file lists no names, and a directory is not removed as a file: one call takes either.
+    for (const std::string &name : storage.List(path))
+    {
+        RemoveTree(storage, path + "/" + name);
+    }
+    storage.Remove(path);
+    storage.RemoveDirectory(path);
 }
 
 /**

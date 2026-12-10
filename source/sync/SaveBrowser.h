@@ -73,7 +73,8 @@ class SaveBrowser
      * @param registry where each save folder copied whole to the user is registered
      * @param rootFolderId the cloud id of the Cloud Save Utility folder
      * @param savedata the user's savedata directory
-     * @param workDirectory where archives are kept while they move
+     * @param workDirectory where archives and downloaded save folders are kept while they move
+     *        (SaveArchives)
      * @param target whom a save copied to the user is made to belong to; null when the user's ids
      *        cannot be read, which refuses such a copy
      */

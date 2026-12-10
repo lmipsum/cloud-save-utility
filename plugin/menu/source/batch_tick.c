@@ -7,7 +7,7 @@
 #include "conflict_tick.h"
 #include "csu_log.h"
 #include "paf.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "select_tick.h"
 
 // Often enough that a row's box comes with the row, as the list scrolls.

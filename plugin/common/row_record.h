@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A record of the app's row index (CSU_ROWS_FILE), as its xmbRowsFile describes it: a line per
+// A record of the app's row index (CSU_ROWS_FILE_NAME), as its xmbRowsFile describes it: a line per
 // XMB row, its fields separated by tabs, a backslash, a tab and a line break in a field written as
 // "\\", "\t" and "\n".
 //   C, key, (empty), (empty), description

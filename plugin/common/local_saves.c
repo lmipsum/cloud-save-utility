@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "console_names.h"
 #include "csu_file.h"
 #include "csu_text.h"
 #include "save_folder_name.h"
@@ -16,7 +17,6 @@
 
 #define PATH_BYTES 128
 #define KILOBYTE 1024u
-#define SFO_FILE "PARAM.SFO"
 // A PARAM.SFO is a few kilobytes; one far larger is not read.
 #define SFO_MAX_BYTES (64u * 1024u)
 #define TITLE_BYTES (SFO_TITLE_MAX + 1)
@@ -94,7 +94,7 @@ static int read_folder(const char *folder, CellFsDirectoryEntry *entries, folder
                 continue;
             }
             files->kilobytes += local_saves_file_kilobytes(entries[i].attribute.st_size);
-            if (csu_text_equals(entries[i].entry_name.d_name, SFO_FILE))
+            if (csu_text_equals(entries[i].entry_name.d_name, CONSOLE_PARAM_SFO_FILE))
             {
                 files->has_sfo = 1;
                 files->sfo_bytes = entries[i].attribute.st_size;
@@ -197,6 +197,16 @@ static int keep_save(saves_read *read, const char *name, const char *title, uint
 }
 
 /**
+ * Whether a folder's name is one of the user's saves: one a save folder can have, but not the
+ * app's own save, the user's sign-in and lists, which is never copied.
+ */
+static int user_save_name(const char *name)
+{
+    const size_t length = csu_text_length(name);
+    return save_folder_name_valid(name, length) && !save_folder_is_app_save(name, length);
+}
+
+/**
  * Reads a save folder of the savedata folder as a save of the batch, with its size, its title and
  * its lock from its files.
  * @return 0 without room on the heap
@@ -207,8 +217,8 @@ static int read_one(saves_read *read, const char *savedata, const char *name,
     char folder[PATH_BYTES];
     char sfo[PATH_BYTES];
     folder_files files;
-    if (!save_folder_name_valid(name, csu_text_length(name)) || join(folder, savedata, name) == 0 ||
-        join(sfo, folder, SFO_FILE) == 0 || !read_folder(folder, entries, &files))
+    if (!user_save_name(name) || join(folder, savedata, name) == 0 ||
+        join(sfo, folder, CONSOLE_PARAM_SFO_FILE) == 0 || !read_folder(folder, entries, &files))
     {
         return 1;
     }
@@ -226,7 +236,7 @@ static int read_one(saves_read *read, const char *savedata, const char *name,
  */
 static int read_name(saves_read *read, const char *name)
 {
-    if (!save_folder_name_valid(name, csu_text_length(name)))
+    if (!user_save_name(name))
     {
         return 1;
     }
@@ -364,7 +374,7 @@ size_t local_saves_title_of(const char *savedata, const char *name, char *title,
     }
     title[0] = '\0';
     if (!save_folder_name_valid(name, csu_text_length(name)) || join(folder, savedata, name) == 0 ||
-        join(sfo, folder, SFO_FILE) == 0 || cellFsStat(sfo, &stat) != 0)
+        join(sfo, folder, CONSOLE_PARAM_SFO_FILE) == 0 || cellFsStat(sfo, &stat) != 0)
     {
         return 0;
     }

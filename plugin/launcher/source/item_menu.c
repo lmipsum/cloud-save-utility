@@ -7,7 +7,7 @@
 #include "focused_row.h"
 #include "menu_target.h"
 #include "menu_view.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 #include "vsh_types.h"
 
@@ -18,10 +18,10 @@ static int menu_busy(void)
 }
 
 int item_menu_open_for_record(launcher_state *state, enum menu_place place, xmb_view shown,
-                              const char *record)
+                              const char *folder, const char *record)
 {
     // A second press while the view still loads must not load it again.
-    if (menu_busy() || !menu_target_write(place, shown, record))
+    if (menu_busy() || !menu_target_write(place, shown, folder, record))
     {
         return 0;
     }
@@ -41,11 +41,12 @@ void item_menu_open_for_focused_item(launcher_state *state)
     }
     enum menu_place place = MENU_PLACE_OTHER;
     xmb_view shown;
-    char *record = focused_row_record(&place, &shown);
+    char folder[MENU_TARGET_FOLDER_BYTES];
+    char *record = focused_row_record(&place, &shown, folder);
     if (record == NULL)
     {
         return;
     }
-    item_menu_open_for_record(state, place, shown, record);
+    item_menu_open_for_record(state, place, shown, folder, record);
     vsh_delete(record);
 }

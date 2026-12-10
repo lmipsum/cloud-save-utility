@@ -34,7 +34,8 @@ include $(PSL1GHT)/ppu_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	cloud-save-utility
 BUILD		:=	build
-SOURCES		:=	source source/app source/auth source/drive source/json source/net source/sync source/ui
+SOURCES		:=	source source/app source/auth source/console source/drive source/image source/json \
+			source/launcher source/log source/net source/sync source/ui source/xmb shared
 DATA		:=	data
 INCLUDES	:=	source shared
 
@@ -55,7 +56,7 @@ CONTENTID	:=	CS0001-$(APPID)_00-0000000000000000
 #---------------------------------------------------------------------------------
 
 CFLAGS		=	-O2 -Wall -mcpu=cell $(MACHDEP) $(INCLUDE) -DAPP_ID=\"$(APPID)\"
-# make LOG_HOST=<PC address>: a debug build that sends its log there (see source/app/DebugLog.cpp).
+# make LOG_HOST=<PC address>: a debug build that sends its log there (see source/log/DebugLog.cpp).
 ifneq ($(strip $(LOG_HOST)),)
 CFLAGS		+=	-DLOG_HOST=\"$(LOG_HOST)\"
 endif

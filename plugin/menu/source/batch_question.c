@@ -9,7 +9,7 @@
 #include "overwrite_dialog.h"
 #include "pad.h"
 #include "paf.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "select_page.h"
 #include "vshcommon.h"
 #include "utf8.h"

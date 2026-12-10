@@ -31,7 +31,7 @@
 #include "heap_address.h"
 #include "mms_db.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 #include "save_folder_name.h"
 #include "savedata_keys.h"
@@ -62,7 +62,6 @@ enum database_entry
 #define KIND_EQUAL 8
 #define KIND_STARTS_WITH 0xa
 #define DEVICE "/dev_hdd0"
-#define HOME "/dev_hdd0/home/"
 #define SAVEDATA "/savedata"
 #define USER_DIGITS 8
 #define PATH_BYTES 64
@@ -412,7 +411,7 @@ save_query *save_query_start(int32_t user)
     query->mark = QUERY_MARK;
     query->state = SAVE_QUERY_RUNNING;
     csu_text_put_decimal(query->owner, 0, sizeof query->owner, (uint32_t)user, USER_DIGITS);
-    size_t length = csu_text_append(query->folder, 0, sizeof query->folder, HOME);
+    size_t length = csu_text_append(query->folder, 0, sizeof query->folder, CSU_USER_HOME_DIR);
     length = csu_text_put_decimal(query->folder, length, sizeof query->folder, (uint32_t)user,
                                   USER_DIGITS);
     csu_text_append(query->folder, length, sizeof query->folder, SAVEDATA);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/Sync.h"
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 #include "sync/GameName.h"
 
 #include <set>
@@ -20,7 +20,6 @@ Sync::Sync(CloudStorage &cloud, SyncState &state, LocalStorage &storage, SaveReg
 
 bool Sync::Run()
 {
-    m_display.SetText(ProgressBar::Overall, "Comparing saves...");
     std::map<std::string, CloudSave> cloudSaves;
     if (!ListCloudSaves(m_cloud, m_rootFolderId, m_state, cloudSaves))
     {
@@ -67,33 +66,24 @@ const std::vector<std::string> &Sync::NotResigned() const
     return m_notResigned;
 }
 
+bool Sync::Lost() const
+{
+    return m_archives.Lost();
+}
+
 void Sync::Decide(const std::string &name, const LocalSave *local, const CloudSave *cloud,
                   Plan &plan)
 {
     const SaveBase *base = m_state.Find(name);
     // The cloud's archive is another file than the base knew, such as one of another account
     // after a sign-out, or one another console made anew: the base says nothing about it.
-    // A download cut short is finished from the cloud's copy whichever file that is now.
-    if (base != nullptr && !base->downloading && cloud != nullptr && base->fileId != cloud->fileId)
+    if (base != nullptr && cloud != nullptr && base->fileId != cloud->fileId)
     {
         base = nullptr;
     }
     if (local == nullptr && cloud == nullptr)
     {
         m_state.Forget(name);
-    }
-    else if (base != nullptr && base->downloading)
-    {
-        // An earlier run ended while writing the save; the cloud's copy is the one to have.
-        if (cloud != nullptr)
-        {
-            plan.downloads.push_back(Download{name, *cloud});
-        }
-        else
-        {
-            debugPrintf("Sync::Decide: %s was left half written and is gone from the cloud\n",
-                        name.c_str());
-        }
     }
     else if (cloud == nullptr)
     {
@@ -130,7 +120,7 @@ void Sync::Decide(const std::string &name, const LocalSave *local, const CloudSa
             const std::string md5 = m_archives.ArchiveMd5(*local);
             if (!md5.empty() && md5 == cloud->md5)
             {
-                m_state.Record(name, SaveBase{cloud->fileId, md5, local->fingerprint, false});
+                m_state.Record(name, SaveBase{cloud->fileId, md5, local->fingerprint});
             }
             else if (!md5.empty() && !cloudChanged)
             {
@@ -155,10 +145,15 @@ void Sync::Transfer(const Plan &plan)
     {
         bytes += download.cloud.size;
     }
-    SaveProgress progress(m_display, m_clock, plan.uploads.size() + plan.downloads.size(), bytes);
     debugPrintf("Sync::Transfer: %u saves to upload, %u to download\n",
                 static_cast<unsigned int>(plan.uploads.size()),
                 static_cast<unsigned int>(plan.downloads.size()));
+    // With nothing to move, no bar comes up.
+    if (plan.uploads.empty() && plan.downloads.empty())
+    {
+        return;
+    }
+    SaveProgress progress(m_display, m_clock, plan.uploads.size() + plan.downloads.size(), bytes);
     std::vector<std::string> names;
     for (const Upload &upload : plan.uploads)
     {
@@ -169,7 +164,7 @@ void Sync::Transfer(const Plan &plan)
     // A full cloud stops only uploads; downloading saves needs no room there.
     for (const Download &download : plan.downloads)
     {
-        if (m_display.Cancelled())
+        if (m_display.Cancelled() || m_archives.Lost())
         {
             break;
         }
@@ -310,7 +305,7 @@ void Sync::QueueUpload(const LocalSave &save, const std::string &fileId, SavePro
                                debugPrintf("Sync::QueueUpload: %s stored\n", save.name.c_str());
                                m_state.Record(save.name, SaveBase{stored["id"].Str(),
                                                                   stored["md5Checksum"].Str(),
-                                                                  save.fingerprint, false});
+                                                                  save.fingerprint});
                                progress.Advance(save.bytes);
                            });
 }

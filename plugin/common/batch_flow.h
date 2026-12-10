@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 
+#include "csu_paths.h"
 #include "destination.h"
 #include "list_dialog.h"
 #include "local_saves.h"
@@ -33,11 +34,11 @@
 // its number.
 #define BATCH_DEVICE_BYTES 64
 // Room for a savedata folder's path, and for the selection list's address of the saves in the
-// cloud: "xmb://localhost", the view's file, '#' and the view, for the longest view.
+// cloud: CSU_XMB_URL_HOST, the view's file, '#' and the view, for the longest view.
 #define BATCH_FILE_BYTES 64
 #define BATCH_VIEW_BYTES SAVE_BATCH_VIEW_BYTES
 #define BATCH_URI_BYTES                                                                            \
-    (sizeof "xmb://localhost" - 1 + SAVE_BATCH_VIEW_FILE_BYTES - 1 + 1 + BATCH_VIEW_BYTES)
+    (sizeof CSU_XMB_URL_HOST - 1 + SAVE_BATCH_VIEW_FILE_BYTES - 1 + 1 + BATCH_VIEW_BYTES)
 // Room for an XMB command the flow hands explore_plugin, which reads it after the call.
 #define BATCH_COMMAND_BYTES 40
 // The id of the flow's tick, a timer on the list page (CSU_LIST_PAGE).

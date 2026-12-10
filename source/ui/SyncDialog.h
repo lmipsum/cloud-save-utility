@@ -27,7 +27,10 @@ class SyncDialog : public SyncDisplay, public BarDisplay
     SyncDialog(const SyncDialog &) = delete;
     SyncDialog &operator=(const SyncDialog &) = delete;
 
-    /** Shows the progress bars for a new task, which the user has not stopped yet. */
+    /**
+     * Readies the progress bars for a new task, which the user has not stopped yet; until the task
+     * first changes them, the system's "Please wait..." shows in their place.
+     */
     void Open();
     /** Takes the dialog away. */
     void Close() override;
@@ -43,6 +46,11 @@ class SyncDialog : public SyncDisplay, public BarDisplay
     bool ShowWaiting(const std::string &message);
     /** Whether the user has closed the message ShowWaiting() shows. */
     bool WaitingClosed() const;
+    /**
+     * Shows the system's "Please wait...", which nothing but the app closes, until the next dialog
+     * takes its place. Shown already, it stays as it is; once the app closes, it does not show.
+     */
+    void ShowPleaseWait();
 
     /** Brings the progress bars back first when a question or an error took their place. */
     void SetText(ProgressBar bar, const std::string &text) override;
@@ -65,12 +73,15 @@ class SyncDialog : public SyncDisplay, public BarDisplay
      */
     Answer AskWith(int type, const std::string &question);
     /**
-     * Shows a new task's progress dialog, with its bars empty; the user has not stopped it yet.
+     * Readies a new task's progress dialog, with its bars empty; the user has not stopped it yet.
      * @param type the dialog's msgType, which says how many bars it has
      * @param message what it says above them
      */
-    void OpenProgress(int type, const std::string &message);
-    /** Shows the progress dialog, unless it is shown, with its bars filled as they were. */
+    void PrepareProgress(int type, const std::string &message);
+    /**
+     * Shows the progress dialog in place of a "Please wait...", unless it is shown, with its bars
+     * filled as they were.
+     */
     void ShowProgress();
     /**
      * Opens a dialog once the system lets it, which it does not while the last one is closing.
@@ -100,6 +111,8 @@ class SyncDialog : public SyncDisplay, public BarDisplay
     /** The button that closed the last question or message. */
     std::atomic<int> m_button;
     std::atomic<bool> m_progressShown;
+    /** Whether the "Please wait..." ShowPleaseWait() shows is the dialog shown. */
+    std::atomic<bool> m_pleaseWaitShown;
     /** The progress dialog of the task: its msgType and message. */
     int m_progressType;
     std::string m_progressMessage;

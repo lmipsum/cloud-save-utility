@@ -35,4 +35,19 @@ int csu_remove_file(const char *path);
 /** Whether a file is there. */
 int csu_file_exists(const char *path);
 
+/**
+ * Makes a folder in one that is there; one already there is as good as made.
+ * @param directory the folder's path, ending in a slash
+ * @return 1 when the folder is there
+ */
+int csu_make_directory(const char *directory);
+
+/**
+ * Deletes a folder's files, then the folder; one that is not there is as good as deleted. A folder
+ * in it is no file: it stays, and so does the folder.
+ * @param directory the folder's path, ending in a slash
+ * @return 1 when the folder is gone
+ */
+int csu_remove_directory(const char *directory);
+
 #endif

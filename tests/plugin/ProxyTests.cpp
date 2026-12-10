@@ -3,14 +3,16 @@
 // proxy runs them, and when the launcher puts the proxy in idle_plugin's place.
 #include "../Check.h"
 #include "ConsoleFiles.h"
-#include "Stubs.h"
+#include "Fakes.h"
 
-#include "app/XmbLists.h"
+#include "xmb/XmbLists.h"
+#include "xmb/XmbScripts.h"
 
 extern "C"
 {
 #include "csu_file.h"
 #include "csu_paths.h"
+#include "list_files.h"
 #include "proxy_forward_rule.h"
 #include "proxy_map_rule.h"
 #include "xmb_script.h"
@@ -21,16 +23,22 @@ extern "C"
 
 namespace
 {
-const XmbPlace kPlace{CSU_LIST_DIR,       CSU_SCRIPT_DIR,      CSU_ACTION_FILE,
-                      CSU_LAUNCH_REQUEST, CSU_APP_DIR "c.png", CSU_APP_DIR "f.png"};
+const XmbPlace kPlace{kLists,
+                      CSU_XMB_DIR,
+                      CSU_SCRIPT_DIR,
+                      CSU_ACTION_FILE,
+                      CSU_LAUNCH_REQUEST,
+                      CSU_DATA_DIR "c.png",
+                      CSU_DATA_DIR "f.png",
+                      CSU_VIEW_FILE};
 const xmb_script_files kFiles{csu_remove_file, csu_append_line};
 
-/** The console's files with the app's folder, where the action file goes. */
+/** The console's files with the app's game data, where the action file goes. */
 struct AppFiles : ConsoleFiles
 {
     AppFiles()
     {
-        std::filesystem::create_directories(root + CSU_APP_DIR);
+        std::filesystem::create_directories(root + CSU_DATA_DIR);
     }
 };
 
@@ -44,9 +52,8 @@ std::string ScriptPath(const std::string &action)
 
 TEST(EveryRowScriptTheAppWritesLeavesItsActionAndTheLaunchRequestThroughTheProxy)
 {
-    const XmbLists lists = MakeXmbLists(kPlace, true, true, "", {}, XmbView{});
-    CHECK(!lists.scripts.empty());
-    for (const XmbScript &script : lists.scripts)
+    CHECK(!XmbScripts().empty());
+    for (const XmbScript &script : XmbScripts())
     {
         const AppFiles files;
         files.Put(CSU_ACTION_FILE, "an old action\n");
@@ -62,13 +69,16 @@ TEST(EveryRowScriptTheAppWritesLeavesItsActionAndTheLaunchRequestThroughTheProxy
 
 TEST(EveryRowActionTheAppWritesNamesItsScriptForTheProxy)
 {
-    const XmbLists lists = MakeXmbLists(kPlace, true, true, "", {}, XmbView{});
+    // Signed in or out, the menus' rows run every script there is.
     std::string menu;
-    for (const XmbFile &file : lists.files)
+    for (const bool signedIn : {true, false})
     {
-        menu += file.name == xmbMenuFile ? file.content : "";
+        for (const XmbFile &file : MakeXmbLists(kPlace, signedIn, true, "", {}, XmbView{}).files)
+        {
+            menu += file.name == xmbMenuFile ? file.content : "";
+        }
     }
-    for (const XmbScript &script : lists.scripts)
+    for (const XmbScript &script : XmbScripts())
     {
         const std::string path = std::string(CSU_SCRIPT_DIR) + script.key + xmbScriptSuffix;
         const std::string action = XMB_SCRIPT_ACTION_PREFIX + path;
@@ -194,20 +204,73 @@ TEST(AScriptWithWindowsLineEndsAndBlankLinesRuns)
 
 namespace
 {
-// What the launcher sees of webMAN MOD and the app in a round.
+// What the launcher sees of webMAN MOD, the user and the app in a round.
 const int kNoWebman = 0;
 const int kWebman = 1;
 const int kNoWebmanProxy = 0;
 const int kWebmanProxy = 1;
 const int kAppDeleted = 0;
 const int kApp = 1;
+const enum xmb_place kElsewhere = XMB_PLACE_ELSEWHERE;
+const enum xmb_place kOnAppList = XMB_PLACE_APP_LIST;
+const enum xmb_place kUnknown = XMB_PLACE_UNKNOWN;
 } // namespace
+
+TEST(EveryListOfTheAppsIsOneOfItsLists)
+{
+    const char *const names[] = {"MENU.XML",  "M_DT.XML",  "SAVES.XML",   "SA_TA.XML",
+                                 "GAMES.XML", "GA_DT.XML", "SELECT_D.XML"};
+    const char *const folders[] = {kLists, CSU_SIGNED_OUT_DIR,
+                                   "/dev_hdd0/home/00000012/savedata/" CSU_USER_SAVE_FOLDER "/"};
+    int lists = 0;
+
+    for (const char *folder : folders)
+    {
+        for (const char *name : names)
+        {
+            const std::string url = std::string("xmb://localhost") + folder + name + "#v";
+            lists += list_file_is_apps(url.c_str());
+        }
+    }
+    lists += list_file_is_apps("xmb://localhost" CSU_FOLDER_LIST);
+
+    CHECK_EQUAL(static_cast<int>(sizeof names / sizeof names[0] * 3 + 1), lists);
+}
+
+TEST(AListElsewhereIsNoneOfTheAppsLists)
+{
+    const char *const urls[] = {
+        // Another file of the shared folder, a user's other save, a home folder of other digits.
+        "xmb://localhost" CSU_XMB_DIR "MENU.XML#v",
+        "xmb://localhost/dev_hdd0/home/00000001/savedata/BLES00001-SAVE/MENU.XML#v",
+        "xmb://localhost/dev_hdd0/home/0000001/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML#v",
+        "xmb://localhost/dev_hdd0/home/0000000a/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML#v",
+        "xmb://localhost/dev_hdd0/home/00000001/savedata/",
+        "/dev_hdd0/home/00000001/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML"};
+    int lists = 0;
+
+    for (const char *url : urls)
+    {
+        lists += list_file_is_apps(url);
+    }
+
+    CHECK_EQUAL(0, lists);
+}
+
+TEST(AListOfWebmansIsNoneOfTheAppsLists)
+{
+    const int webman =
+        list_file_is_apps("xmb://localhost/dev_hdd0/xmlhost/game_plugin/mygames.xml#seg_mygames");
+
+    CHECK(!webman);
+}
 
 TEST(WithoutWebmanTheLauncherMapsTheProxy)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_SET, step);
     CHECK(mapped);
@@ -217,16 +280,18 @@ TEST(WithoutWebmanTheLauncherLeavesItsMappingAsItIs)
 {
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
 }
 
-TEST(WhileWebmanRunsWithItsProxyTheLauncherLeavesIdlePluginToIt)
+TEST(ElsewhereThanOnTheAppsListsTheLauncherLeavesIdlePluginToWebmansProxy)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_next(kWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
     CHECK(!mapped);
@@ -235,19 +300,21 @@ TEST(WhileWebmanRunsWithItsProxyTheLauncherLeavesIdlePluginToIt)
 TEST(OnceWebmanWentTheLauncherMapsTheProxyAgain)
 {
     int mapped = 0;
-    proxy_map_next(kWebman, kWebmanProxy, kApp, &mapped);
+    proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_SET, step);
 }
 
-TEST(WhileWebmanRunsWithoutItsProxyTheLauncherMapsTheProxyEveryRound)
+TEST(WhileWebmanIsInItsSlotWithoutItsProxyTheLauncherMapsTheProxyEveryRound)
 {
     // webMAN maps the place to nothing as it refreshes, with no round of the launcher's told.
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_next(kWebman, kNoWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kNoWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_RENEW, step);
     CHECK(mapped);
@@ -257,7 +324,8 @@ TEST(WithTheAppDeletedTheLauncherTakesItsMappingBack)
 {
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kAppDeleted, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kAppDeleted, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_CLEAR, step);
     CHECK(!mapped);
@@ -267,7 +335,8 @@ TEST(WithTheAppDeletedAndNoMappingTheLauncherLeavesIdlePlugin)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_next(kNoWebman, kWebmanProxy, kAppDeleted, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kElsewhere, kWebmanProxy, kAppDeleted, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
 }
@@ -276,7 +345,7 @@ TEST(TheTeardownTakesTheLaunchersOwnMappingBack)
 {
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_teardown(&mapped);
+    const enum proxy_map_step step = proxy_map_teardown(kNoWebman, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_CLEAR, step);
     CHECK(!mapped);
@@ -286,16 +355,27 @@ TEST(TheTeardownLeavesAMappingNotTheLaunchersOwn)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_teardown(&mapped);
+    const enum proxy_map_step step = proxy_map_teardown(kWebman, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
 }
 
-TEST(WhileWebmanRunsWithItsProxyAndTheAppIsDeletedTheLauncherLeavesIdlePluginToWebman)
+TEST(TheTeardownGivesTheLaunchersOwnMappingToWebmansProxy)
+{
+    int mapped = 1;
+
+    const enum proxy_map_step step = proxy_map_teardown(kWebman, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(WithWebmansProxyAndTheAppDeletedTheLauncherLeavesIdlePluginToWebman)
 {
     int mapped = 0;
 
-    const enum proxy_map_step step = proxy_map_next(kWebman, kWebmanProxy, kAppDeleted, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kAppDeleted, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_KEEP, step);
     CHECK(!mapped);
@@ -305,10 +385,127 @@ TEST(AProxyOfWebmansThatCameWhileTheAppsHeldThePlaceGetsItAtOnce)
 {
     int mapped = 1;
 
-    const enum proxy_map_step step = proxy_map_next(kWebman, kWebmanProxy, kApp, &mapped);
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
 
     CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
     CHECK(!mapped);
+}
+
+TEST(OnTheAppsListsTheLauncherMapsTheProxyThoughWebmanIsInItsSlotWithItsProxy)
+{
+    int mapped = 0;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_SET, step);
+    CHECK(mapped);
+}
+
+TEST(OnTheAppsListsTheLauncherMapsTheProxyEveryRoundWhileWebmanIsInItsSlot)
+{
+    // webMAN takes the place back as it refreshes, with no round of the launcher's told.
+    int mapped = 1;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_RENEW, step);
+    CHECK(mapped);
+}
+
+TEST(OffTheAppsListsTheLauncherGivesThePlaceBackToWebmansProxy)
+{
+    int mapped = 0;
+    proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kElsewhere, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(OnTheAppsListsWithTheAppDeletedTheLauncherGivesThePlaceToWebmansProxy)
+{
+    int mapped = 1;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kAppDeleted, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(AfterAGameOnTheAppsListsTheLauncherTakesThePlaceBackFromWebman)
+{
+    // While the game runs the lists cannot be read; webMAN maps the place as the user comes back.
+    int mapped = 0;
+    proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+    proxy_map_next(kWebman, kUnknown, kWebmanProxy, kApp, &mapped);
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kOnAppList, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_RENEW, step);
+    CHECK(mapped);
+}
+
+TEST(WithTheAppDeletedWhileTheListsCannotBeReadTheLauncherGivesThePlaceToWebman)
+{
+    int mapped = 1;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kWebman, kUnknown, kWebmanProxy, kAppDeleted, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_WEBMAN, step);
+    CHECK(!mapped);
+}
+
+TEST(WhileTheListsCannotBeReadTheLauncherLeavesItsMappingBesideWebman)
+{
+    int mapped = 1;
+
+    const enum proxy_map_step step = proxy_map_next(kWebman, kUnknown, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_KEEP, step);
+    CHECK(mapped);
+}
+
+TEST(WhileTheListsCannotBeReadTheLauncherLeavesWebmansMapping)
+{
+    int mapped = 0;
+
+    const enum proxy_map_step step = proxy_map_next(kWebman, kUnknown, kWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_KEEP, step);
+    CHECK(!mapped);
+}
+
+TEST(WithoutWebmanTheLauncherMapsTheProxyThoughTheListsCannotBeRead)
+{
+    int mapped = 0;
+
+    const enum proxy_map_step step =
+        proxy_map_next(kNoWebman, kUnknown, kNoWebmanProxy, kApp, &mapped);
+
+    CHECK_EQUAL(PROXY_MAP_SET, step);
+    CHECK(mapped);
+}
+
+TEST(WebmansProxyIsLoadedBesideTheAppsOnlyWithWebmanOutOfItsSlot)
+{
+    const int mapped = 1;
+
+    CHECK(proxy_map_forwards(mapped, kNoWebman, kWebmanProxy));
+    CHECK(!proxy_map_forwards(mapped, kWebman, kWebmanProxy));
+}
+
+TEST(WebmansProxyIsNotLoadedWithoutTheAppsMappingOrWithoutItsFile)
+{
+    CHECK(!proxy_map_forwards(0, kNoWebman, kWebmanProxy));
+    CHECK(!proxy_map_forwards(1, kNoWebman, kNoWebmanProxy));
 }
 
 namespace

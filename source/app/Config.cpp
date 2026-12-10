@@ -1,38 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/Config.h"
 
-#include "app/DebugLog.h"
-#include "app/Files.h"
 #include "json/Json.h"
+#include "log/DebugLog.h"
 
 namespace
 {
-const char kConfigFile[] = "/config.json";
-const char kConfigBackup[] = "/config.backup";
+// A sign-in kept before may hold a key of the backup folder's id as well, which is not read: the
+// folder is found by its name.
+const char kRefreshToken[] = "refresh_token";
 } // namespace
 
-bool LoadConfig(const std::string &directory, Config &config)
+bool LoadConfig(const UserSave &save, Config &config)
 {
-    const Json saved = LoadWithBackup(directory + kConfigFile, directory + kConfigBackup);
+    std::string text;
+    const Json saved = save.Read(configFile, text) ? Json::Parse(text) : Json();
     if (saved.IsEmpty())
     {
-        debugPrintf("LoadConfig: No readable config file\n");
+        debugPrintf("LoadConfig: no sign-in\n");
         return false;
     }
-    config.refreshToken = saved["refresh_token"].Str();
-    if (saved.Has("root_id"))
-    {
-        config.rootFolderId = saved["root_id"].Str();
-    }
-    debugPrintf("LoadConfig: Config file read\n");
+    config.refreshToken = saved[kRefreshToken].Str();
     return true;
 }
 
-void SaveConfig(const std::string &directory, const Config &config)
+void SaveConfig(UserSave &save, const Config &config)
 {
+    if (config.refreshToken.empty())
+    {
+        save.Remove(configFile);
+        return;
+    }
     Json saved;
-    saved.Add("refresh_token", Json(config.refreshToken));
-    saved.Add("root_id", Json(config.rootFolderId));
-    SaveStateFile(saved, directory + kConfigFile);
-    SaveStateFile(saved, directory + kConfigBackup);
+    saved.Add(kRefreshToken, Json(config.refreshToken));
+    save.Write(configFile, saved.Str(), SaveFileKind::Protected);
 }

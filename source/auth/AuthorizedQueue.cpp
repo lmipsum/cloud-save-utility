@@ -2,7 +2,7 @@
 #include "auth/AuthorizedQueue.h"
 
 #include "auth/GoogleDeviceAuth.h"
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 
 #include <algorithm>
 #include <utility>

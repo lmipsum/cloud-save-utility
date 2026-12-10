@@ -2,8 +2,8 @@
 #include "auth/AuthorizedSend.h"
 
 #include "auth/GoogleDeviceAuth.h"
-#include "app/DebugLog.h"
 #include "json/Json.h"
+#include "log/DebugLog.h"
 
 #include <cstdlib>
 

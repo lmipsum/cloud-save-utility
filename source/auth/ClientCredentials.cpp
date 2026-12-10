@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "auth/ClientCredentials.h"
 
-#include "net/HttpClient.h"
 #include "json/Json.h"
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
+#include "net/HttpClient.h"
 
 namespace
 {
 const char kPublishedUrl[] = "https://lmipsum.github.io/cloud-save-utility/clients.json";
 
-// scripts/obfuscate-client.py reads this line; keep it on one line.
+// scripts/obfuscate_client.py reads this line; keep it on one line.
 const char kObfuscationKey[] = "ba3b3c5e8ff3d58002d71e609e327025560933c50e9972ff4bddd266ccac600a";
 
 /** The value of hex digit c, or -1 when c is not one. */

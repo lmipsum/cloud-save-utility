@@ -4,7 +4,7 @@
 #include <cell/fs/cell_fs_file_api.h>
 
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 #include "csu_text.h"
 

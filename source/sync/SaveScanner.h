@@ -7,9 +7,6 @@
 #include <string>
 #include <vector>
 
-/** Where every user of the console is a directory, named by the user's number. */
-const std::string usersDirectory = "/dev_hdd0/home";
-
 /** Where the console copies saves to on a USB device, under the device's root. */
 const char usbSavedataDirectory[] = "/PS3/SAVEDATA";
 
@@ -56,7 +53,10 @@ class SaveScanner
 
     /** The user's save folders, sorted by name. */
     std::vector<LocalSave> Scan() const;
-    /** The save folders' names alone, sorted, which a single listing gives. */
+    /**
+     * The save folders' names alone, sorted, which a single listing gives; never the app's own
+     * save (save_folder_is_app_save()).
+     */
     std::vector<std::string> Names() const;
     /**
      * One save folder as it is now.

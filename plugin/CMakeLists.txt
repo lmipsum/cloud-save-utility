@@ -16,7 +16,7 @@ project(csu-plugins C ASM)
 include(ps3-self)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-option(CSU_PLUGIN_LOG "Log to /dev_hdd0/tmp/csu_menu.log, for a debug build" OFF)
+option(CSU_PLUGIN_LOG "Log to /dev_hdd0/tmp/csu/menu.log, for a debug build" OFF)
 
 ps3_prx_stub_library(paf_stub EXPORTS stubs/paf/exports.yml ARCHIVE_NAME paf)
 ps3_prx_stub_library(vshtask_stub EXPORTS stubs/vshtask/exports.yml ARCHIVE_NAME vshtask)
@@ -84,6 +84,7 @@ set(shared_sources
     common/row_texts.c
     common/save_batch.c
     common/traced_code.c
+    common/user_lists.c
     common/utf8.c
     common/widget_look.c
     common/widget_text.c
@@ -100,6 +101,7 @@ add_executable(csu-launcher
     launcher/source/launcher_state.c
     launcher/source/launcher_teardown.c
     launcher/source/uninstall_watch.c
+    launcher/source/loaded_stamp.c
     launcher/source/panel_stop_rule.c
     launcher/source/launcher_flag.c
     launcher/source/launcher_flag_rule.c
@@ -116,6 +118,12 @@ add_executable(csu-launcher
     launcher/source/explore_query.c
     launcher/source/explore_command_wait.c
     launcher/source/list_files.c
+    launcher/source/cobra_map.c
+    launcher/source/current_lists.c
+    launcher/source/current_lists_rule.c
+    launcher/source/login_hook.c
+    launcher/source/login_hook_rule.c
+    launcher/source/login_hook_entry.S
     launcher/source/list_switch.c
     launcher/source/save_register.c
     launcher/source/content_info.c
@@ -139,7 +147,8 @@ add_executable(csu-launcher
     launcher/source/proxy_forward_rule.c
     ${shared_sources})
 target_link_libraries(csu-launcher PRIVATE paf_stub vshtask_stub allocator_stub vshcommon_stub
-                                            vshmain_ext_stub vshmain_stub fs_stub lv2)
+                                            vshmain_ext_stub vshmain_stub xsetting_stub fs_stub
+                                            lv2)
 csu_sprx(csu-launcher csu_launcher)
 
 add_executable(csu-menu
@@ -171,8 +180,9 @@ add_executable(csu-menu
     menu/source/upload_query.c
     menu/source/conflict_page.c
     menu/source/image_surface.c
-    menu/source/inflate.c
-    menu/source/rco_image.c
+    ../shared/inflate.c
+    ../shared/rco_image.c
+    ../shared/dxt5.c
     menu/source/sdu_images.c
     menu/source/overwrite_dialog.c
     menu/source/overwrite_layout.c

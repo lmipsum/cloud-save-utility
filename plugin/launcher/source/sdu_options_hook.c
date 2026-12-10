@@ -28,6 +28,7 @@
 #include "csu_log.h"
 #include "paf.h"
 #include "sdu_menu.h"
+#include "user_lists.h"
 #include "traced_code.h"
 #include "vsh_memory.h"
 #include "vsh_types.h"
@@ -307,17 +308,20 @@ static void copy_asked(const sdu_hook *hook, uint32_t delegate, enum sdu_menu_ro
     const char *name = explore_item_attribute(delegate, FOCUSED_FILE_NAME);
     const char *folder = explore_item_attribute(delegate, FOCUSED_DIR_PATH);
     // On the heap, as paf's job's stack is explore_plugin's.
-    char *record = (char *)vsh_new(RECORD_BYTES + QUERY_BYTES);
+    char *record = (char *)vsh_new(RECORD_BYTES + QUERY_BYTES + MENU_TARGET_FOLDER_BYTES);
     if (record == NULL)
     {
         return;
     }
     char *query = record + RECORD_BYTES;
+    // A copy to the cloud checks the saves there as the logged-in user's lists have them.
+    char *lists = query + QUERY_BYTES;
     delegate_query(delegate, query, QUERY_BYTES);
     const sdu_menu_save save = {name, folder, query, device_title(hook, folder)};
     const xmb_view unknown = {XMB_VIEW_UNKNOWN, XMB_VIEW_UNKNOWN};
     if (sdu_menu_target_record(role, &save, record, RECORD_BYTES) == 0 ||
-        !item_menu_open_for_record(hook->launcher, MENU_PLACE_OTHER, unknown, record))
+        user_lists_path("", lists, MENU_TARGET_FOLDER_BYTES) != CSU_LIST_FOLDER_LENGTH ||
+        !item_menu_open_for_record(hook->launcher, MENU_PLACE_OTHER, unknown, lists, record))
     {
         csu_log("local copy not asked for");
     }

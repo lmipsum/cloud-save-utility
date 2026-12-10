@@ -1,23 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Check.h"
+#include "FolderSaveStore.h"
 #include "SaveFiles.h"
 #include "TestCloud.h"
 #include "TestConsole.h"
+#include "XmbFixtures.h"
 
-#include "app/CancelHintRequest.h"
-#include "app/CategoryFileWriter.h"
-#include "app/CloudSaveText.h"
-#include "app/FileSafety.h"
-#include "app/LauncherSetup.h"
-#include "app/Notice.h"
-#include "app/SaveRegisterRequest.h"
+#include "app/Config.h"
+#include "app/TmpFolder.h"
 #include "app/Uninstall.h"
-#include "app/XmbCategory.h"
-#include "app/XmbLists.h"
-#include "app/XmbPick.h"
-#include "app_picture_files.h"
-#include "csu_paths.h"
+#include "app/UserSignIn.h"
+#include "console/FileSafety.h"
 #include "drive/TrashAnswer.h"
+#include "launcher/CancelHintRequest.h"
+#include "launcher/LauncherSetup.h"
+#include "launcher/SaveRegisterRequest.h"
 #include "net/HttpStatus.h"
 #include "sync/Clock.h"
 #include "sync/CloudSaves.h"
@@ -32,6 +29,16 @@
 #include "sync/SyncDisplay.h"
 #include "sync/SyncState.h"
 #include "sync/Tar.h"
+#include "sync/UserSave.h"
+#include "ui/CloudSaveText.h"
+#include "ui/Notice.h"
+#include "xmb/CategoryFileWriter.h"
+#include "xmb/XmbCategory.h"
+#include "xmb/XmbLists.h"
+#include "xmb/XmbPick.h"
+#include "xmb/XmbScripts.h"
+#include "xmb/XmbWrite.h"
+#include "csu_paths.h"
 
 #include <mbedtls/md.h>
 
@@ -41,6 +48,7 @@
 #include <ctime>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -51,10 +59,17 @@ class ScriptedDisplay : public SyncDisplay
   public:
     void SetText(ProgressBar bar, const std::string &text) override
     {
+        ++barChanges;
         (bar == ProgressBar::Overall ? overallTexts : currentTexts).push_back(text);
     }
-    void Reset(ProgressBar) override {}
-    void Advance(ProgressBar, unsigned int) override {}
+    void Reset(ProgressBar) override
+    {
+        ++barChanges;
+    }
+    void Advance(ProgressBar, unsigned int) override
+    {
+        ++barChanges;
+    }
     bool Cancelled() const override
     {
         return false;
@@ -84,6 +99,8 @@ class ScriptedDisplay : public SyncDisplay
     /** Every text of each bar, in turn. */
     std::vector<std::string> overallTexts;
     std::vector<std::string> currentTexts;
+    /** How often a bar or its text changed, each change bringing the bars up. */
+    int barChanges = 0;
 };
 
 /** A clock the test moves by hand. */
@@ -126,6 +143,22 @@ const char kSave[] = "/dev_hdd0/home/00000001/savedata/BLES00001-SAVE";
 // An upload's notice: the system's "Copy completed.", then where the saves went.
 const char kUploaded[] = "Copy completed.\nSave Destination: Cloud Storage";
 
+/** The sync state a console's user keeps in the user's save, loaded. */
+struct KeptState
+{
+    explicit KeptState(TestConsole &on) : store(on, SaveFolder(on)), save(store), state(save)
+    {
+        save.Load();
+        state.Load();
+    }
+    KeptState(const KeptState &) = delete;
+    KeptState &operator=(const KeptState &) = delete;
+
+    FolderSaveStore store;
+    UserSave save;
+    SyncState state;
+};
+
 /**
  * Fills a console with the logged-in user's saves, another user's save of the same name, and a
  * memory card.
@@ -157,20 +190,24 @@ struct Setup
     std::string rootId;
     /** Whom saves downloaded are made to belong to; null to leave them as they are. */
     const SaveTarget *target = nullptr;
+    /** Whether the last run stopped as a save could not be put back (Sync::Lost()). */
+    bool lost = false;
 
     Setup()
     {
         rootId = cloud.CreateFolder(driveFolderName, "root")["id"].Str();
     }
 
-    /** One run of the app on a console, with the state that console kept. */
+    /** One run of the app on a console, with the state that console kept, which it keeps. */
     bool Run(TestConsole &on, const std::string &savedata)
     {
-        SyncState state(on.Scratch() + "/state.json", on.Scratch() + "/state.backup");
-        state.Load();
-        return Sync(cloud, state, on, registry, display, clock, rootId, savedata, on.Scratch(),
-                    target)
-            .Run();
+        KeptState kept(on);
+        Sync sync(cloud, kept.state, on, registry, display, clock, rootId, savedata, on.Scratch(),
+                  target);
+        const bool ran = sync.Run();
+        lost = sync.Lost();
+        kept.state.Save();
+        return ran;
     }
 
     /** One run of the app on the logged-in user's console. */
@@ -231,18 +268,30 @@ struct Setup
         return files;
     }
 };
-/** The cloud's saves as one console of the user sees them, to download or delete one by one. */
+/**
+ * The cloud's saves as one console of the user sees them, to download or delete one by one; the
+ * state is kept once it ends, as the app keeps it once an action ends.
+ */
 struct Browsing
 {
     Browsing(Setup &setup, TestConsole &on)
-        : state(on.Scratch() + "/state.json", on.Scratch() + "/state.backup"),
+        : store(on, SaveFolder(on)), save(store), state(save),
           browser(setup.cloud, state, on, setup.registry, setup.rootId, kSavedata, on.Scratch(),
                   setup.target)
     {
+        save.Load();
         state.Load();
         browser.Refresh();
     }
+    ~Browsing()
+    {
+        state.Save();
+    }
+    Browsing(const Browsing &) = delete;
+    Browsing &operator=(const Browsing &) = delete;
 
+    FolderSaveStore store;
+    UserSave save;
     SyncState state;
     SaveBrowser browser;
 };
@@ -381,6 +430,17 @@ TEST(UnchangedRerunUploadsNothing)
     setup.Run();
     CHECK_EQUAL(creates, setup.cloud.Creates());
     CHECK_EQUAL(0, setup.cloud.Updates());
+}
+
+TEST(SyncWithNothingToMoveBringsNoBarUp)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    setup.Run();
+    CHECK(setup.display.barChanges > 0);
+    setup.display.barChanges = 0;
+    setup.Run();
+    CHECK_EQUAL(0, setup.display.barChanges);
 }
 
 TEST(ChangedSaveReplacesItsArchive)
@@ -844,7 +904,26 @@ TEST(OnlySaveArchivesAreDownloadedAndOfTwoTheFirst)
     CHECK(!other.Exists(std::string(kSavedata) + "/notes"));
 }
 
-TEST(DownloadCutShortIsDoneAgain)
+TEST(SyncKeepsItsStateOnlyOnceItEnds)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    KeptState run(setup.console);
+    CHECK(Sync(setup.cloud, run.state, setup.console, setup.registry, setup.display, setup.clock,
+               setup.rootId, kSavedata, setup.console.Scratch(), nullptr)
+              .Run());
+    // Every save got its base, which nothing wrote yet.
+    CHECK_EQUAL(std::size_t(2), run.state.Names().size());
+    CHECK_EQUAL(0, run.store.stores);
+    CHECK(run.state.Save());
+    // In one write of the user's save, its file kept from all but the save API.
+    CHECK_EQUAL(1, run.store.stores);
+    CHECK(run.store.kinds["STATE.DAT"] == SaveFileKind::Protected);
+    KeptState kept(setup.console);
+    CHECK(kept.state.Names() == run.state.Names());
+}
+
+TEST(DownloadReplacesTheSaveFolderWholeWithoutWritingInTheSavedata)
 {
     Setup setup;
     PutSaves(setup.console);
@@ -852,16 +931,103 @@ TEST(DownloadCutShortIsDoneAgain)
     TestConsole other;
     other.MakeDirectories(kSavedata);
     setup.Run(other, kSavedata);
-    // The run ended after one file of the save was written.
-    other.Put(std::string(kSave) + "/DATA.BIN", "half", kChanged);
-    SyncState state(other.Scratch() + "/state.json", other.Scratch() + "/state.backup");
-    state.Load();
-    SaveBase base = *state.Find("BLES00001-SAVE");
-    base.downloading = true;
-    state.Record("BLES00001-SAVE", base);
+    // The save loses a file and changes another on the first console.
+    setup.console.Remove(std::string(kSave) + "/PARAM.SFO");
+    setup.console.Put(std::string(kSave) + "/DATA.BIN", "played on", kChanged);
+    setup.Run();
+    // The save is written elsewhere, then moved in.
+    other.FailWritesIn(kSavedata, 0);
+    setup.Run(other, kSavedata);
+    CHECK(other.List(kSave) == std::vector<std::string>{"DATA.BIN"});
+    CHECK_EQUAL(std::string("played on"), other.Content(std::string(kSave) + "/DATA.BIN"));
+    // Nothing of the download is left in the work directory but the user's save.
+    CHECK(other.List(other.Scratch()) == std::vector<std::string>{"save"});
+}
+
+TEST(DownloadThatCannotPutTheSaveInPlaceLeavesItAsItWas)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    setup.Run();
+    TestConsole other;
+    other.MakeDirectories(kSavedata);
+    setup.Run(other, kSavedata);
+    setup.console.Put(std::string(kSave) + "/DATA.BIN", "played on", kChanged);
+    setup.Run();
+    // The work directory's names of the save folder a download replaces (SaveArchives.cpp).
+    other.FailRenamesTo(other.Scratch() + "/BLES00001-SAVE.old");
     setup.Run(other, kSavedata);
     CHECK_EQUAL(std::string("data-1"), other.Content(std::string(kSave) + "/DATA.BIN"));
-    CHECK_EQUAL(0, setup.cloud.Updates());
+    CHECK(other.Exists(std::string(kSave) + "/PARAM.SFO"));
+    CHECK(!other.Exists(other.Scratch() + "/BLES00001-SAVE.new"));
+    // Its base still says it is the earlier copy, so the next run downloads it.
+    other.FailRenamesTo(std::string());
+    setup.Run(other, kSavedata);
+    CHECK_EQUAL(std::string("played on"), other.Content(std::string(kSave) + "/DATA.BIN"));
+}
+
+TEST(SaveWritesARunLeftAreCleanedUpAtTheStart)
+{
+    TestConsole console;
+    const std::string work = "/dev_hdd0/game/CSUT00001DATA/USRDIR/work/00000001";
+    // The work directory's names of a download's new folder and of the save folder it replaces
+    // (SaveArchives.cpp).
+    console.Put(work + "/BLES00001-SAVE.new/DATA.BIN", "half", kWritten);
+    console.Put(work + "/BLUS00002-AUTO.old/DATA.BIN", "kept", kWritten);
+    console.Put(work + "/BLES00003-DONE.old/DATA.BIN", "replaced", kWritten);
+    console.Put(std::string(kSavedata) + "/BLES00003-DONE/DATA.BIN", "new", kChanged);
+    console.Put(work + "/BLES00004-MOVE.tar", "archive", kWritten);
+    console.Put(work + "/bles00005-lower.old/DATA.BIN", "odd", kWritten);
+    CleanUpSaveWrites(console, kSavedata, work);
+    // A folder not yet in place goes; one moved aside goes back where its save is missing.
+    CHECK_EQUAL(std::string("kept"),
+                console.Content(std::string(kSavedata) + "/BLUS00002-AUTO/DATA.BIN"));
+    // Beside a save folder in place, one aside goes, as does one of a name no save can have.
+    CHECK_EQUAL(std::string("new"),
+                console.Content(std::string(kSavedata) + "/BLES00003-DONE/DATA.BIN"));
+    CHECK(console.List(work) == std::vector<std::string>{"BLES00004-MOVE.tar"});
+    CHECK(console.List(kSavedata) ==
+          (std::vector<std::string>{"BLES00003-DONE", "BLUS00002-AUTO"}));
+}
+
+TEST(ARunCutOffWithBothFoldersOfASaveInTheWorkDirectoryPutsTheOneAsideBack)
+{
+    TestConsole console;
+    const std::string work = "/dev_hdd0/game/CSUT00001DATA/USRDIR/work/00000001";
+    console.Put(work + "/BLES00001-SAVE.new/DATA.BIN", "half", kWritten);
+    console.Put(work + "/BLES00001-SAVE.old/DATA.BIN", "data-1", kWritten);
+    console.MakeDirectories(kSavedata);
+    CleanUpSaveWrites(console, kSavedata, work);
+    CHECK_EQUAL(std::string("data-1"), console.Content(std::string(kSave) + "/DATA.BIN"));
+    CHECK(console.List(work).empty());
+}
+
+TEST(ASaveThatCannotBePutBackStopsTheRunAndComesBackAtTheNextStart)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    setup.Run();
+    TestConsole other;
+    other.MakeDirectories(kSavedata);
+    setup.Run(other, kSavedata);
+    setup.console.Put(std::string(kSave) + "/DATA.BIN", "played on", kChanged);
+    setup.console.Put(std::string(kSavedata) + "/BLUS00002-AUTO/DATA.BIN", "played too", kChanged);
+    setup.Run();
+    // Neither the new folder nor the one moved aside gets into the save's place.
+    CHECK(!setup.lost);
+    other.FailRenamesTo(kSave);
+    setup.Run(other, kSavedata);
+    // The run tells of it, so that the user starts the app again, which puts the save back.
+    CHECK(setup.lost);
+    CHECK(!other.Exists(kSave));
+    CHECK_EQUAL(std::string("data-1"),
+                other.Content(other.Scratch() + "/BLES00001-SAVE.old/DATA.BIN"));
+    // The saves after it are left alone.
+    CHECK_EQUAL(std::string("data-2"),
+                other.Content(std::string(kSavedata) + "/BLUS00002-AUTO/DATA.BIN"));
+    other.FailRenamesTo(std::string());
+    CleanUpSaveWrites(other, kSavedata, other.Scratch());
+    CHECK_EQUAL(std::string("data-1"), other.Content(std::string(kSave) + "/DATA.BIN"));
 }
 
 TEST(BrowserListsTheGamesWithTheirSaves)
@@ -917,8 +1083,7 @@ TEST(BrowserCopiesAMissingSaveToTheUserWithoutAsking)
     CHECK_EQUAL(std::string("data-1"), other.Content(std::string(kSave) + "/DATA.BIN"));
     // What was copied is the base, as after a sync.
     const SaveBase *base = browsing.state.Find("BLES00001-SAVE");
-    CHECK(base != nullptr && base->fileId == setup.ArchiveId("BLES00001-SAVE") &&
-          !base->downloading);
+    CHECK(base != nullptr && base->fileId == setup.ArchiveId("BLES00001-SAVE"));
     CHECK(browsing.browser.Copy("BLES00001-SAVE", own) == Copied::Exists);
 }
 
@@ -986,8 +1151,8 @@ TEST(BrowserRegistersOnlyTheSaveItCopied)
 TEST(CancelHintIsAskedForWithAFileThatTheWithdrawTakesAway)
 {
     TestConsole console;
-    console.MakeDirectories("/dev_hdd0/tmp");
-    const std::string requestFile = "/dev_hdd0/tmp/csu_cancel_hint";
+    console.MakeDirectories(CSU_TMP_ROOT);
+    const std::string requestFile = CSU_CANCEL_HINT_REQUEST;
     CancelHintRequest hint(console, requestFile);
     hint.Ask();
     CHECK(console.Exists(requestFile));
@@ -1004,8 +1169,8 @@ TEST(CancelHintIsAskedForWithAFileThatTheWithdrawTakesAway)
 TEST(RegisterRequestAddsALinePerFolder)
 {
     TestConsole console;
-    console.MakeDirectories("/dev_hdd0/tmp");
-    const std::string requestFile = "/dev_hdd0/tmp/csu_register";
+    console.MakeDirectories(CSU_TMP_ROOT);
+    const std::string requestFile = CSU_REGISTER_REQUEST;
     SaveRegisterRequest request(console, requestFile);
     request.Register(kSave);
     request.Register(std::string(kSavedata) + "/BLUS00002-AUTO");
@@ -1015,38 +1180,7 @@ TEST(RegisterRequestAddsALinePerFolder)
 
 namespace
 {
-const XmbPlace kXmbPlace{"/dev_hdd0/xmlhost/game_plugin/",
-                         "/dev_hdd0/game/CSUT00001/USRDIR/xmb/",
-                         "/dev_hdd0/game/CSUT00001/USRDIR/act.txt",
-                         "/dev_hdd0/tmp/launch",
-                         "/dev_hdd0/game/CSUT00001/USRDIR/" CLOUD_ICON_FILE,
-                         "/dev_hdd0/game/CSUT00001/USRDIR/" FOLDER_ICON_FILE};
 const DateStyle kXmbDates{DateOrder::DayMonthYear, false, 0};
-
-const XmbView kNewestByTitle{XmbSort::DateNewest, XmbGroup::ByTitle};
-
-/** Whether a list's table of the key shows the icon. */
-bool TableHasIcon(const std::string &list, const std::string &key, const std::string &icon)
-{
-    const std::size_t table = list.find("<Table key=\"" + key + "\">");
-    const std::size_t pair = list.find("<Pair key=\"icon\"><String>" + icon + "</String>", table);
-    return table != std::string::npos && pair < list.find("</Table>", table);
-}
-
-/** A save as XmbGames() lists it, with what a test looks at; its description is its subtitle. */
-XmbSave ListedSave(const std::string &name, const std::string &title, const std::string &subtitle,
-                   bool downloaded, const std::string &modified = "2026-01-01T10:00:00.000Z")
-{
-    XmbSave save;
-    save.name = name;
-    save.title = title;
-    save.subtitle = subtitle;
-    save.info = subtitle;
-    save.modified = modified;
-    save.titleId = TitleId(name);
-    save.downloaded = downloaded;
-    return save;
-}
 
 /** A file of the lists; empty when they have none of the name. */
 std::string ListFile(const XmbLists &lists, const std::string &name)
@@ -1155,7 +1289,7 @@ TEST(XmbListsKeepEveryIndexAndSelectionLineWithinThePluginsLine)
     std::size_t longestLine = 0;
     for (const auto &listed : lists.files)
     {
-        if (listed.name != xmbRowsFile && listed.name.rfind("csu_select_", 0) != 0)
+        if (listed.name != xmbRowsFile && listed.name.rfind("SELECT_", 0) != 0)
         {
             continue;
         }
@@ -1198,10 +1332,8 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     CHECK(signedOutMenu.find("<String>msg_signin</String>") != std::string::npos);
     CHECK(signedOutMenu.find("msg_sync_with_server") == std::string::npos);
     CHECK(signedOutMenu.find("Cloud Storage") == std::string::npos);
-    // Signed out, the app's folder row tells no account.
-    CHECK(ListFile(signedOut, xmbFolderFile).find("<Pair key=\"info") == std::string::npos);
+    CHECK(signedOutMenu.find("msg_signout") == std::string::npos);
     CHECK(ListFile(signedOut, xmbRowsFile).empty());
-    CHECK(TableHasIcon(ListFile(signedOut, xmbFolderFile), "csu_folder", kXmbPlace.folderIcon));
     const XmbSave inCloud =
         ListedSave("BLES00001-SAVE", "Game One (BLES00001)", "Chapter \"3\" & more", false);
     const XmbSave downloaded = ListedSave("BLES00001-AUTO", "Game One (BLES00001)", "Auto", true);
@@ -1213,18 +1345,15 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
                                         {XmbGame{"Game One", "BLES00001", {inCloud, downloaded}},
                                          XmbGame{"Game Two", "BLUS00002", {otherInCloud, other}}},
                                         kNewestByTitle, "Name (m•••l@gmail.com)");
-    const std::string folder = ListFile(lists, xmbFolderFile);
     const std::string menu = ListFile(lists, xmbMenuFile);
     const std::string saves = ListFile(lists, xmbSavesFile);
     const std::string games = ListFile(lists, xmbGamesFile);
-    CHECK(folder.find("src=\"xmb://localhost/dev_hdd0/xmlhost/game_plugin/csu_menu.xml#") !=
-          std::string::npos);
     CHECK(menu.find("<Pair key=\"title_rsc\"><String>msg_sync_with_server</String>") !=
           std::string::npos);
     CHECK(menu.find("msg_signout") != std::string::npos);
     CHECK(menu.find("msg_signin") == std::string::npos);
-    // Only the sync and uninstall rows have descriptions of the app's own, and the saves in the
-    // cloud tell how full the Google storage is; the others have none.
+    // Only the sync and uninstall rows have descriptions of the app's own, the saves in the cloud
+    // tell how full the Google storage is, and the sign-out row the account; the others have none.
     CHECK(menu.find("Syncs your saved data with Google Drive.") != std::string::npos);
     CHECK(menu.find("Removes Cloud Save Utility's XMB entries") != std::string::npos);
     std::size_t infos = 0;
@@ -1233,16 +1362,15 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     {
         ++infos;
     }
-    CHECK_EQUAL(std::size_t(3), infos);
-    CHECK(folder.find("<String>Cloud Save Utility</String>") != std::string::npos);
-    // Under its title, the signed-in Google account, its address masked.
-    CHECK(folder.find("<Pair key=\"info\"><String>Name (m•••l@gmail.com)"
-                      "</String>") != std::string::npos);
+    CHECK_EQUAL(std::size_t(4), infos);
+    // Under the sign-out row's title, the signed-in Google account, its address masked.
+    const std::size_t signOut = menu.find("<Table key=\"csu_signout\">");
+    CHECK(menu.find("<Pair key=\"info\"><String>Name (m•••l@gmail.com)</String>", signOut) <
+          menu.find("</Table>", signOut));
     // The rows show the system's icons; the app's folder and its Cloud Storage row show the app's
     // pictures of its folder and of the cloud.
     CHECK(menu.find("<String>tex_loading_icon</String>") != std::string::npos);
     CHECK(TableHasIcon(menu, "csu_cloud", kXmbPlace.cloudIcon));
-    CHECK(TableHasIcon(folder, "csu_folder", kXmbPlace.folderIcon));
     CHECK(menu.find("<String>tex_Avatar_Default</String>") != std::string::npos);
     // The saves in the cloud come first, sign out last.
     CHECK(menu.find("<String>Cloud Storage</String>") < menu.find("msg_sync_with_server"));
@@ -1262,7 +1390,8 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     CHECK(menu.find("<String>3.2 GB / 15 GB</String>") != std::string::npos);
     // The saves are in a folder of their own, in a file of their own, a folder per game, whose
     // saves are in yet another file.
-    CHECK(menu.find("csu_saves.xml#") != std::string::npos);
+    CHECK(menu.find("src=\"xmb://localhost/dev_hdd0/home/00000001/savedata/CSUT00001-DATA/"
+                    "SAVES.XML#") != std::string::npos);
     CHECK(menu.find("Game One") == std::string::npos);
     CHECK(saves.find("<String>Game One</String>") != std::string::npos);
     CHECK(saves.find("<String>BLES00001 | 2 saves</String>") != std::string::npos);
@@ -1274,7 +1403,7 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
                      "ICON0.PNG</String>") > saves.find("<String>Game One</String>"));
     CHECK(saves.find("<Pair key=\"icon\"><String>/dev_hdd0/home/00000001/savedata/BLUS00002-AUTO/"
                      "ICON0.PNG</String>") < saves.find("<String>Game Two</String>"));
-    CHECK(saves.find("csu_games.xml#csu_game_1_view") != std::string::npos);
+    CHECK(saves.find("GAMES.XML#csu_game_1_view") != std::string::npos);
     CHECK(saves.find("BLES00001-SAVE") == std::string::npos);
     CHECK(games.find("<View id=\"csu_game_0_view\">") < games.find("Game One (BLES00001)"));
     CHECK(games.find("Game One (BLES00001)") < games.find("<View id=\"csu_game_1_view\">"));
@@ -1287,27 +1416,42 @@ TEST(XmbListsRowsThatStartTheAppThroughTheLauncher)
     CHECK(games.find("/play.ps3") == std::string::npos);
     // A row that acts runs its script, which leaves its action and starts the app: webMAN does
     // not write files for the XMB in its user mode, but its scripts do.
-    CHECK(menu.find("<String>/play.ps3/dev_hdd0/game/CSUT00001/USRDIR/xmb/csu_sync.bat"
+    CHECK(menu.find("<String>/play.ps3/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/scripts/csu_sync.bat"
                     "</String>") != std::string::npos);
     bool syncScript = false;
-    for (const XmbScript &script : lists.scripts)
+    for (const XmbScript &script : XmbScripts())
     {
         syncScript = syncScript || (script.key == "csu_sync" && script.action == xmbSync);
         CHECK(script.key.rfind("csu_save_", 0) != 0);
     }
     CHECK(syncScript);
-    CHECK_EQUAL(std::string("del /dev_hdd0/game/CSUT00001/USRDIR/act.txt\n"
-                            "logfile /dev_hdd0/game/CSUT00001/USRDIR/act.txt\n"
-                            "log sync\ndel /dev_hdd0/tmp/launch\n"
-                            "logfile /dev_hdd0/tmp/launch\nlog launch\n"),
+    CHECK_EQUAL(std::string("del /dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/act.txt\n"
+                            "logfile /dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/act.txt\n"
+                            "log sync\ndel /dev_hdd0/tmp/csu/launch\n"
+                            "logfile /dev_hdd0/tmp/csu/launch\nlog launch\n"),
                 XmbScriptText(kXmbPlace, XmbScript{"csu_sync", xmbSync}));
 }
 
 namespace
 {
+// The app's game data, which the app makes as it starts, its backups' folder in it.
+const char kLauncherData[] = "/dev_hdd0/game/CSUT00001DATA/USRDIR";
 const LauncherPlace kLauncherPlace{"/dev_hdd0/game/CSUT00001/USRDIR/plugins/launcher.sprx",
-                                   "/dev_hdd0/plugins/launcher.sprx", "/dev_hdd0/boot_plugins.txt",
-                                   "/dev_hdd0/game/CSUT00001/USRDIR/boot_plugins.bak"};
+                                   "/dev_hdd0/boot_plugins.txt", CSU_BACKUP_DIR,
+                                   "/dev_hdd0/tmp/csu/launcher_loaded"};
+// When the tests set the launcher up: 2026-11-29 12:00:00 UTC, which names the boot list's copy.
+const std::time_t kSetUp = 1795953600;
+const std::string kBootListCopy = CSU_BACKUP_DIR "boot_plugins.txt.20261129-120000";
+// The boot list's line of the plugin, where the app brings it.
+const std::string kLauncherLine = "/dev_hdd0/game/CSUT00001/USRDIR/plugins/launcher.sprx\r\n";
+
+/** Notes the plugin file as the launcher does once the console started with it. */
+void LauncherStarts(TestConsole &console)
+{
+    FileStatus status = {0, 0};
+    console.Status(kLauncherPlace.bundled, status);
+    console.Put(kLauncherPlace.loadedFile, LauncherStamp(status), kWritten);
+}
 } // namespace
 
 TEST(BootListGetsThePluginLineOnceAndKeepsTheOthers)
@@ -1324,40 +1468,85 @@ TEST(BootListGetsThePluginLineOnceAndKeepsTheOthers)
                 WithBootLine(webman + "\r\n/p.sprx.old\r\n", "/p.sprx"));
 }
 
-TEST(LauncherIsInstalledOnceAndAgainWhenTheAppBringsAnother)
+TEST(LauncherIsSetUpOnceAndAgainWhenTheAppBringsAnother)
 {
     TestConsole console;
     const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin 1", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     std::string content;
-    CHECK(console.Read(kLauncherPlace.installed, content) && content == "plugin 1");
-    CHECK(console.Read(kLauncherPlace.bootList, content) &&
-          content == webman + "/dev_hdd0/plugins/launcher.sprx\r\n");
+    CHECK(console.Read(kLauncherPlace.bootList, content) && content == webman + kLauncherLine);
     // The list as it was is kept before the plugin's line is added.
-    CHECK(console.Read(kLauncherPlace.bootListBackup, content) && content == webman);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Unchanged);
-    // An update brings another plugin; the backup stays the list from before the first.
-    console.Put(kLauncherPlace.bundled, "plugin 2", kWritten);
+    CHECK_EQUAL(webman, console.Content(kBootListCopy));
+    // Until the console started with it, the plugin does not run.
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
+    LauncherStarts(console);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Unchanged);
+    // An update brings another plugin, which runs from the next start; the boot list stays.
+    // A size of its own, as the test's files all share one change time.
+    console.Put(kLauncherPlace.bundled, "plugin 22", kWritten);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
+    CHECK_EQUAL(webman + kLauncherLine, console.Content(kLauncherPlace.bootList));
+    LauncherStarts(console);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Unchanged);
+}
+
+TEST(EachBootListTheLineIsAddedToIsKeptAsACopyOfItsOwn)
+{
+    TestConsole console;
+    const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
+    const std::string other = "/dev_hdd0/plugins/other.sprx\r\n";
+    console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
-    CHECK(console.Read(kLauncherPlace.installed, content) && content == "plugin 2");
-    CHECK(console.Read(kLauncherPlace.bootListBackup, content) && content == webman);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
+    // The user's own list without the line: it is added again, and this list is kept too.
+    console.Put(kLauncherPlace.bootList, other, kWritten);
+
+    const LauncherSetup setup = SetUpLauncher(console, kLauncherPlace, kSetUp);
+
+    CHECK(setup == LauncherSetup::Changed);
+    CHECK_EQUAL(other + kLauncherLine, console.Content(kLauncherPlace.bootList));
+    CHECK_EQUAL(webman, console.Content(kBootListCopy));
+    CHECK_EQUAL(other, console.Content(kBootListCopy + "-2"));
+}
+
+TEST(ALauncherNotedFromAnotherFileNeedsARestart)
+{
+    TestConsole console;
+    console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
+    console.Put(kLauncherPlace.bootList, kLauncherLine, kWritten);
+    const FileStatus older = {std::string("plugin").size(), kWritten - 60};
+    console.Put(kLauncherPlace.loadedFile, LauncherStamp(older), kWritten);
+
+    const LauncherSetup setup = SetUpLauncher(console, kLauncherPlace, kSetUp);
+
+    CHECK(setup == LauncherSetup::Changed);
+    CHECK_EQUAL(kLauncherLine, console.Content(kLauncherPlace.bootList));
+}
+
+TEST(ALaunchersStampIsItsSizeAndChangeTimeInHex)
+{
+    const std::string stamp = LauncherStamp({0x1234, static_cast<std::time_t>(0x6a0b1c2d)});
+
+    CHECK_EQUAL(std::string("00001234 6a0b1c2d"), stamp);
 }
 
 TEST(LauncherOnAConsoleWithoutABootListStartsOne)
 {
     TestConsole console;
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
+    console.MakeDirectories(kLauncherData);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     std::string content;
-    CHECK(console.Read(kLauncherPlace.bootList, content) &&
-          content == "/dev_hdd0/plugins/launcher.sprx\r\n");
-    CHECK(!console.Exists(kLauncherPlace.bootListBackup));
+    CHECK(console.Read(kLauncherPlace.bootList, content) && content == kLauncherLine);
+    CHECK(!console.Exists(CSU_BACKUP_DIR));
     // An app built without the plugin leaves everything as it is.
     TestConsole without;
-    CHECK(SetUpLauncher(without, kLauncherPlace) == LauncherSetup::Failed);
+    CHECK(SetUpLauncher(without, kLauncherPlace, kSetUp) == LauncherSetup::Failed);
     CHECK(!without.Exists(kLauncherPlace.bootList));
 }
 
@@ -1366,8 +1555,9 @@ TEST(ABootListLeftOnlyUnderTheAppsNameGetsNoNewList)
     TestConsole console;
     const std::string kept = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList + ".csu.bak", kept, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Failed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Failed);
     CHECK(!console.Exists(kLauncherPlace.bootList));
     CHECK_EQUAL(kept, console.Content(kLauncherPlace.bootList + ".csu.bak"));
 }
@@ -1377,15 +1567,15 @@ TEST(TheBootListIsReplacedWholeOrNotAtAll)
     TestConsole console;
     const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
     // The new list cannot take the old one's place: the old one stays as it was.
     console.FailRenamesTo(kLauncherPlace.bootList);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Failed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Failed);
     console.FailRenamesTo(std::string());
     CHECK_EQUAL(webman, console.Content(kLauncherPlace.bootList));
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
-    CHECK_EQUAL(webman + "/dev_hdd0/plugins/launcher.sprx\r\n",
-                console.Content(kLauncherPlace.bootList));
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
+    CHECK_EQUAL(webman + kLauncherLine, console.Content(kLauncherPlace.bootList));
     CHECK(!console.Exists(kLauncherPlace.bootList + ".csu.bak"));
     CHECK(!console.Exists(kLauncherPlace.bootList + ".csu.new"));
 }
@@ -1449,7 +1639,6 @@ TEST(XmbListsWhoseRowsCannotRunOnlyListTheSaves)
     CHECK(ListFile(lists, XmbSavesVariant(kNewestByTitle)).find("Game One") != std::string::npos);
     CHECK(ListFile(lists, xmbSavesFile).find("Save") != std::string::npos);
     CHECK(ListFile(lists, xmbSavesFile).find("/play.ps3") == std::string::npos);
-    CHECK(lists.scripts.empty());
 }
 
 TEST(XmbFolderGoesAfterTheSavedDataUtilityOnce)
@@ -1582,6 +1771,20 @@ TEST(XmbFolderOfOneViewOrOfAnOlderVersionComesOutToo)
     CHECK_EQUAL(original, out.content);
 }
 
+TEST(XmbFolderOfAnOlderVersionIsReplacedByTheCurrentOne)
+{
+    const std::string original = GameColumn("\r\n");
+    const std::string entry = XmbCategoryEntry(kXmbPlace);
+    std::string older = original;
+    CHECK(AddXmbCategoryEntry(older, kOlderElement));
+
+    const CategoryEdit in = InsertXmbCategoryEntry(older, entry);
+
+    CHECK(in.change == CategoryChange::Changed);
+    CHECK(in.content == InsertXmbCategoryEntry(original, entry).content);
+    CHECK(in.content.find(kOlderElement) == std::string::npos);
+}
+
 TEST(XmbFolderComesOutAndEveryChangeOfAnotherToolStaysByteForByte)
 {
     const std::string original = GameColumn("\r\n");
@@ -1671,7 +1874,7 @@ class TestFlash : public WritableFlash
 
 const char kSystemCategory[] = "/dev_flash/vsh/resource/explore/xmb/category_game.xml";
 const char kWritableCategory[] = "/dev_blind/vsh/resource/explore/xmb/category_game.xml";
-const char kCategoryCopies[] = CSU_APP_DIR "category_backup";
+const char kCategoryCopies[] = CSU_BACKUP_DIR;
 
 /**
  * A console with the app installed whose flash shows the Game column's file to the system and
@@ -1682,7 +1885,7 @@ void PutCategory(TestConsole &console, const std::string &content)
     console.Put(kSystemCategory, content, kWritten);
     console.Put(kWritableCategory, content, kWritten);
     console.Put("/dev_hdd0/tmp/marker", "", kWritten);
-    console.MakeDirectories(CSU_APP_DIR);
+    console.MakeDirectories(CSU_DATA_DIR);
     console.SetFreeBytes(1024 * 1024);
 }
 
@@ -1828,16 +2031,14 @@ TEST(XmbFolderWithAnEscapedAddressComesOutAndAShortFileIsRefused)
     CHECK(InsertFolder(original.substr(0, original.size() - 10)).change == CategoryChange::Refused);
 }
 
-TEST(ABootListLeftOnlyUnderTheAppsNameKeepsThePlugin)
+TEST(ABootListLeftOnlyUnderTheAppsNameIsLeftAlone)
 {
     TestConsole console;
-    console.Put(kLauncherPlace.installed, "plugin", kWritten);
-    console.Put(kLauncherPlace.bootList + ".csu.bak",
-                "/dev_hdd0/plugins/webftp_server.sprx\r\n/dev_hdd0/plugins/launcher.sprx\r\n",
-                kWritten);
+    const std::string kept = "/dev_hdd0/plugins/webftp_server.sprx\r\n" + kLauncherLine;
+    console.Put(kLauncherPlace.bootList + ".csu.bak", kept, kWritten);
     CHECK(!RemoveLauncher(console, kLauncherPlace));
-    CHECK(console.Exists(kLauncherPlace.installed));
-    CHECK(console.Exists(kLauncherPlace.bootList + ".csu.bak"));
+    CHECK(!console.Exists(kLauncherPlace.bootList));
+    CHECK_EQUAL(kept, console.Content(kLauncherPlace.bootList + ".csu.bak"));
 }
 
 TEST(AFileIsReplacedSafelyAndOnlyTheAppsLeftoversGo)
@@ -1872,8 +2073,8 @@ TEST(AFileIsReplacedSafelyAndOnlyTheAppsLeftoversGo)
 TEST(ACopyOfAFileIsKeptAndNeverOverwritten)
 {
     TestConsole console;
-    console.MakeDirectories(CSU_APP_DIR);
-    const std::string directory = CSU_APP_DIR "category_backup/";
+    console.MakeDirectories(CSU_DATA_DIR);
+    const std::string directory = CSU_BACKUP_DIR;
     // 2026-11-29 12:00:00 UTC.
     const std::time_t when = 1795953600;
     const std::string first = KeepCopy(console, directory, "category_game.xml", "one", when);
@@ -1906,37 +2107,33 @@ TEST(BootListLosesOnlyThePluginsLineWithEveryOtherLineEnd)
                 WithoutBootLine("/p.sprx.old\r\n/dev_hdd0/p.sprx\n", ours));
 }
 
-TEST(LauncherComesOutOfTheBootListAndItsFileGoes)
+TEST(LauncherComesOutOfTheBootListAndItsFileStaysForTheAppsDelete)
 {
     TestConsole console;
-    const std::string webmanPlugin = "/dev_hdd0/plugins/webftp_server.sprx";
-    const std::string webman = webmanPlugin + "\r\n";
-    console.Put(webmanPlugin, "webMAN", kWritten);
+    const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
 
     const bool removed = RemoveLauncher(console, kLauncherPlace);
 
     CHECK(removed);
     CHECK(!LauncherInPlace(console, kLauncherPlace));
     CHECK_EQUAL(webman, console.Content(kLauncherPlace.bootList));
-    CHECK(!console.Exists(kLauncherPlace.installed));
+    CHECK(console.Exists(kLauncherPlace.bundled));
     CHECK(!console.Exists(kLauncherPlace.bootList + ".csu.bak"));
     CHECK(!console.Exists(kLauncherPlace.bootList + ".csu.new"));
-    // Another plugin in the folder keeps it.
-    CHECK(console.List("/dev_hdd0/plugins") == std::vector<std::string>{"webftp_server.sprx"});
 }
 
 TEST(LauncherRemovedAgainLeavesTheBootListAsItWas)
 {
     TestConsole console;
-    const std::string webmanPlugin = "/dev_hdd0/plugins/webftp_server.sprx";
-    const std::string webman = webmanPlugin + "\r\n";
-    console.Put(webmanPlugin, "webMAN", kWritten);
+    const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     console.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    console.MakeDirectories(kLauncherData);
     console.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(console, kLauncherPlace) == LauncherSetup::Changed);
+    CHECK(SetUpLauncher(console, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     CHECK(RemoveLauncher(console, kLauncherPlace));
 
     const bool removedAgain = RemoveLauncher(console, kLauncherPlace);
@@ -1945,24 +2142,25 @@ TEST(LauncherRemovedAgainLeavesTheBootListAsItWas)
     CHECK_EQUAL(webman, console.Content(kLauncherPlace.bootList));
 }
 
-TEST(LauncherAloneInTheBootListTakesTheListAndItsFolderWithIt)
+TEST(LauncherAloneInTheBootListTakesTheListWithIt)
 {
     TestConsole alone;
     alone.Put(kLauncherPlace.bundled, "plugin", kWritten);
-    CHECK(SetUpLauncher(alone, kLauncherPlace) == LauncherSetup::Changed);
+    alone.MakeDirectories(kLauncherData);
+    CHECK(SetUpLauncher(alone, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
 
     const bool removed = RemoveLauncher(alone, kLauncherPlace);
 
     CHECK(removed);
     CHECK(!alone.Exists(kLauncherPlace.bootList));
-    CHECK(!alone.Exists("/dev_hdd0/plugins"));
 }
 
 TEST(LauncherRemovedWithNothingOfItLeftIsDone)
 {
     TestConsole alone;
     alone.Put(kLauncherPlace.bundled, "plugin", kWritten);
-    CHECK(SetUpLauncher(alone, kLauncherPlace) == LauncherSetup::Changed);
+    alone.MakeDirectories(kLauncherData);
+    CHECK(SetUpLauncher(alone, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     CHECK(RemoveLauncher(alone, kLauncherPlace));
 
     const bool removedAgain = RemoveLauncher(alone, kLauncherPlace);
@@ -1975,68 +2173,100 @@ TEST(LauncherStaysWhenItsBootListCannotBeWritten)
     TestConsole stuck;
     const std::string webman = "/dev_hdd0/plugins/webftp_server.sprx\r\n";
     stuck.Put(kLauncherPlace.bundled, "plugin", kWritten);
+    stuck.MakeDirectories(kLauncherData);
     stuck.Put(kLauncherPlace.bootList, webman, kWritten);
-    CHECK(SetUpLauncher(stuck, kLauncherPlace) == LauncherSetup::Changed);
+    CHECK(SetUpLauncher(stuck, kLauncherPlace, kSetUp) == LauncherSetup::Changed);
     stuck.FailWritesIn("/dev_hdd0/boot_plugins.txt", 0);
 
     const bool removed = RemoveLauncher(stuck, kLauncherPlace);
 
     CHECK(!removed);
-    // The plugin's file stays, as the list still names it.
-    CHECK(stuck.Exists(kLauncherPlace.installed));
-    CHECK_EQUAL(webman + "/dev_hdd0/plugins/launcher.sprx\r\n",
-                stuck.Content(kLauncherPlace.bootList));
+    CHECK_EQUAL(webman + kLauncherLine, stuck.Content(kLauncherPlace.bootList));
 }
 
 TEST(TheLauncherIsInPlaceOnlyWithItsFileAndItsBootLine)
 {
     TestConsole console;
     CHECK(!LauncherInPlace(console, kLauncherPlace));
-    console.Put(kLauncherPlace.installed, "plugin", kWritten);
+    console.Put(kLauncherPlace.bundled, "plugin", kWritten);
     CHECK(!LauncherInPlace(console, kLauncherPlace));
     console.Put(kLauncherPlace.bootList, "/dev_hdd0/plugins/webftp_server.sprx\r\n", kWritten);
     CHECK(!LauncherInPlace(console, kLauncherPlace));
-    console.Put(kLauncherPlace.bootList, "/dev_hdd0/plugins/launcher.sprx\n", kWritten);
+    console.Put(kLauncherPlace.bootList, kLauncherPlace.bundled + "\n", kWritten);
     CHECK(LauncherInPlace(console, kLauncherPlace));
-    console.Remove(kLauncherPlace.installed);
+    console.Remove(kLauncherPlace.bundled);
     CHECK(!LauncherInPlace(console, kLauncherPlace));
 }
 
-TEST(OnlyTheAppsListsScriptsAndRequestsAreDeleted)
+TEST(EveryRequestAndStateIsInTheAppsOwnTmpFolder)
+{
+    const std::string folder = "/dev_hdd0/tmp/csu/";
+    CHECK_EQUAL(folder, std::string(CSU_TMP_DIR));
+    CHECK_EQUAL(folder, std::string(CSU_TMP_ROOT) + "/");
+    // The folder is the app's: its files need no prefix of the app's.
+    const std::vector<std::pair<const char *, const char *>> files{
+        {CSU_LAUNCH_REQUEST, "launch"},         {CSU_NOTIFY_REQUEST, "notify"},
+        {CSU_REGISTER_REQUEST, "register"},     {CSU_CANCEL_HINT_REQUEST, "cancel_hint"},
+        {CSU_LAUNCHER_STATE, "launcher_state"}, {CSU_BATCH_OPEN, "batch_open"},
+        {CSU_QUERY_OPEN, "query_open"},         {CSU_MENU_LOOK, "menu_look"},
+        {CSU_PAD_STATE, "pad_state"},           {CSU_LAUNCHER_LOADED, "launcher_loaded"},
+        {CSU_UNINSTALL_REQUEST, "uninstall"}};
+    for (const auto &file : files)
+    {
+        CHECK_EQUAL(folder + file.second, std::string(file.first));
+    }
+}
+
+TEST(TheAppMakesItsTmpFolderAndKeepsOneThatIsThere)
 {
     TestConsole console;
-    const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle);
-    for (const XmbFile &file : lists.files)
-    {
-        console.Put(kXmbPlace.directory + file.name, file.content, kWritten);
-    }
-    // An older version's files, and others' own.
-    console.Put(kXmbPlace.directory + "csu_m_ot.xml", "old", kWritten);
-    console.Put(kXmbPlace.directory + "mygames.xml", "webMAN", kWritten);
-    console.Put(kXmbPlace.directory + "csu.xml", "another", kWritten);
-    for (const XmbScript &script : lists.scripts)
-    {
-        console.Put(kXmbPlace.scriptDirectory + script.key + xmbScriptSuffix, "script", kWritten);
-    }
-    console.Put(kXmbPlace.actionFile, "sync", kWritten);
-    CHECK(RemoveXmbLists(console, kXmbPlace));
-    std::vector<std::string> left = console.List(kXmbPlace.directory);
-    std::sort(left.begin(), left.end());
-    CHECK(left == (std::vector<std::string>{"csu.xml", "mygames.xml"}));
-    CHECK(!console.Exists(kXmbPlace.scriptDirectory));
-    CHECK(!console.Exists(kXmbPlace.actionFile));
-    CHECK(RemoveXmbLists(console, kXmbPlace));
-    console.Put("/dev_hdd0/tmp/csu_launch", "launch", kWritten);
-    console.Put("/dev_hdd0/tmp/csu_batch_ended_1", "", kWritten);
+    console.MakeDirectories("/dev_hdd0/tmp");
+    CHECK(MakeTmpFolder(console));
+    CHECK(console.List("/dev_hdd0/tmp") == std::vector<std::string>{"csu"});
+    // The launcher made it first, and left a request in it.
+    console.Put(CSU_REGISTER_REQUEST, "save\n", kWritten);
+    CHECK(MakeTmpFolder(console));
+    CHECK_EQUAL(std::string("save\n"), console.Content(CSU_REGISTER_REQUEST));
+    // A request of the app's goes there.
+    CHECK(console.Write(CSU_NOTIFY_REQUEST, "notice\n"));
+}
+
+TEST(WithoutItsTmpFolderTheAppsRequestFails)
+{
+    TestConsole console;
+    console.MakeDirectories("/dev_hdd0/tmp");
+    CHECK(!console.Write(CSU_LAUNCH_REQUEST, ""));
+    CHECK(console.List("/dev_hdd0/tmp").empty());
+    // Where the system's folder is missing, so is the app's.
+    TestConsole bare;
+    CHECK(!MakeTmpFolder(bare));
+}
+
+TEST(TheUninstallDeletesTheTmpFolderWholeAndNothingBeside)
+{
+    TestConsole console;
+    console.Put(CSU_LAUNCH_REQUEST, "launch", kWritten);
+    console.Put(CSU_TMP_DIR "batch_ended_1", "", kWritten);
+    console.Put(CSU_TMP_DIR "folder/file", "", kWritten);
+    // Others' files, one named as the app's folder starts.
     console.Put("/dev_hdd0/tmp/wm_request", "webMAN", kWritten);
-    CHECK(RemoveFilesNamed(console, "/dev_hdd0/tmp", "csu_", {}));
-    CHECK(console.List("/dev_hdd0/tmp") == std::vector<std::string>{"wm_request"});
+    console.Put("/dev_hdd0/tmp/csu_launch", "", kWritten);
+    console.Put("/dev_hdd0/tmp/csu2/launch", "", kWritten);
+    CHECK(RemoveTmpFolder(console));
+    CHECK(!console.Exists(CSU_TMP_ROOT));
+    CHECK(console.List("/dev_hdd0/tmp") ==
+          (std::vector<std::string>{"csu2", "csu_launch", "wm_request"}));
+    CHECK(console.Exists("/dev_hdd0/tmp/csu2/launch"));
+    // Gone already, as the launcher took it, it is no failure.
+    CHECK(RemoveTmpFolder(console));
 }
 
 TEST(TheUninstallLeavesTheLaunchersStatesToTheLauncher)
 {
     TestConsole console;
-    const std::vector<std::string> states{CSU_LAUNCHER_STATE, CSU_PAD_STATE};
+    // The uninstall's request is the launcher's to take, as its states are.
+    const std::vector<std::string> states{CSU_LAUNCHER_STATE, CSU_PAD_STATE, CSU_LAUNCHER_LOADED,
+                                          CSU_UNINSTALL_REQUEST};
     for (const std::string &state : states)
     {
         console.Put(state, "heap", kWritten);
@@ -2044,7 +2274,8 @@ TEST(TheUninstallLeavesTheLaunchersStatesToTheLauncher)
     console.Put(CSU_QUERY_OPEN, "heap", kWritten);
     console.Put(CSU_LAUNCH_REQUEST, "launch", kWritten);
     console.Put(CSU_NOTIFY_REQUEST, "notice", kWritten);
-    CHECK(RemoveFilesNamed(console, CSU_TMP_DIRECTORY, CSU_TMP_PREFIX, states));
+    console.Put("/dev_hdd0/tmp/wm_request", "webMAN", kWritten);
+    CHECK(RemoveFilesExcept(console, CSU_TMP_ROOT, states));
     for (const std::string &state : states)
     {
         CHECK(console.Exists(state));
@@ -2052,6 +2283,7 @@ TEST(TheUninstallLeavesTheLaunchersStatesToTheLauncher)
     CHECK(!console.Exists(CSU_QUERY_OPEN));
     CHECK(!console.Exists(CSU_LAUNCH_REQUEST));
     CHECK(!console.Exists(CSU_NOTIFY_REQUEST));
+    CHECK(console.Exists("/dev_hdd0/tmp/wm_request"));
 }
 
 namespace
@@ -2155,11 +2387,11 @@ TEST(TheUninstallRowLeavesItsActionSignedInOrNotAndOnlyWhenRowsRun)
         CHECK(menu.find("<String>item_tex_cam_icon</String>") != std::string::npos);
         // The last row.
         CHECK(menu.rfind("key=\"csu_uninstall\"") > menu.rfind("<Item "));
-        const auto script =
-            std::find_if(lists.scripts.begin(), lists.scripts.end(),
-                         [](const XmbScript &row) { return row.key == "csu_uninstall"; });
-        CHECK(script != lists.scripts.end());
-        if (script != lists.scripts.end())
+        const std::vector<XmbScript> scripts = XmbScripts();
+        const auto script = std::find_if(scripts.begin(), scripts.end(), [](const XmbScript &row)
+                                         { return row.key == "csu_uninstall"; });
+        CHECK(script != scripts.end());
+        if (script != scripts.end())
         {
             CHECK_EQUAL(std::string(xmbUninstall), script->action);
         }
@@ -2217,21 +2449,6 @@ std::string Replaced(std::string text, const std::string &from, const std::strin
     return text;
 }
 
-/**
- * Two games whose saves sort apart in every order. By title, newest first, the keys go: Alpha's
- * Zeta 0, Alpha's Beta 1, beta's Alpha 2.
- */
-std::vector<XmbGame> SortableGames()
-{
-    return {
-        XmbGame{"Alpha",
-                "BLES00001",
-                {ListedSave("BLES00001-A", "Alpha", "Zeta", false, "2026-03-01T10:00:00.000Z"),
-                 ListedSave("BLES00001-B", "Alpha", "Beta", true, "2026-01-01T10:00:00.000Z")}},
-        XmbGame{"beta",
-                "BLUS00002",
-                {ListedSave("BLUS00002-C", "beta", "Alpha", false, "2026-02-01T10:00:00.000Z")}}};
-}
 } // namespace
 
 TEST(XmbViewIsReadFromTheLettersThePluginWrites)
@@ -2259,10 +2476,9 @@ TEST(XmbViewIsReadFromTheLettersThePluginWrites)
 
 TEST(XmbVariantsAreAsLongAsTheListsOwnFilesAndAllWritten)
 {
-    CHECK_EQUAL(std::string("csu_m_ta.xml"),
-                XmbMenuVariant(XmbView{XmbSort::Title, XmbGroup::All}));
-    CHECK_EQUAL(std::string("csu_sa_dt.xml"), XmbSavesVariant(kNewestByTitle));
-    CHECK_EQUAL(std::string("csu_ga_tt.xml"), XmbGamesVariant(XmbSort::Title));
+    CHECK_EQUAL(std::string("M_TA.XML"), XmbMenuVariant(XmbView{XmbSort::Title, XmbGroup::All}));
+    CHECK_EQUAL(std::string("SA_DT.XML"), XmbSavesVariant(kNewestByTitle));
+    CHECK_EQUAL(std::string("GA_TT.XML"), XmbGamesVariant(XmbSort::Title));
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", SortableGames(), kNewestByTitle);
     std::vector<std::string> names;
     for (const XmbSort sort : kAllSorts)
@@ -2286,13 +2502,9 @@ TEST(XmbVariantsAreAsLongAsTheListsOwnFilesAndAllWritten)
     }
     for (const XmbSort sort : kAllSorts)
     {
-        for (const char *titleId : {"", "BLES00001", "BLUS00002"})
-        {
-            names.push_back(XmbSelectView(sort, titleId) + ".xml");
-        }
+        names.push_back(XmbSelectFile(sort));
     }
-    names.insert(names.end(),
-                 {xmbFolderFile, xmbMenuFile, xmbSavesFile, xmbGamesFile, xmbRowsFile});
+    names.insert(names.end(), {xmbMenuFile, xmbSavesFile, xmbGamesFile, xmbRowsFile});
     std::vector<std::string> written;
     for (const XmbFile &file : lists.files)
     {
@@ -2303,7 +2515,14 @@ TEST(XmbVariantsAreAsLongAsTheListsOwnFilesAndAllWritten)
     CHECK(names == written);
     CHECK(FileIndex(lists, xmbGamesFile) < FileIndex(lists, xmbSavesFile));
     CHECK(FileIndex(lists, xmbSavesFile) < FileIndex(lists, xmbMenuFile));
-    CHECK(FileIndex(lists, xmbMenuFile) < FileIndex(lists, xmbFolderFile));
+    // Each a name the save API takes: 8.3, capitals, digits, '-' and '_'.
+    for (const std::string &name : written)
+    {
+        const std::size_t dot = name.find('.');
+        CHECK(dot != std::string::npos && dot <= 8 && name.size() - dot - 1 <= 3);
+        CHECK(name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") ==
+              std::string::npos);
+    }
 }
 
 TEST(XmbAllSavesAreListedInOneListInEverySortWithTheSameRows)
@@ -2331,17 +2550,20 @@ TEST(XmbSavesToChooseFromAreListedForAllAndPerGameInEverySort)
     games[0].saves[1].icon = "/dev_hdd0/home/00000001/savedata/BLES00001-B/ICON0.PNG";
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", games, kNewestByTitle);
     const char selectClass[] = "type:x-xcb/savedata-ps3delegate";
-    // Each view is the one view of a file of its own, named after it.
+    // Each view is one of the views of its sort's file, all saves' first.
     const auto view = [&lists](XmbSort sort, const std::string &titleId)
     {
         const std::string id = XmbSelectView(sort, titleId);
-        const std::string file = ListFile(lists, id + ".xml");
+        const std::string file = ListFile(lists, XmbSelectFile(sort));
         const std::size_t start = file.find("<View id=\"" + id + "\">");
-        return start == std::string::npos || file.find("<View ", start + 1) != std::string::npos
-                   ? std::string()
-                   : file.substr(start, file.find("</View>", start) - start);
+        return start == std::string::npos ? std::string()
+                                          : file.substr(start, file.find("</View>", start) - start);
     };
-    const std::string file = ListFile(lists, XmbSelectView(XmbSort::DateNewest) + ".xml");
+    const std::string file = ListFile(lists, XmbSelectFile(XmbSort::DateNewest));
+    CHECK(file.find("<View id=\"csu_select_d\">") <
+          file.find("<View id=\"csu_select_d_BLES00001\">"));
+    CHECK_EQUAL(std::string("SELECT_D.XML"), XmbSelectFile(XmbSort::DateNewest));
+    CHECK_EQUAL(std::string("SELECT_T.XML"), XmbSelectFile(XmbSort::Title));
     CHECK_EQUAL(std::string("csu_select_d"), XmbSelectView(XmbSort::DateNewest));
     CHECK_EQUAL(std::string("csu_select_t_BLES00001"), XmbSelectView(XmbSort::Title, "BLES00001"));
     // The rows come as the XMB's lists have them in the same sort.
@@ -2352,7 +2574,7 @@ TEST(XmbSavesToChooseFromAreListedForAllAndPerGameInEverySort)
     CHECK_EQUAL(std::string("1,0"), SaveKeyOrder(view(XmbSort::Title, "BLES00001"), selectClass));
     CHECK_EQUAL(std::string("2"), SaveKeyOrder(view(XmbSort::Title, "BLUS00002"), selectClass));
     // A save with an icon of its own names the folder it is in; one without names a folder that
-    // holds no save, so the system's image shows.
+    // holds no ICON0.PNG, as the user's save does, so the system's image shows.
     const std::string withIcon = RowTable(file, "csu_save_1");
     CHECK(withIcon.find("<Pair key=\"Ps3SaveData:Common.title\"><String>Alpha</String>") !=
           std::string::npos);
@@ -2364,16 +2586,17 @@ TEST(XmbSavesToChooseFromAreListedForAllAndPerGameInEverySort)
           std::string::npos);
     CHECK(RowTable(file, "csu_save_0")
               .find("<Pair key=\"Ps3SaveData:Common.dirPath\">"
-                    "<String>/dev_hdd0/xmlhost/game_plugin</String>") != std::string::npos);
+                    "<String>/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb</String>") !=
+          std::string::npos);
     // The XMB's own lists never have the class: there it would open the system's options menu.
     for (const XmbFile &listed : lists.files)
     {
-        CHECK(listed.name.rfind("csu_select_", 0) == 0 ||
+        CHECK(listed.name.rfind("SELECT_", 0) == 0 ||
               listed.content.find(selectClass) == std::string::npos);
     }
     // Signed out there are no saves to choose from.
-    const XmbLists signedOut = MakeXmbLists(kXmbPlace, false, true, "", {}, kNewestByTitle);
-    CHECK(ListFile(signedOut, XmbSelectView(XmbSort::DateNewest) + ".xml").find("<Item ") ==
+    const XmbLists signedOut = MakeXmbLists(kSignedOutPlace, false, true, "", {}, kNewestByTitle);
+    CHECK(ListFile(signedOut, XmbSelectFile(XmbSort::DateNewest)).find("<Item ") ==
           std::string::npos);
 }
 
@@ -2390,31 +2613,25 @@ TEST(XmbSavesToChooseFromLeaveOutNamesNoSaveFolderCanHave)
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", games, kNewestByTitle);
     for (const XmbSort sort : kAllSorts)
     {
-        for (const char *titleId : {"", "BLES00001"})
-        {
-            const std::string file = ListFile(lists, XmbSelectView(sort, titleId) + ".xml");
-            CHECK(file.find("Odd") == std::string::npos);
-            CHECK(file.find("<String>BLES00001-A</String>") != std::string::npos);
-        }
+        const std::string file = ListFile(lists, XmbSelectFile(sort));
+        CHECK(file.find("Odd") == std::string::npos);
+        CHECK(file.find("<String>BLES00001-A</String>") != std::string::npos);
     }
-    // Nor does a game's ID that no save folder name starts with name a file.
+    // Nor does a game's ID that no save folder name starts with name a view.
     games.push_back(XmbGame{"Odd game", "../SYS", {ListedSave("../SYSTEM", "Odd", "Odd", false)}});
     const XmbLists withOddGame = MakeXmbLists(kXmbPlace, true, true, "", games, kNewestByTitle);
-    for (const auto &listed : withOddGame.files)
-    {
-        CHECK(listed.name.find('/') == std::string::npos);
-    }
+    CHECK(ListFile(withOddGame, XmbSelectFile(XmbSort::Title)).find("../SYS") == std::string::npos);
     // The XMB's own lists still show them, as before.
     bool shown = false;
     for (const auto &listed : lists.files)
     {
-        shown = shown || (listed.name.rfind("csu_select_", 0) != 0 &&
+        shown = shown || (listed.name.rfind("SELECT_", 0) != 0 &&
                           listed.content.find("BLES00001-lower") != std::string::npos);
     }
     CHECK(shown);
 }
 
-TEST(XmbSavesToChooseFromOfALargeLibraryAreSmallFilesAView)
+TEST(XmbSavesToChooseFromOfALargeLibraryAreAFileASort)
 {
     std::vector<XmbGame> games;
     for (int g = 0; g < 100; ++g)
@@ -2432,18 +2649,21 @@ TEST(XmbSavesToChooseFromOfALargeLibraryAreSmallFilesAView)
         games.push_back(game);
     }
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", games, kNewestByTitle);
-    const std::string all = ListFile(lists, XmbSelectView(XmbSort::DateNewest) + ".xml");
-    // 2000 saves: the view of all is one file the plugin reads alone, a part at a time.
+    const std::string file = ListFile(lists, XmbSelectFile(XmbSort::DateNewest));
+    // 2000 saves, in the view of all and once more in their games' views: the plugin reads the
+    // file a line at a time, and only the lines of the view it shows.
     std::size_t rows = 0;
-    for (std::size_t at = all.find("<Item "); at != std::string::npos;
-         at = all.find("<Item ", at + 1))
+    for (std::size_t at = file.find("<Item "); at != std::string::npos;
+         at = file.find("<Item ", at + 1))
     {
         ++rows;
     }
-    CHECK_EQUAL(std::size_t(2000), rows);
-    CHECK(all.size() < 1024 * 1024);
+    CHECK_EQUAL(std::size_t(4000), rows);
+    CHECK(file.size() < 2 * 1024 * 1024);
     // A game's view holds that game's saves only.
-    const std::string one = ListFile(lists, XmbSelectView(XmbSort::Title, "BLES00042") + ".xml");
+    const std::string titled = ListFile(lists, XmbSelectFile(XmbSort::Title));
+    const std::size_t start = titled.find("<View id=\"csu_select_t_BLES00042\">");
+    const std::string one = titled.substr(start, titled.find("</View>", start) - start);
     CHECK(one.find("BLES00042-SLOT19") != std::string::npos);
     CHECK(one.find("BLES00041-") == std::string::npos && one.size() < 16 * 1024);
 }
@@ -2451,29 +2671,27 @@ TEST(XmbSavesToChooseFromOfALargeLibraryAreSmallFilesAView)
 TEST(XmbFilesOfOlderListsAreStaleAndNoOthers)
 {
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", SortableGames(), kNewestByTitle);
-    std::vector<std::string> present{"csu_select_d.xml", "csu_select_d_GONE00001.xml",
-                                     "csu_select_o.xml",
-                                     XmbSelectView(XmbSort::Title, "BLES00001") + ".xml"};
+    std::vector<std::string> present{"SELECT_O.XML"};
     // The views of the sorts the lists offered before: oldest first and by size.
-    for (const char *old : {"csu_m_ot.xml", "csu_m_sa.xml", "csu_sa_oa.xml", "csu_sa_st.xml",
-                            "csu_ga_ot.xml", "csu_ga_st.xml"})
+    for (const char *old :
+         {"M_OT.XML", "M_SA.XML", "SA_OA.XML", "SA_ST.XML", "GA_OT.XML", "GA_ST.XML"})
     {
         present.push_back(old);
     }
-    // Every file of these lists stays, and so does anything not of the lists' naming.
+    // Every file of these lists stays, and so does anything not of the lists' naming: the user's
+    // sign-in and sync state among them, in the user's save.
     for (const XmbFile &file : lists.files)
     {
         present.push_back(file.name);
     }
-    for (const char *other : {"csu_m_ot.txt", "csu_m_", "csu_mine.xml", "csu_saves.xml.bak",
-                              "notes.xml", "xmb_view.txt"})
+    for (const char *other : {"M_OT.TXT", "M_", "MINE.XML", "SAVES.BAK", "NOTES.XML", "CONFIG.DAT",
+                              "STATE.DAT", "ICON0.PNG", "PARAM.SFO"})
     {
         present.push_back(other);
     }
     CHECK(StaleXmbFiles(present, lists) ==
-          (std::vector<std::string>{"csu_select_d_GONE00001.xml", "csu_select_o.xml",
-                                    "csu_m_ot.xml", "csu_m_sa.xml", "csu_sa_oa.xml",
-                                    "csu_sa_st.xml", "csu_ga_ot.xml", "csu_ga_st.xml"}));
+          (std::vector<std::string>{"SELECT_O.XML", "M_OT.XML", "M_SA.XML", "SA_OA.XML",
+                                    "SA_ST.XML", "GA_OT.XML", "GA_ST.XML"}));
 }
 
 TEST(XmbGamesAreFoldersByTitleWithTheirSavesInEverySort)
@@ -2482,8 +2700,8 @@ TEST(XmbGamesAreFoldersByTitleWithTheirSavesInEverySort)
     const std::string byTitle =
         ListFile(lists, XmbSavesVariant(XmbView{XmbSort::Title, XmbGroup::ByTitle}));
     CHECK(SaveKeyOrder(byTitle).empty());
-    CHECK(byTitle.find("csu_ga_tt.xml#csu_game_0_view") != std::string::npos);
-    CHECK(byTitle.find("csu_ga_tt.xml#csu_game_1_view") != std::string::npos);
+    CHECK(byTitle.find("GA_TT.XML#csu_game_0_view") != std::string::npos);
+    CHECK(byTitle.find("GA_TT.XML#csu_game_1_view") != std::string::npos);
     CHECK(byTitle.find("<String>Alpha</String>") < byTitle.find("<String>beta</String>"));
     // Within a game the saves go by the sort; its saves share the title, so they go by subtitle.
     const auto alpha = [&lists](XmbSort sort)
@@ -2511,7 +2729,8 @@ TEST(XmbListsOwnFilesHoldTheChosenViewAndOpenEachOther)
                          xmbGamesFile),
                 ListFile(other, xmbSavesFile));
     CHECK_EQUAL(ListFile(other, XmbGamesVariant(XmbSort::Title)), ListFile(other, xmbGamesFile));
-    CHECK(ListFile(other, xmbFolderFile).find(std::string(xmbMenuFile) + "#") != std::string::npos);
+    CHECK(XmbFolderFile(kXmbPlace, CSU_CURRENT_DIR).find(std::string(xmbMenuFile) + "#") !=
+          std::string::npos);
 }
 
 TEST(XmbRowsIndexTellsTheTextsOfEachRow)
@@ -2578,7 +2797,7 @@ TEST(XmbLocalStorageIsTheSystemsSavedDataUtilityUnderItsOwnTitle)
     // When the rows cannot run too, as it runs no script; signed out it is not listed.
     CHECK(menu.find("key=\"csu_local\" attr=\"csu_local\"/>") != std::string::npos);
     const std::string signedOut =
-        ListFile(MakeXmbLists(kXmbPlace, false, true, "", {}, kNewestByTitle), xmbMenuFile);
+        ListFile(MakeXmbLists(kSignedOutPlace, false, true, "", {}, kNewestByTitle), xmbMenuFile);
     CHECK(signedOut.find("csu_local") == std::string::npos);
 }
 
@@ -2690,10 +2909,8 @@ TEST(SaveThatCannotBeMadeThisUsersIsDownloadedAsItIsAndIsNamed)
     Setup setup;
     setup.console.MakeDirectories(kSavedata);
     StoreForeignSave(setup, kDamaged);
-    SyncState state(setup.console.Scratch() + "/state.json",
-                    setup.console.Scratch() + "/state.backup");
-    state.Load();
-    Sync sync(setup.cloud, state, setup.console, setup.registry, setup.display, setup.clock,
+    KeptState kept(setup.console);
+    Sync sync(setup.cloud, kept.state, setup.console, setup.registry, setup.display, setup.clock,
               setup.rootId, kSavedata, setup.console.Scratch(), &kHere);
     CHECK(sync.Run());
     CHECK(sync.NotResigned() == std::vector<std::string>{kForeignSave});
@@ -3183,8 +3400,7 @@ TEST(XmbCopyToThisUserIsADownloadWithItsBase)
                  CopyPlace{kSavedata, nullptr, &setup.registry, false}, display, &copied);
     CHECK(copied && HasCopy(other, kSavedata, "BLUS00002-AUTO", "data-2"));
     const SaveBase *base = browsing.state.Find("BLUS00002-AUTO");
-    CHECK(base != nullptr && base->fileId == setup.ArchiveId("BLUS00002-AUTO") &&
-          !base->downloading);
+    CHECK(base != nullptr && base->fileId == setup.ArchiveId("BLUS00002-AUTO"));
     CHECK(browsing.browser.Status("BLUS00002-AUTO") == SaveStatus::Same);
 }
 
@@ -3199,10 +3415,10 @@ TEST(XmbCopyToThisUserThatFailsHalfwayLeavesNothingAndCanBeDoneAgain)
     Browsing browsing(setup, other);
     const std::string folder = std::string(kSavedata) + "/BLES00001-SAVE";
     const CopyPlace here{kSavedata, nullptr, &setup.registry, false};
-    // The disk fails after the first file of the save.
-    other.FailWritesIn(folder, 1);
+    // The disk fails after the first file of the save, which is written in the work directory.
+    other.FailWritesIn(other.Scratch(), 1);
     CHECK(browsing.browser.Copy("BLES00001-SAVE", here) == Copied::Failed);
-    CHECK(!other.Exists(folder));
+    CHECK(!other.Exists(folder) && other.List(other.Scratch()).empty());
     CHECK(browsing.state.Find("BLES00001-SAVE") == nullptr && setup.registry.folders.empty());
     // Nothing of it refuses the next copy.
     other.FailWritesIn(std::string(), 0);
@@ -3811,4 +4027,53 @@ TEST(XmbDeleteOfSeveralStopsOnTheBackButtonWithoutAQuestion)
     CHECK(changed && stop.closed && stop.questions.empty());
     CHECK(notice.text.empty() && notice.system.empty());
     CHECK(setup.ArchiveId("BLES00001-SAVE").empty() && !setup.ArchiveId("BLUS00002-AUTO").empty());
+}
+
+TEST(TheAppsOwnSaveIsNeverSyncedNorUploadedFromAUsbDevice)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    const std::string own = std::string(kSavedata) + "/" CSU_USER_SAVE_FOLDER;
+    setup.console.Put(own + "/PARAM.SFO", MakeSfo("Cloud Save Utility"), kWritten);
+    setup.console.Put(own + "/CONFIG.DAT", "sign-in", kWritten);
+    PutUsbSave(setup.console, kUsbSaves, CSU_USER_SAVE_FOLDER, "usb");
+    CHECK(SaveScanner(setup.console, kSavedata).Names() ==
+          (std::vector<std::string>{"BLES00001-SAVE", "BLUS00002-AUTO"}));
+    CHECK(SaveScanner(setup.console, kUsbSaves).Names().empty());
+    CHECK(setup.Run());
+    CHECK(setup.ArchiveId(CSU_USER_SAVE_FOLDER).empty());
+    CHECK(!setup.ArchiveId("BLES00001-SAVE").empty());
+}
+
+TEST(AnActionForTheAppsOwnSaveIsRefused)
+{
+    XmbBatch batch;
+    for (const char *first :
+         {"delete", "upload", "upload:usb:000", "copy:user:00000002", "copy:usb:000"})
+    {
+        CHECK(ReadXmbBatch(std::string(first) + "\nBLES00001-SAVE", batch));
+        CHECK(!ReadXmbBatch(std::string(first) + "\n" CSU_USER_SAVE_FOLDER, batch));
+        CHECK(!ReadXmbBatch(std::string(first) + "\nBLES00001-SAVE\n" CSU_USER_SAVE_FOLDER, batch));
+    }
+}
+
+TEST(AnArchiveInTheCloudOfTheAppsOwnSavesNameIsNoSaveOfAnyList)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    setup.Run();
+    // An archive of the app's own save's name, which no Cloud Save Utility uploads.
+    TestCloudItem item = setup.cloud.Items().at(setup.ArchiveId("BLES00001-SAVE"));
+    item.title = CSU_USER_SAVE_FOLDER ".tar";
+    setup.cloud.Store(item);
+    TestConsole other;
+    const std::string own = std::string(kSavedata) + "/" CSU_USER_SAVE_FOLDER;
+    other.Put(own + "/CONFIG.DAT", "sign-in", kWritten);
+    CHECK(setup.Run(other, kSavedata));
+    CHECK(other.List(own) == std::vector<std::string>{"CONFIG.DAT"});
+    CHECK_EQUAL(std::string("sign-in"), other.Content(own + "/CONFIG.DAT"));
+    CHECK(other.Exists(kSave));
+    Browsing browsing(setup, other);
+    CHECK(!browsing.browser.Has(CSU_USER_SAVE_FOLDER));
+    CHECK(browsing.browser.Has("BLES00001-SAVE"));
 }

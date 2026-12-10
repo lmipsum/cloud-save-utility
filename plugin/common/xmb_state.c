@@ -18,7 +18,7 @@
 
 #include "explore_menu_look.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 #include "csu_text.h"
 #include "paf.h"

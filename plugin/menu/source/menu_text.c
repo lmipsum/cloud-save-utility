@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "paf.h"
 #include "utf8.h"
 #include "vsh_plugins.h"

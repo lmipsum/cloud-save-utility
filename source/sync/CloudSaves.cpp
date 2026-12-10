@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/CloudSaves.h"
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 #include "sync/Tar.h"
+#include "save_folder_name.h"
 
 #include <algorithm>
 #include <stdlib.h>
@@ -23,8 +24,9 @@ const char kArchiveSuffix[] = ".tar";
 const std::size_t kArchiveSuffixLength = sizeof kArchiveSuffix - 1;
 
 /**
- * The save an archive title names; empty when the title is not a save archive, or names a folder
- * that would not stay in the savedata directory.
+ * The save an archive title names; empty when the title is not a save archive, names a folder that
+ * would not stay in the savedata directory, or names the app's own save
+ * (save_folder_is_app_save()), which goes nowhere through the cloud.
  */
 std::string SaveName(const std::string &title)
 {
@@ -35,7 +37,9 @@ std::string SaveName(const std::string &title)
         return std::string();
     }
     const std::string name = title.substr(0, title.size() - kArchiveSuffixLength);
-    return IsArchivableName(name) ? name : std::string();
+    return IsArchivableName(name) && !save_folder_is_app_save(name.data(), name.size())
+               ? name
+               : std::string();
 }
 /** Whether a listed file carries the cloud-only mark. */
 bool IsMarkedCloudOnly(const Json &file)

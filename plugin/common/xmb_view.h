@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How the XMB lists the saves in the cloud, as the user chose it in the save menu: two letters in
-// the app's folder, the sort's and the group's, as the app's ParseXmbView reads them.
+// the app's game data (CSU_VIEW_FILE), the sort's and the group's, as the app's ParseXmbView reads
+// them.
 
 #ifndef CSU_XMB_VIEW_H
 #define CSU_XMB_VIEW_H
@@ -28,6 +29,15 @@ int xmb_view_is_sort(char letter);
 
 /** Whether a letter is one of a group's. */
 int xmb_view_is_group(char letter);
+
+/**
+ * A view's letter as a list file's name has it: in capitals, as every name of the user's save's
+ * files is (csu_paths.h). Any other byte stays as it is.
+ */
+char xmb_view_file_letter(char letter);
+
+/** A list file name's letter as a view has it (xmb_view_file_letter()). */
+char xmb_view_letter_of_file(char letter);
 
 /**
  * The view the user chose last; newest first by title, as the app has it, when none is kept. A

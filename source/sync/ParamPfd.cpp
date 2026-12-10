@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/ParamPfd.h"
 
+#include "console_names.h"
+
 #include <mbedtls/aes.h>
 #include <mbedtls/md.h>
 
@@ -221,7 +223,7 @@ bool Sign(std::string &pfd, const std::string &key)
 /** Where PARAM.SFO's entry is; 0 when the PFD has none. */
 std::size_t SfoEntry(const std::string &pfd)
 {
-    const std::string sfoName = "PARAM.SFO";
+    const std::string sfoName = CONSOLE_PARAM_SFO_FILE;
     std::uint64_t entry = ReadBigEndian(pfd, kBucketsOffset + Bucket(sfoName) * 8);
     for (std::uint64_t steps = 0; entry < kReserved && steps < kReserved; ++steps)
     {

@@ -176,28 +176,39 @@ TEST(TheViewsUnloadIsSeenFromItsAskUntilItsHandlerClearsIt)
     CHECK(!before && asked && !launcher_state_view_unloading(&state));
 }
 
-TEST(TheUninstallIsSeenOnlyAfterTheLauncherWasThereAndThenMissedThreeLooksInARow)
+TEST(TheUninstallIsSeenOnlyAfterTheAppsFolderWasThereAndThenMissedThreeLooksInARow)
 {
     uninstall_watch watch = {0, 0, 0};
-    // Not there from the start: the launcher was never installed, nothing to see.
+    // Not there from the start: the app's folder was never seen, nothing to see.
     for (int look = 0; look < 5; ++look)
     {
-        CHECK_EQUAL(0, uninstall_watch_step(&watch, 0));
+        CHECK_EQUAL(0, uninstall_watch_step(&watch, 0, 0));
     }
-    CHECK_EQUAL(0, uninstall_watch_step(&watch, 1));
+    CHECK_EQUAL(0, uninstall_watch_step(&watch, 1, 0));
     // A look that fails now and then is no uninstall.
-    CHECK_EQUAL(0, uninstall_watch_step(&watch, 0));
-    CHECK_EQUAL(0, uninstall_watch_step(&watch, 0));
-    CHECK_EQUAL(0, uninstall_watch_step(&watch, 1));
-    CHECK_EQUAL(0, uninstall_watch_step(&watch, 0));
-    CHECK_EQUAL(0, uninstall_watch_step(&watch, 0));
-    CHECK_EQUAL(1, uninstall_watch_step(&watch, 0));
+    CHECK_EQUAL(0, uninstall_watch_step(&watch, 0, 0));
+    CHECK_EQUAL(0, uninstall_watch_step(&watch, 0, 0));
+    CHECK_EQUAL(0, uninstall_watch_step(&watch, 1, 0));
+    CHECK_EQUAL(0, uninstall_watch_step(&watch, 0, 0));
+    CHECK_EQUAL(0, uninstall_watch_step(&watch, 0, 0));
+    CHECK_EQUAL(1, uninstall_watch_step(&watch, 0, 0));
     // Once seen, it stays so, even should a new install come back.
-    CHECK_EQUAL(1, uninstall_watch_step(&watch, 1));
+    CHECK_EQUAL(1, uninstall_watch_step(&watch, 1, 0));
     for (int look = 0; look < 300; ++look)
     {
-        CHECK_EQUAL(1, uninstall_watch_step(&watch, 0));
+        CHECK_EQUAL(1, uninstall_watch_step(&watch, 0, 0));
     }
+}
+
+TEST(TheUninstallsRequestIsSeenAtOnceAndStaysSeen)
+{
+    uninstall_watch watch = {0, 0, 0};
+    CHECK_EQUAL(0, uninstall_watch_step(&watch, 1, 0));
+
+    const int uninstalled = uninstall_watch_step(&watch, 1, 1);
+
+    CHECK_EQUAL(1, uninstalled);
+    CHECK_EQUAL(1, uninstall_watch_step(&watch, 1, 0));
 }
 
 TEST(ACancelHintCallUnderWayHoldsTheTeardownsLastStep)

@@ -17,7 +17,7 @@
 
 #include "button_hints.h"
 #include "launcher_state.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "paf.h"
 
 #define DIALOG_VIEW "msgdialog_plugin"

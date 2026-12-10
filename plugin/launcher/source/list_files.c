@@ -20,15 +20,84 @@ static const list_names kLists[] = {
 
 #define LISTS (sizeof kLists / sizeof kLists[0])
 
+/** Whether a letter of a file's name is a view's letter in capitals, of a kind (xmb_view.h). */
+static int is_file_letter(char letter, int (*of_kind)(char))
+{
+    return letter == xmb_view_file_letter(letter) && of_kind(xmb_view_letter_of_file(letter));
+}
+
 /** Whether a name is one of a list's variants: its stem, a view's letters, the suffix. */
 static int is_variant(const char *name, size_t length, const char *stem)
 {
     const size_t stem_length = csu_text_length(stem);
     const size_t suffix_length = sizeof CSU_LIST_SUFFIX - 1;
     return length == stem_length + 2 + suffix_length &&
-           csu_text_equals_n(name, stem_length, stem) && xmb_view_is_sort(name[stem_length]) &&
-           xmb_view_is_group(name[stem_length + 1]) &&
+           csu_text_equals_n(name, stem_length, stem) &&
+           is_file_letter(name[stem_length], xmb_view_is_sort) &&
+           is_file_letter(name[stem_length + 1], xmb_view_is_group) &&
            csu_text_equals_n(name + stem_length + 2, suffix_length, CSU_LIST_SUFFIX);
+}
+
+/** Whether a text starts with a user's list folder: the home, the user's digits, the save. */
+static int is_user_folder(const char *folder)
+{
+    static const char kHome[] = CSU_USER_HOME_DIR;
+    static const char kSave[] = CSU_USER_SAVE_IN_HOME;
+    size_t at = sizeof kHome - 1;
+    if (!csu_text_starts_with(folder, kHome, NULL))
+    {
+        return 0;
+    }
+    for (size_t digit = 0; digit < CSU_USER_DIGITS; ++digit, ++at)
+    {
+        if (folder[at] < '0' || folder[at] > '9')
+        {
+            return 0;
+        }
+    }
+    return csu_text_starts_with(folder + at, kSave, NULL);
+}
+
+size_t list_file_folder(const char *url)
+{
+    size_t at = 0;
+    if (!csu_text_starts_with(url, CSU_XMB_URL_HOST, &at))
+    {
+        return 0;
+    }
+    const char *folder = url + at;
+    const int listed = csu_text_starts_with(folder, CSU_SIGNED_OUT_DIR, NULL) ||
+                       csu_text_starts_with(folder, CSU_CURRENT_DIR, NULL) ||
+                       is_user_folder(folder);
+    return listed ? at + CSU_LIST_FOLDER_LENGTH : 0;
+}
+
+size_t list_file_path(const char *url, const char *name, char *path, size_t room)
+{
+    const size_t folder_end = list_file_folder(url);
+    const size_t host = sizeof CSU_XMB_URL_HOST - 1;
+    if (folder_end == 0 || room <= CSU_LIST_FOLDER_LENGTH)
+    {
+        return 0;
+    }
+    for (size_t i = host; i < folder_end; ++i)
+    {
+        path[i - host] = url[i];
+    }
+    path[CSU_LIST_FOLDER_LENGTH] = '\0';
+    const size_t length = csu_text_append(path, CSU_LIST_FOLDER_LENGTH, room, name);
+    return length == CSU_LIST_FOLDER_LENGTH + csu_text_length(name) ? length : 0;
+}
+
+size_t list_file_rows_path(const char *url, char *rows, size_t room)
+{
+    return list_file_path(url, CSU_ROWS_FILE_NAME, rows, room);
+}
+
+int list_file_is_apps(const char *url)
+{
+    static const char kFolderRow[] = CSU_XMB_URL_HOST CSU_FOLDER_LIST_PATH;
+    return csu_text_starts_with(url, kFolderRow, NULL) || list_file_folder(url) != 0;
 }
 
 enum list_file list_file_in_url(const char *url, size_t *name_at, size_t *name_length)
@@ -45,6 +114,11 @@ enum list_file list_file_in_url(const char *url, size_t *name_at, size_t *name_l
     }
     *name_at = start;
     *name_length = end - start;
+    // A file of a list folder itself, not of a folder in it.
+    if (list_file_folder(url) != start)
+    {
+        return LIST_FILE_NONE;
+    }
     for (size_t i = 0; i < LISTS; ++i)
     {
         if (csu_text_equals_n(url + start, end - start, kLists[i].file_name) ||
@@ -64,8 +138,8 @@ xmb_view list_file_view(const char *name, size_t length)
         if (is_variant(name, length, kLists[i].variant_stem))
         {
             const size_t letters = csu_text_length(kLists[i].variant_stem);
-            view.sort = name[letters];
-            view.group = name[letters + 1];
+            view.sort = xmb_view_letter_of_file(name[letters]);
+            view.group = xmb_view_letter_of_file(name[letters + 1]);
         }
     }
     return view;
@@ -78,7 +152,8 @@ size_t list_file_variant(enum list_file file, xmb_view view, char *name)
         if (kLists[i].file == file)
         {
             const char group = file == LIST_FILE_GAMES ? XMB_VIEW_BY_TITLE : view.group;
-            const char letters[] = {view.sort, group, '\0'};
+            const char letters[] = {xmb_view_file_letter(view.sort), xmb_view_file_letter(group),
+                                    '\0'};
             size_t length = csu_text_append(name, 0, LIST_FILE_NAME_BYTES, kLists[i].variant_stem);
             length = csu_text_append(name, length, LIST_FILE_NAME_BYTES, letters);
             return csu_text_append(name, length, LIST_FILE_NAME_BYTES, CSU_LIST_SUFFIX);

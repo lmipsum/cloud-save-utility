@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The module the launcher maps idle_plugin to when webMAN MOD does not run with its proxy
-// (proxy_map_rule.h), so that the XMB's rows start the app without it. The XMB loads idle_plugin
-// for a row whose module_name names it and hands it the row's module_action; webMAN's own proxy
-// does the same and passes the action to webMAN, which runs the row's script. This one runs the
-// app's scripts itself (xmb_script.h), and the launcher does the rest, as it does for webMAN's.
+// The module the launcher maps idle_plugin to on the app's lists, and elsewhere when webMAN MOD is
+// not there with its proxy (proxy_map_rule.h), so that the XMB's rows start the app without it.
+// The XMB loads idle_plugin for a row whose module_name names it and hands it the row's
+// module_action; webMAN's own proxy does the same and passes the action to webMAN, which runs the
+// row's script. This one runs the app's scripts itself (xmb_script.h), and the launcher does the
+// rest, as it does for webMAN's.
 // Any other action is a row of webMAN's: it goes on to webMAN's proxy, which the launcher keeps
-// loaded meanwhile (proxy_forward_rule.h).
+// loaded meanwhile once webMAN left its slot (proxy_forward_rule.h); beside webMAN in its slot,
+// the place is webMAN's own wherever its rows are.
 //
 // It registers itself the way webMAN's proxy and the system's plugins do: module_start hands paf
 // the module's interface 1, {init, start, stop, exit}; init hands the view its ACT0 interface,

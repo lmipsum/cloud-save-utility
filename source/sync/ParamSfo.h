@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "console_names.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
 
 /** A save's PARAM.SFO, which names the game the save belongs to and whose the save is. */
-const char paramSfoName[] = "PARAM.SFO";
+const char paramSfoName[] = CONSOLE_PARAM_SFO_FILE;
 /** The bytes of a console's open PSID, and of a PSN account id. */
 const std::size_t kPsidSize = 16;
 const std::size_t kAccountIdSize = 16;

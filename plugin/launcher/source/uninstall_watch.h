@@ -1,32 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// How the launcher's thread tells that the app's uninstall removed the installed launcher, which
-// starts its teardown (launcher_teardown.h): the launcher that runs stays in memory.
+// How the launcher's thread tells that the app was uninstalled, which starts its teardown
+// (launcher_teardown.h): the app's uninstall asked (CSU_UNINSTALL_REQUEST), or the app's folder,
+// the launcher's file in it, was deleted. The launcher that runs stays in memory.
 
 #ifndef CSU_UNINSTALL_WATCH_H
 #define CSU_UNINSTALL_WATCH_H
 
 #include <stdint.h>
 
-/** The installed launcher's look-outs, for the app's uninstall. */
+/** The app's folder's look-outs, for the app's uninstall. */
 typedef struct
 {
-    /** Whether the installed launcher was there once. */
-    uint8_t seen_installed;
+    /** Whether the app's folder was there once. */
+    uint8_t seen_app;
     /** The looks in a row that missed it since. */
     uint8_t missing_rounds;
-    /** Whether the uninstall removed it; it stays so. */
+    /** Whether the app was uninstalled; it stays so. */
     uint8_t uninstalled;
 } uninstall_watch;
 
-/** The installed launcher missing for so many looks in a row means the app's uninstall removed
- * it: one look that fails, as under heavy disk use, does not. */
+/** The app's folder missing for so many looks in a row means the app was deleted: one look that
+ * fails, as under heavy disk use, does not. */
 #define UNINSTALL_MISSING_ROUNDS 3
 
 /**
- * One look at the installed launcher.
- * @param installed whether it is there now
- * @return whether the app's uninstall removed it, now or before
+ * One look at the app's folder and the uninstall's request.
+ * @param app_present whether the folder is there now
+ * @param uninstall_requested whether the request is there now
+ * @return whether the app was uninstalled, now or before
  */
-int uninstall_watch_step(uninstall_watch *watch, int installed);
+int uninstall_watch_step(uninstall_watch *watch, int app_present, int uninstall_requested);
 
 #endif

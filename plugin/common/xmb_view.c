@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "xmb_view.h"
 
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 
 // The file's two letters, and room for a line end the app allows after them.
@@ -31,6 +31,16 @@ int xmb_view_is_sort(char letter)
 int xmb_view_is_group(char letter)
 {
     return letter_in(letter, XMB_VIEW_GROUP_LETTERS);
+}
+
+char xmb_view_file_letter(char letter)
+{
+    return letter >= 'a' && letter <= 'z' ? (char)(letter - 'a' + 'A') : letter;
+}
+
+char xmb_view_letter_of_file(char letter)
+{
+    return letter >= 'A' && letter <= 'Z' ? (char)(letter - 'A' + 'a') : letter;
 }
 
 xmb_view xmb_view_read(void)

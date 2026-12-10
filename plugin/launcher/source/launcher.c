@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The XMB's rows start Cloud Save Utility through this VSH plugin, the way its own icon starts it;
-// without webMAN MOD to run their scripts, it puts the app's proxy in their way (proxy_map_rule.h),
-// with webMAN's proxy beside it for webMAN's own rows (proxy_forward_rule.h).
+// it puts the app's proxy in their way, on the app's lists always and elsewhere without webMAN MOD
+// to run their scripts (proxy_map_rule.h), with webMAN's proxy beside it for webMAN's own rows
+// once webMAN left its slot (proxy_forward_rule.h).
 // The app's results show through it too, as the XMB's notifications, and the saves it downloaded
 // are registered through it in the system's saved data list; its copy and delete bars get the
 // system's "Cancel" from it. And Triangle on one of the app's rows with options opens the save
@@ -36,14 +37,17 @@
 #include "launcher_flag_rule.h"
 #include "launcher_state.h"
 #include "launcher_teardown.h"
+#include "loaded_stamp.h"
 #include "uninstall_watch.h"
 #include "menu_recovery.h"
 #include "menu_view.h"
 #include "notices.h"
 #include "csu_log.h"
 #include "csu_file.h"
+#include "current_lists.h"
 #include "game_front.h"
-#include "plugin_paths.h"
+#include "login_hook.h"
+#include "csu_plugin_paths.h"
 #include "pad.h"
 #include "proxy_forward.h"
 #include "proxy_map.h"
@@ -54,6 +58,7 @@
 #include "sdu_hook.h"
 #include "vsh_types.h"
 #include "vsh_plugins.h"
+#include "user_lists.h"
 
 // Triangle is polled about 30 times a second, so a short press is not missed; the request files
 // are looked at every ninth poll, about every 0.3 s.
@@ -141,6 +146,9 @@ static void forget_stale_files(void)
     cellFsUnlink(CSU_DIALOG_OPEN);
     // A query's address from before the console started; no worker of it runs now.
     cellFsUnlink(CSU_QUERY_OPEN);
+    // A request left by an uninstall whose launcher never took it would tear this launcher down
+    // unasked.
+    cellFsUnlink(CSU_UNINSTALL_REQUEST);
     batch_flow_forget();
 }
 
@@ -164,8 +172,8 @@ typedef struct
     /** The results taken but not shown yet. */
     char notices[NOTICES_BYTES];
     uint64_t taken;
-    /** Whether idle_plugin is mapped to the app's proxy (proxy_map_rule.h). */
-    int proxy_mapped;
+    /** idle_plugin's place: the app's proxy in it or not (proxy_map_rule.h). */
+    proxy_place proxy;
     /** Where webMAN's proxy is as the launcher's view (proxy_forward_rule.h). */
     enum proxy_forward_state forward;
 } watch_context;
@@ -179,8 +187,11 @@ static void serve_round(watch_context *watch)
 {
     launcher_state *state = watch->state;
     const int webman_proxy_there = csu_file_exists(WEBMAN_PROXY_SPRX);
-    proxy_map_update(&watch->proxy_mapped, webman_proxy_there);
-    proxy_forward_update(state, watch->proxy_mapped && webman_proxy_there, &watch->forward);
+    proxy_map_update(&watch->proxy, webman_proxy_there);
+    proxy_forward_update(
+        state,
+        proxy_map_forwards(watch->proxy.mapped, watch->proxy.webman_in_slot, webman_proxy_there),
+        &watch->forward);
     sdu_hook_round(watch->hook, 0);
     // The view's unload is asked for before the app a menu row asked for starts.
     const int released = menu_view_take_release(state);
@@ -242,17 +253,22 @@ static void serve_round(watch_context *watch)
  * release, the recovery request and Triangle; keeps the selection page's rows up, and frees its
  * batch once it ended; keeps the save rows' info panel's timer and the Saved Data Utility hook's
  * timer armed. Once the module's stop asks, or the app is uninstalled, it tears all down
- * (launcher_teardown.h) and deletes the states it keeps.
+ * (launcher_teardown.h) and deletes the states it keeps; uninstalled, CSU_TMP_DIR goes whole.
  * @param flag the launcher's event flag, whose stop it looks at
  * @param state the launcher's state, which it frees as it ends
  */
 static void watch(launcher_flag flag, launcher_state *state)
 {
     forget_stale_files();
+    // Without the note the app offers a restart each time it starts.
+    if (!loaded_stamp_note())
+    {
+        csu_log("launcher's file not noted");
+    }
     watch_context context;
     context.state = state;
     context.taken = 0;
-    context.proxy_mapped = 0;
+    context.proxy = (proxy_place){0};
     context.forward = PROXY_FORWARD_NONE;
     // The app's register request, and one taken whose batch a shutdown cut short, are kept: their
     // saves are still to be registered.
@@ -275,8 +291,13 @@ static void watch(launcher_flag flag, launcher_state *state)
     {
         csu_log("saved data utility hook not made");
     }
-    // The app's uninstall removes the installed launcher; the launcher that runs stays in memory.
-    uninstall_watch installed = {0, 0, 0};
+    // Logins from now on map the folder row's lists themselves; the one that brought the XMB up,
+    // an automatic one at the console's start too, came before the hook, so its user's are mapped
+    // here. The XMB reads them only as the row opens. Where no login is followed, the signed-out
+    // lists are mapped, so that no user ever gets another's.
+    const int followed = login_hook_install();
+    current_lists_follow(followed ? user_lists_current_user() : 0);
+    uninstall_watch app_watch = {0, 0, 0};
     int tearing_down = 0;
     launcher_teardown teardown;
     game_front_watch front;
@@ -301,13 +322,16 @@ static void watch(launcher_flag flag, launcher_state *state)
             sysUsleep(kQuietRoundMicroseconds);
             continue;
         }
-        const int uninstalled =
-            uninstall_watch_step(&installed, csu_file_exists(CSU_LAUNCHER_INSTALLED));
+        const int uninstalled = uninstall_watch_step(&app_watch, csu_file_exists(CSU_APP_ROOT),
+                                                     csu_file_exists(CSU_UNINSTALL_REQUEST));
         if (!tearing_down && (stop || uninstalled))
         {
             csu_log(stop ? "stop: tearing down" : "uninstalled: tearing down");
             launcher_state_begin_teardown(state);
-            proxy_map_release(&context.proxy_mapped);
+            proxy_map_release(&context.proxy);
+            // No user is followed any more: the folder opens empty rather than another user's.
+            login_hook_remove();
+            current_lists_forget();
             launcher_teardown_start(&teardown, (uint64_t)sysGetSystemTime());
             tearing_down = 1;
         }
@@ -329,14 +353,25 @@ static void watch(launcher_flag flag, launcher_state *state)
     batch_flow_free_ended();
     batch_flow_free_ended();
     cellFsUnlink(CSU_PAD_STATE);
+    // The uninstall's request is done with, and no launcher runs any more.
+    cellFsUnlink(CSU_UNINSTALL_REQUEST);
+    cellFsUnlink(CSU_LAUNCHER_LOADED);
     // Nothing reads the state any more: the handlers ran, and none is handed after the teardown.
     cellFsUnlink(CSU_LAUNCHER_STATE);
+    // The app gone, nothing of its stays: neither the folder nor what the plugins left in it. A
+    // stop keeps it, with the register request the next start of the console still takes.
+    if (app_watch.uninstalled)
+    {
+        csu_remove_directory(CSU_TMP_DIR);
+    }
     launcher_state_forget(state);
     vsh_delete(state);
 }
 
 /**
  * Waits until the XMB is up and the disk can be written, as Cobra starts the module before both.
+ * Nothing else is called meanwhile: Cobra loads the module as the hard disk mounts, before the
+ * VSH's users are set up.
  * @return 0 when the stop asked meanwhile
  */
 static int wait_for_vsh(launcher_flag flag)
@@ -394,6 +429,9 @@ static void run(void *argument)
     const launcher_flag flag = (launcher_flag)(uintptr_t)argument;
     if (wait_for_vsh(flag))
     {
+        // Every file the plugins leave each other is in the app's folder, which the disk can take
+        // only now; without it the state's write fails, and the launcher does nothing.
+        csu_make_directory(CSU_TMP_DIR);
         // lv2's thread ids are taken to fit in 32 bits (launcher_flag_rule.h): seen here.
         csu_log_value("launcher runs, thread",
                       (uint32_t)(launcher_flag_pattern(flag) & LAUNCHER_FLAG_THREAD_BITS));

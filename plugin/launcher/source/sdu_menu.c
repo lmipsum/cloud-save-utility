@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 #include "destination.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 #include "row_record.h"
 

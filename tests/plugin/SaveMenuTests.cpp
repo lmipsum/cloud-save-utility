@@ -12,7 +12,7 @@ extern "C"
 #include "db_field.h"
 #include "destination.h"
 #include "made_rows.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "row_time.h"
 #include "save_batch.h"
 #include "vsh_types.h"
@@ -91,7 +91,7 @@ TEST(AUsbDevicesRootIsItsFolderByItsThreeDigits)
 TEST(TheViewThePluginKeepsIsReadBackAsItWasKept)
 {
     const ConsoleFiles files;
-    std::filesystem::create_directories(files.root + CSU_APP_DIR);
+    std::filesystem::create_directories(files.root + CSU_DATA_DIR);
     CHECK(xmb_view_write(xmb_view{'t', 'a'}));
 
     const xmb_view read = xmb_view_read();
@@ -111,7 +111,7 @@ TEST(NoViewKeptIsReadAsNewestFirstInAFolderPerGame)
 TEST(AViewLetterOfNoneOfItsSetGivesWayToTheSetsFirstAndTheOtherStays)
 {
     const ConsoleFiles files;
-    std::filesystem::create_directories(files.root + CSU_APP_DIR);
+    std::filesystem::create_directories(files.root + CSU_DATA_DIR);
     files.Put(CSU_VIEW_FILE, "xa");
 
     const xmb_view read = xmb_view_read();
@@ -273,4 +273,22 @@ TEST(DatabaseFieldsAreTextsWithOrWithoutTheirNulAndSizesOfEightBytes)
     kilobytes = 7;
     CHECK(!db_field_kilobytes(huge, 8, &kilobytes) && kilobytes == 7);
     CHECK(!db_field_kilobytes(size, 4, &kilobytes) && !db_field_kilobytes(nullptr, 8, &kilobytes));
+}
+
+TEST(AViewsLettersGoIntoAListFilesNameInCapitalsAndComeBackAsTheyWere)
+{
+    for (const char letter : std::string(XMB_VIEW_SORT_LETTERS XMB_VIEW_GROUP_LETTERS))
+    {
+        const char inName = xmb_view_file_letter(letter);
+        CHECK(inName >= 'A' && inName <= 'Z');
+        CHECK_EQUAL(letter, xmb_view_letter_of_file(inName));
+    }
+    // Any other byte stays as it is, so a name's other bytes are never taken for a view's letter.
+    for (const char other : {'-', '_', '0', '.', '\0'})
+    {
+        CHECK_EQUAL(other, xmb_view_file_letter(other));
+        CHECK_EQUAL(other, xmb_view_letter_of_file(other));
+    }
+    CHECK_EQUAL('d', xmb_view_letter_of_file('D'));
+    CHECK_EQUAL('Z', xmb_view_file_letter('z'));
 }

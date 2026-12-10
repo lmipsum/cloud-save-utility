@@ -8,7 +8,7 @@
 #include "explore_command_wait.h"
 #include "explore_query.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 #include "csu_text.h"
 #include "save_folder_name.h"
@@ -28,7 +28,6 @@
 #define REFUSALS_MAX 3
 // The only folders registered: /dev_hdd0/home/<user, 8 digits>/savedata/<save name>, the folders
 // the app downloads into, so the command never names another place.
-#define FOLDER_HOME "/dev_hdd0/home/"
 #define FOLDER_USER_DIGITS 8
 #define FOLDER_SAVEDATA "/savedata/"
 #define COMMAND_START "metagen_sync directory "
@@ -66,7 +65,7 @@ static int take_text(const char *line, uint32_t length, uint32_t *at, const char
 static int folder_valid(const char *line, uint32_t length)
 {
     uint32_t at = 0;
-    if (!take_text(line, length, &at, FOLDER_HOME))
+    if (!take_text(line, length, &at, CSU_USER_HOME_DIR))
     {
         return 0;
     }

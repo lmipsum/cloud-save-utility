@@ -21,7 +21,7 @@
 
 #include "layout_metric.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "paf.h"
 #include "save_batch.h"
 #include "vsh_types.h"

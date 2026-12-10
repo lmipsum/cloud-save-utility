@@ -19,7 +19,8 @@
 #include "list_page.h"
 #include "menu_text.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 #include "paf.h"
 #include "local_saves.h"
@@ -33,10 +34,9 @@
 #include "utf8.h"
 #include "widget_look.h"
 #include "xmb_list.h"
-#include "xsetting.h"
+#include "user_lists.h"
 
 // A view's file holds that view alone, which its URI still names.
-#define SELECT_URI_HOST "xmb://localhost"
 #define SELECT_URI_VIEW "#"
 // ps3_savedata_plugin's selection list has row focus callbacks (0x21ab8 in, 0x21930 out), with
 // which explore_plugin leaves the focused row's look to it:
@@ -367,11 +367,11 @@ static int set_list_address(batch_flow *flow)
     }
     char file[SAVE_BATCH_VIEW_FILE_BYTES];
     const size_t file_length = save_batch_view_file(flow->select_view, file, sizeof file);
-    size_t length = csu_text_append(flow->uri, 0, sizeof flow->uri, SELECT_URI_HOST);
+    size_t length = csu_text_append(flow->uri, 0, sizeof flow->uri, CSU_XMB_URL_HOST);
     length = csu_text_append(flow->uri, length, sizeof flow->uri, file);
     length = csu_text_append(flow->uri, length, sizeof flow->uri, SELECT_URI_VIEW);
     length = csu_text_append(flow->uri, length, sizeof flow->uri, flow->select_view);
-    const size_t whole = csu_text_length(SELECT_URI_HOST) + file_length +
+    const size_t whole = csu_text_length(CSU_XMB_URL_HOST) + file_length +
                          csu_text_length(SELECT_URI_VIEW) + csu_text_length(flow->select_view);
     return file_length > 0 && length == whole;
 }
@@ -412,7 +412,7 @@ int select_page_open(batch_flow *flow)
         !upload_query_is_group(flow->source_query) && flow->query == NULL &&
         !flow->saves->query_known)
     {
-        flow->query = save_query_start(xsetting_users()->GetCurrentUserNumber());
+        flow->query = save_query_start(user_lists_current_user());
     }
     return 1;
 }

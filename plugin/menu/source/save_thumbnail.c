@@ -19,11 +19,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "console_names.h"
 #include "destination_user.h"
 #include "flow_images.h"
 #include "image_surface.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 #include "csu_text.h"
 #include "paf.h"
@@ -47,7 +48,6 @@
 #define ITEM_OBJECT_FLAGS 0x10008
 #define PAGE_ITEM_STYLE_VALUE 7
 #define PAGE_ITEM_FLOAT_STYLE_VALUE 0x924
-#define ICON_FILE "/ICON0.PNG"
 #define PATH_BYTES 128
 #define STACK_BASE "thumb_info_base"
 #define STACK_PLANE_BYTES 0x290
@@ -118,7 +118,7 @@ static void *destination_icon(const destination *where, const char *name, void *
 {
     char path[PATH_BYTES];
     const size_t length = destination_save_folder(where, name, path, sizeof path);
-    csu_text_append(path, length, sizeof path, ICON_FILE);
+    csu_text_append(path, length, sizeof path, "/" CONSOLE_ICON_FILE);
     return length > 0 && csu_file_exists(path) ? image_surface_load(path, heap, pool) : NULL;
 }
 

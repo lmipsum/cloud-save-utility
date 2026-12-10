@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "sync/UserSave.h"
+
 #include <map>
 #include <string>
 #include <vector>
@@ -17,32 +19,26 @@ struct SaveBase
     std::string md5;
     /** LocalSave::fingerprint of the save folder then. */
     std::string fingerprint;
-    /**
-     * True while the archive's files are being written into the save folder: a run that ends
-     * before they all are leaves it set, and the next run downloads the save again.
-     */
-    bool downloading;
 };
 
 /**
  * The base of every save: what it was like when the console and the cloud last held the same.
- * A change since then, on either side, is what the sync acts on. Saved in full after every
- * change, with a backup. For the app thread only.
+ * A change since then, on either side, is what the sync acts on. The state is kept in the user's
+ * save. A change is kept in memory until Save() writes the whole state, once a sync or an action
+ * ends: a run that ends before leaves the state of before, and the next sync finds out again what
+ * changed since. For the app thread only.
  */
 class SyncState
 {
   public:
-    /**
-     * @param file where the state is kept
-     * @param backup the copy every save writes next to it
-     */
-    SyncState(const std::string &file, const std::string &backup);
+    /** @param save the user's save, loaded, where the state is kept */
+    explicit SyncState(UserSave &save);
     SyncState(const SyncState &) = delete;
     SyncState &operator=(const SyncState &) = delete;
 
     /**
-     * Reads the state, or its backup.
-     * @return false when neither file holds a state; there are then no bases
+     * Reads the state from the user's save.
+     * @return false when the save holds no state; there are then no bases
      */
     bool Load();
 
@@ -54,16 +50,18 @@ class SyncState
      * @return the base; null when the save has none
      */
     const SaveBase *Find(const std::string &name) const;
-    /** Sets the base of a save and saves the state. */
+    /** Sets the base of a save in memory; Save() keeps it. */
     void Record(const std::string &name, const SaveBase &base);
-    /** Drops the base of a save and saves the state. */
+    /** Drops the base of a save in memory; Save() keeps that. */
     void Forget(const std::string &name);
+    /**
+     * Writes the state into the user's save, committing every change staged in the save with it
+     * (UserSave::Commit()).
+     * @return false when the save could not be written
+     */
+    bool Save() const;
 
   private:
-    /** Writes the state and its backup. */
-    void Save() const;
-
-    std::string m_file;
-    std::string m_backup;
+    UserSave &m_save;
     std::map<std::string, SaveBase> m_bases;
 };

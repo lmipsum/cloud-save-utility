@@ -3,9 +3,9 @@
 
 #include "auth/AuthorizedSend.h"
 #include "auth/GoogleDeviceAuth.h"
-#include "app/DebugLog.h"
-#include "app/Files.h"
+#include "console/Files.h"
 #include "drive/TrashAnswer.h"
+#include "log/DebugLog.h"
 
 #include <cstddef>
 #include <memory>
