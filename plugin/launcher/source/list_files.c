@@ -66,8 +66,9 @@ size_t list_file_folder(const char *url)
         return 0;
     }
     const char *folder = url + at;
-    const int listed =
-        csu_text_starts_with(folder, CSU_SIGNED_OUT_DIR, NULL) || is_user_folder(folder);
+    const int listed = csu_text_starts_with(folder, CSU_SIGNED_OUT_DIR, NULL) ||
+                       csu_text_starts_with(folder, CSU_CURRENT_DIR, NULL) ||
+                       is_user_folder(folder);
     return listed ? at + CSU_LIST_DIR_LENGTH : 0;
 }
 

@@ -85,8 +85,8 @@
 
 // The XMB's lists of the app. The app's folder row in the Game column is a list file of its own in
 // the game data, which the system's category_game.xml line names: its list file, the view it opens
-// and its key, which make the list's address (CSU_FOLDER_LIST). Its folder opens the logged-in
-// user's lists, which the app and the launcher point it at (plugin/launcher folder_owner.h).
+// and its key, which make the list's address (CSU_FOLDER_LIST). Its folder opens the menu in
+// CSU_CURRENT_DIR, which Cobra maps to the logged-in user's lists or to the signed-out ones.
 #define CSU_LIST_DIR CSU_XMB_DIR "lists/"
 // How the XMB's address of a local list file starts, before the file's path.
 #define CSU_XMB_URL_HOST "xmb://localhost"
@@ -94,27 +94,31 @@
 #define CSU_FOLDER_VIEW "csu_folder_view"
 #define CSU_FOLDER_KEY "csu_folder"
 #define CSU_FOLDER_LIST_PATH CSU_LIST_DIR CSU_FOLDER_LIST_FILE
-// Where the launcher writes the folder row's file before it takes the file's place, so that the
-// file is never found cut short.
-#define CSU_FOLDER_LIST_NEXT_PATH CSU_LIST_DIR "csu_folder.tmp"
 #define CSU_FOLDER_LIST CSU_FOLDER_LIST_PATH "#" CSU_FOLDER_VIEW "." CSU_FOLDER_KEY
 // A user's own lists are in the user's saved data of the app's, a save the system's save API alone
 // writes: in /dev_hdd0/home/<user's 8 digits>/savedata/CSUT00001-DATA/, with the user's sign-in
-// and sync state. A user signed out sees the shared signed-out menu in the game data. Both folders'
-// paths are as long, so that the folder file can name either one in its place.
+// and sync state. A user without lists sees the shared signed-out menu in the game data. The
+// folder row opens CSU_CURRENT_DIR, a folder that is no folder on the disk: Cobra maps it to the
+// logged-in user's lists or to the signed-out ones (plugin/launcher current_lists.h), as the app
+// writes the lists and as a user logs in. Every list folder's path is as long.
 #define CSU_USER_HOME_DIR "/dev_hdd0/home/"
 #define CSU_USER_DIGITS 8
 #define CSU_USER_SAVE_FOLDER CSU_APP_FOLDER "-DATA"
 #define CSU_USER_SAVE_IN_HOME "/savedata/" CSU_USER_SAVE_FOLDER "/"
 #define CSU_SIGNED_OUT_DIR CSU_XMB_DIR "signout/"
+#define CSU_CURRENT_DIR CSU_XMB_DIR "current/"
 #define CSU_LIST_DIR_LENGTH                                                                        \
     (sizeof CSU_USER_HOME_DIR - 1 + CSU_USER_DIGITS + sizeof CSU_USER_SAVE_IN_HOME - 1)
 #ifdef __cplusplus
 static_assert(sizeof CSU_SIGNED_OUT_DIR - 1 == CSU_LIST_DIR_LENGTH,
               "the signed-out folder is not as long as a user's");
+static_assert(sizeof CSU_CURRENT_DIR - 1 == CSU_LIST_DIR_LENGTH,
+              "the logged-in user's folder is not as long as a user's");
 #else
 _Static_assert(sizeof CSU_SIGNED_OUT_DIR - 1 == CSU_LIST_DIR_LENGTH,
                "the signed-out folder is not as long as a user's");
+_Static_assert(sizeof CSU_CURRENT_DIR - 1 == CSU_LIST_DIR_LENGTH,
+               "the logged-in user's folder is not as long as a user's");
 #endif
 // The list files, named as the save API names a save's files (8.3, capitals, digits, '-' and '_'):
 // a file a view, named by its stem, the view's sort letter and group letter in capitals:

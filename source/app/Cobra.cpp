@@ -2,6 +2,7 @@
 #include "app/Cobra.h"
 
 #include "app/DebugLog.h"
+#include "csu_paths.h"
 
 #include <ppu-lv2.h>
 #include <stdint.h>
@@ -12,6 +13,8 @@ namespace
 // Cobra answers on syscall 8; asked for its version, it fails on a console without it.
 const u64 kCobraSyscall = 8;
 const u64 kCobraVersion = 0x7000;
+// Cobra's syscall 35 maps a path to another for the whole system, as webMAN MOD maps its files.
+const u64 kCobraMapPath = 35;
 // sys_sm_shutdown, asked to restart, as webMAN MOD's installer restarts the console.
 const u64 kSyscallSmShutdown = 379;
 const u64 kRestart = 0x8201;
@@ -27,6 +30,14 @@ s32 CobraVersion(u32 *version)
     return_to_user_prog(s32);
 }
 
+/** Maps a path to another; negative without Cobra. */
+s32 MapPath(const char *path, const char *target)
+{
+    lv2syscall2(kCobraMapPath, static_cast<u64>(reinterpret_cast<uintptr_t>(path)),
+                static_cast<u64>(reinterpret_cast<uintptr_t>(target)));
+    return_to_user_prog(s32);
+}
+
 /** Asks the system to shut down in the given way; it answers only when it refuses. */
 s32 Shutdown(u64 action)
 {
@@ -39,6 +50,17 @@ bool CobraRuns()
 {
     u32 version = 0;
     return CobraVersion(&version) >= 0;
+}
+
+bool MapCurrentLists(const std::string &directory)
+{
+    const s32 mapped = MapPath(CSU_CURRENT_DIR, directory.c_str());
+    if (mapped != 0)
+    {
+        debugPrintf("MapCurrentLists: %s not mapped: %x\n", directory.c_str(),
+                    static_cast<unsigned int>(mapped));
+    }
+    return mapped == 0;
 }
 
 void RestartConsole()

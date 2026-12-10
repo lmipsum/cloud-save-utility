@@ -2693,7 +2693,8 @@ TEST(XmbListsOwnFilesHoldTheChosenViewAndOpenEachOther)
                          xmbGamesFile),
                 ListFile(other, xmbSavesFile));
     CHECK_EQUAL(ListFile(other, XmbGamesVariant(XmbSort::Title)), ListFile(other, xmbGamesFile));
-    CHECK(XmbFolderFile(kXmbPlace).find(std::string(xmbMenuFile) + "#") != std::string::npos);
+    CHECK(XmbFolderFile(kXmbPlace, CSU_CURRENT_DIR).find(std::string(xmbMenuFile) + "#") !=
+          std::string::npos);
 }
 
 TEST(XmbRowsIndexTellsTheTextsOfEachRow)
@@ -4130,23 +4131,24 @@ TEST(SignedOutListsAndTheFolderRowsFileGoToTheGameData)
     const std::string menu = console.Content(kSignedOutPlace.directory + xmbMenuFile);
     CHECK(menu.find("msg_signin") != std::string::npos);
     CHECK(menu.find("msg_signout") == std::string::npos);
-    // Every list folder's path is as long, so the launcher points the folder row's file at
-    // another in place.
+    // Every list folder's path is as long, as the launcher plugin knows list folders by it.
     CHECK_EQUAL(kXmbPlace.directory.size(), kSignedOutPlace.directory.size());
     CHECK_EQUAL(std::size_t(CSU_LIST_DIR_LENGTH), kSignedOutPlace.directory.size());
-    CHECK(WriteXmbFolder(console, kSignedOutPlace));
+    CHECK(WriteXmbFolder(console, kSignedOutPlace, CSU_CURRENT_DIR));
     const std::string folder = console.Content(kXmbPlace.sharedDirectory + xmbFolderFile);
-    CHECK(folder.find("src=\"xmb://localhost/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/signout/"
+    // The folder opens the menu where Cobra maps the logged-in user's lists or the signed-out ones.
+    CHECK(folder.find("src=\"xmb://localhost/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/current/"
                       "MENU.XML#csu_menu_view\"") != std::string::npos);
     CHECK(folder.find("<String>Cloud Save Utility</String>") != std::string::npos);
     CHECK(TableHasIcon(folder, "csu_folder", kXmbPlace.folderIcon));
     // The account shows under the sign-out row: the folder row tells none.
     CHECK(folder.find("<Pair key=\"info") == std::string::npos);
-    CHECK(XmbFolderFile(kXmbPlace).find("src=\"xmb://localhost/dev_hdd0/home/00000001/savedata/"
-                                        "CSUT00001-DATA/MENU.XML#csu_menu_view\"") !=
-          std::string::npos);
-    CHECK_EQUAL(Replaced(XmbFolderFile(kXmbPlace), kXmbPlace.directory, kSignedOutPlace.directory),
-                folder);
+    // The same file for every set of lists: the map tells which.
+    CHECK_EQUAL(XmbFolderFile(kXmbPlace, CSU_CURRENT_DIR), folder);
+    // Without Cobra, the set's own folder.
+    CHECK(XmbFolderFile(kXmbPlace, kSignedOutPlace.directory)
+              .find("src=\"xmb://localhost/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/signout/"
+                    "MENU.XML#csu_menu_view\"") != std::string::npos);
 }
 
 TEST(EveryRunWritesEveryRowsScriptAndDeletesOnlyOthers)

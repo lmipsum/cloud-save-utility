@@ -7,6 +7,7 @@
 #include <sys/lv2_syscall.h>
 #include <sys/socket.h>
 
+#include "cobra_map.h"
 #include "csu_file.h"
 #include "csu_log.h"
 #include "csu_paths.h"
@@ -16,9 +17,6 @@
 #include "sys_net.h"
 #include "webman_proxy.h"
 
-// Cobra's syscall 35 maps a path to another for the whole system, and a NULL target maps it back,
-// as webMAN MOD maps idle_plugin to its proxy.
-#define SYSCALL_MAP_PATH 35
 #define IDLE_PLUGIN "/dev_flash/vsh/module/idle_plugin.sprx"
 // Cobra's syscall 8 with PS3MAPI's opcode names the VSH plugin in a slot.
 #define SYSCALL_COBRA 8
@@ -95,7 +93,7 @@ static enum user_place user_place_now(void)
 /** Maps idle_plugin to a module, or back to the system's with NULL. */
 static void map_idle_plugin(const char *module)
 {
-    lv2syscall2(SYSCALL_MAP_PATH, (uint64_t)(uintptr_t)IDLE_PLUGIN, (uint64_t)(uintptr_t)module);
+    cobra_map_path(IDLE_PLUGIN, module);
 }
 
 /** Does a step of proxy_map_rule.h. */

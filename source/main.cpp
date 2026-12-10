@@ -290,18 +290,33 @@ Notice signIn(UserSave &save, Config &config)
 }
 
 /**
+ * Has the XMB's folder row open a set of lists: through the folder Cobra maps to it, or without
+ * Cobra, the set's own folder, which then stays as it is through later logins.
+ * @param storage the console's hard disk
+ * @param directory the set's folder: the user's save, or the signed-out lists
+ */
+void openListsInFolder(LocalStorage &storage, const std::string &directory)
+{
+    WriteXmbFolder(storage, signedOutPlace,
+                   MapCurrentLists(directory) ? std::string(CSU_CURRENT_DIR) : directory);
+}
+
+/**
  * Forgets the user's sign-in, so that the user may sign in again, with another account too
  * (ForgetSignIn()).
+ * @param storage the console's hard disk
  * @param save the user's save, where the sign-in is kept
  * @param config the user's values, which drop the sign-in
  * @return what came of it, as the user is told it
  */
-Notice signOut(UserSave &save, Config &config)
+Notice signOut(LocalStorage &storage, UserSave &save, Config &config)
 {
     if (!ForgetSignIn(save, config))
     {
         return Problem(localFileMessage);
     }
+    // The user's lists are gone: the folder row opens the signed-out ones, even if the user quits.
+    openListsInFolder(storage, signedOutPlace.directory);
     googleAuth.SetRefreshToken(std::string());
     return Result("Signed out.", "{system_plugin:msg_signed_out}");
 }
@@ -462,19 +477,20 @@ void refreshXmb(ConsoleStorage &storage, UserSave &save, const XmbPlace &userPla
     WriteXmbLists(storage, signedOutPlace,
                   MakeXmbLists(signedOutPlace, false, rowsRun, std::string(), {}, chosen));
     WriteXmbScripts(storage, signedOutPlace);
-    // The folder row never opens lists that are not there, nor a folder of the user's the launcher
-    // cannot point it away from in place (plugin/launcher folder_owner.h).
+    // The folder row opens the user's lists only once they are written, and only from a folder the
+    // launcher plugin knows for a list folder: it knows them by their length (list_files.h).
     const bool userLists =
         signedIn && WriteUserXmbLists(save, MakeXmbLists(userPlace, true, rowsRun, freeSpace, games,
                                                          chosen, account));
-    const bool swappable = userPlace.directory.size() == CSU_LIST_DIR_LENGTH;
-    if (!swappable)
+    const bool listFolder = userPlace.directory.size() == CSU_LIST_DIR_LENGTH;
+    if (!listFolder)
     {
         debugPrintf("refreshXmb: %s is no list folder's length; the folder opens the signed-out "
                     "lists\n",
                     userPlace.directory.c_str());
     }
-    WriteXmbFolder(storage, userLists && swappable ? userPlace : signedOutPlace);
+    openListsInFolder(storage,
+                      userLists && listFolder ? userPlace.directory : signedOutPlace.directory);
     debugPrintf("refreshXmb: the lists took %ld s\n",
                 static_cast<long>(systemClock.Seconds() - started));
 }
@@ -551,7 +567,7 @@ Notice runXmbAction(ConsoleStorage &storage, UserSave &save, const std::string &
     }
     if (action == xmbSignOut)
     {
-        return signOut(save, config);
+        return signOut(storage, save, config);
     }
     if (action == xmbSync)
     {

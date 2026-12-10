@@ -90,10 +90,11 @@ bool WriteXmbScripts(LocalStorage &storage, const XmbPlace &place)
     return written;
 }
 
-bool WriteXmbFolder(LocalStorage &storage, const XmbPlace &place)
+bool WriteXmbFolder(LocalStorage &storage, const XmbPlace &place, const std::string &listsDirectory)
 {
     MakeDirectories(storage, place.sharedDirectory);
-    const bool written = storage.Write(place.sharedDirectory + xmbFolderFile, XmbFolderFile(place));
+    const bool written =
+        storage.Write(place.sharedDirectory + xmbFolderFile, XmbFolderFile(place, listsDirectory));
     if (!written)
     {
         debugPrintf("WriteXmbFolder: the folder's list cannot be written\n");

@@ -43,9 +43,9 @@
 #include "notices.h"
 #include "csu_log.h"
 #include "csu_file.h"
-#include "csu_text.h"
-#include "folder_owner.h"
+#include "current_lists.h"
 #include "game_front.h"
+#include "login_hook.h"
 #include "plugin_paths.h"
 #include "pad.h"
 #include "proxy_forward.h"
@@ -55,21 +55,13 @@
 #include "row_panel.h"
 #include "save_register.h"
 #include "sdu_hook.h"
-#include "user_lists.h"
 #include "vsh_types.h"
 #include "vsh_plugins.h"
 #include "xsetting.h"
 
-// Room for the folder row's own list file, which the app keeps far shorter.
-#define FOLDER_FILE_BYTES 1024
-
 // Triangle is polled about 30 times a second, so a short press is not missed; the request files
 // are looked at every ninth poll, about every 0.3 s.
 static const unsigned int kPadPollMicroseconds = 33333;
-// While explore_plugin is not loaded, as between a user's logout and the next login, the user is
-// looked at this often: explore_plugin reads the folder row's file about 1.5 s after it loads
-// again, by then for the user who logged in (measured on RPCS3).
-static const unsigned int kUserPollMicroseconds = 10000;
 static const int kPadPollsPerRound = 9;
 // While another game is in front, the thread looks as often as it polls otherwise.
 static const unsigned int kQuietRoundMicroseconds = 300000;
@@ -183,109 +175,16 @@ typedef struct
     proxy_place proxy;
     /** Where webMAN's proxy is as the launcher's view (proxy_forward_rule.h). */
     enum proxy_forward_state forward;
-    /** What the folder row's file was last pointed for (follow_user). */
-    folder_owner_seen folder;
 } watch_context;
 
 /**
- * Reads the folder row's own list file whole. A run that ended between taking the file away and
- * putting its next one in place (replace_folder_file) left only the next one, which is whole: it
- * takes the file's place first.
- * @param text receives the file, NUL-ended; FOLDER_FILE_BYTES
- * @return 0 when it cannot be read, or may not have fit
- */
-static int read_folder_file(char *text)
-{
-    if (!csu_file_exists(CSU_FOLDER_LIST_PATH) && csu_file_exists(CSU_FOLDER_LIST_NEXT_PATH))
-    {
-        cellFsRename(CSU_FOLDER_LIST_NEXT_PATH, CSU_FOLDER_LIST_PATH);
-    }
-    const int64_t read = csu_read_file(CSU_FOLDER_LIST_PATH, text, FOLDER_FILE_BYTES);
-    return read > 0 && read < FOLDER_FILE_BYTES - 1;
-}
-
-/**
- * Replaces the folder row's own list file without its ever being found cut short: the text is
- * written whole beside it first, then takes its place.
- * @return 1 when the file is the text
- */
-static int replace_folder_file(const char *text)
-{
-    if (!csu_write_file(CSU_FOLDER_LIST_NEXT_PATH, text))
-    {
-        csu_remove_file(CSU_FOLDER_LIST_NEXT_PATH);
-        return 0;
-    }
-    // lv2 may refuse to rename over a file; then the file goes first.
-    return cellFsRename(CSU_FOLDER_LIST_NEXT_PATH, CSU_FOLDER_LIST_PATH) == 0 ||
-           (cellFsUnlink(CSU_FOLDER_LIST_PATH) == 0 &&
-            cellFsRename(CSU_FOLDER_LIST_NEXT_PATH, CSU_FOLDER_LIST_PATH) == 0);
-}
-
-/**
- * Points the folder row's own list file at the logged-in user's lists, or at the signed-out ones
- * when the user has none (folder_owner.h), once the user or the user's menu is another than at the
- * last look; a look costs one stat of the menu's file. The file is written only when that changes
- * it, and only once the disk can be written. What is not done, as before the app's first run, is
- * looked at again at the next look.
- * @param seen what the file was last pointed for, which it updates once the file is pointed
- */
-static void follow_user(folder_owner_seen *seen)
-{
-    const int32_t user = xsetting_users()->GetCurrentUserNumber();
-    char folder[USER_LISTS_DIR_BYTES] = "";
-    char menu[USER_LISTS_DIR_BYTES - 1 + sizeof CSU_MENU_LIST_FILE];
-    int has_menu = 0;
-    if (user_lists_directory_of(user, folder))
-    {
-        const size_t length = csu_text_append(menu, 0, sizeof menu, folder);
-        csu_text_append(menu, length, sizeof menu, CSU_MENU_LIST_FILE);
-        has_menu = csu_file_exists(menu);
-    }
-    if (!folder_owner_changed(seen, user, has_menu))
-    {
-        return;
-    }
-    char text[FOLDER_FILE_BYTES];
-    CellFsStat disk;
-    if (!read_folder_file(text) ||
-        (folder_owner_point(text, folder, has_menu) &&
-         (cellFsStat(kDiskProbe, &disk) != 0 || !replace_folder_file(text))))
-    {
-        return;
-    }
-    seen->user = user;
-    seen->has_menu = has_menu;
-}
-
-/**
- * Waits a while, and while explore_plugin is not loaded follows the user meanwhile
- * (kUserPollMicroseconds).
- */
-static void wait_following_user(watch_context *watch, unsigned int microseconds)
-{
-    if (View_Find(VSH_EXPLORE_PLUGIN) != 0)
-    {
-        sysUsleep(microseconds);
-        return;
-    }
-    for (unsigned int waited = 0; waited < microseconds; waited += kUserPollMicroseconds)
-    {
-        follow_user(&watch->folder);
-        const unsigned int left = microseconds - waited;
-        sysUsleep(left < kUserPollMicroseconds ? left : kUserPollMicroseconds);
-    }
-}
-
-/**
- * One round of serving the XMB: the folder row's file for the logged-in user, the proxy the rows
- * run through, the rows' requests, the app's results and downloaded saves, the save menu's release
- * and recovery, the timers' rounds and Triangle, which it polls for the rest of the round.
+ * One round of serving the XMB: the proxy the rows run through, the rows' requests, the app's
+ * results and downloaded saves, the save menu's release and recovery, the timers' rounds and
+ * Triangle, which it polls for the rest of the round.
  */
 static void serve_round(watch_context *watch)
 {
     launcher_state *state = watch->state;
-    follow_user(&watch->folder);
     const int webman_proxy_there = csu_file_exists(WEBMAN_PROXY_SPRX);
     proxy_map_update(&watch->proxy, webman_proxy_there);
     proxy_forward_update(state, watch->proxy.mapped && webman_proxy_there, &watch->forward);
@@ -341,7 +240,7 @@ static void serve_round(watch_context *watch)
         {
             item_menu_open_for_focused_item(state);
         }
-        wait_following_user(watch, kPadPollMicroseconds);
+        sysUsleep(kPadPollMicroseconds);
     }
 }
 
@@ -353,9 +252,8 @@ static void serve_round(watch_context *watch)
  * (launcher_teardown.h) and deletes the states it keeps.
  * @param flag the launcher's event flag, whose stop it looks at
  * @param state the launcher's state, which it frees as it ends
- * @param seen what the folder row's file was last pointed for (follow_user)
  */
-static void watch(launcher_flag flag, launcher_state *state, folder_owner_seen seen)
+static void watch(launcher_flag flag, launcher_state *state)
 {
     forget_stale_files();
     // Without the note the app offers a restart each time it starts.
@@ -368,7 +266,6 @@ static void watch(launcher_flag flag, launcher_state *state, folder_owner_seen s
     context.taken = 0;
     context.proxy = (proxy_place){0};
     context.forward = PROXY_FORWARD_NONE;
-    context.folder = seen;
     // The app's register request, and one taken whose batch a shutdown cut short, are kept: their
     // saves are still to be registered.
     save_register_init(&context.registry);
@@ -390,6 +287,12 @@ static void watch(launcher_flag flag, launcher_state *state, folder_owner_seen s
     {
         csu_log("saved data utility hook not made");
     }
+    // Logins from now on map the folder row's lists themselves; the one that brought the XMB up,
+    // an automatic one at the console's start too, came before the hook, so its user's are mapped
+    // here. The XMB reads them only as the row opens. Where no login is followed, the signed-out
+    // lists are mapped, so that no user ever gets another's.
+    const int followed = login_hook_install();
+    current_lists_follow(followed ? xsetting_users()->GetCurrentUserNumber() : 0);
     uninstall_watch app_watch = {0, 0, 0};
     int tearing_down = 0;
     launcher_teardown teardown;
@@ -422,6 +325,9 @@ static void watch(launcher_flag flag, launcher_state *state, folder_owner_seen s
             csu_log(stop ? "stop: tearing down" : "uninstalled: tearing down");
             launcher_state_begin_teardown(state);
             proxy_map_release(&context.proxy);
+            // No user is followed any more: the folder opens empty rather than another user's.
+            login_hook_remove();
+            current_lists_forget();
             launcher_teardown_start(&teardown, (uint64_t)sysGetSystemTime());
             tearing_down = 1;
         }
@@ -454,12 +360,11 @@ static void watch(launcher_flag flag, launcher_state *state, folder_owner_seen s
 
 /**
  * Waits until the XMB is up and the disk can be written, as Cobra starts the module before both.
- * Until the XMB is up, as before the user logs in at the console's start, it follows the user
- * (follow_user) every kUserPollMicroseconds.
- * @param seen what the folder row's file was last pointed for, which it updates
+ * Nothing else is called meanwhile: Cobra loads the module as the hard disk mounts, before the
+ * VSH's users are set up.
  * @return 0 when the stop asked meanwhile
  */
-static int wait_for_vsh(launcher_flag flag, folder_owner_seen *seen)
+static int wait_for_vsh(launcher_flag flag)
 {
     for (;;)
     {
@@ -473,12 +378,7 @@ static int wait_for_vsh(launcher_flag flag, folder_owner_seen *seen)
         case LAUNCHER_WAIT_READY:
             return 1;
         default:
-            if (!xmb_up)
-            {
-                follow_user(seen);
-            }
-            launcher_flag_wait_for_stop(flag,
-                                        xmb_up ? kVshWaitMicroseconds : kUserPollMicroseconds);
+            launcher_flag_wait_for_stop(flag, kVshWaitMicroseconds);
             break;
         }
     }
@@ -517,10 +417,7 @@ static launcher_state *make_state(void)
 static void run(void *argument)
 {
     const launcher_flag flag = (launcher_flag)(uintptr_t)argument;
-    // The user's lists are followed from the start: the console starts the launcher before the user
-    // logs in.
-    folder_owner_seen seen = FOLDER_OWNER_NOT_SEEN;
-    if (wait_for_vsh(flag, &seen))
+    if (wait_for_vsh(flag))
     {
         // lv2's thread ids are taken to fit in 32 bits (launcher_flag_rule.h): seen here.
         csu_log_value("launcher runs, thread",
@@ -528,7 +425,7 @@ static void run(void *argument)
         launcher_state *state = make_state();
         if (state != NULL)
         {
-            watch(flag, state, seen);
+            watch(flag, state);
         }
     }
     // Torn down after the app's uninstall, or doing nothing: it waits until the stop, or the

@@ -731,12 +731,12 @@ std::string XmbScriptText(const XmbPlace &place, const XmbScript &script)
            "\ndel " + place.launchRequest + "\nlogfile " + place.launchRequest + "\nlog launch\n";
 }
 
-std::string XmbFolderFile(const XmbPlace &place)
+std::string XmbFolderFile(const XmbPlace &place, const std::string &listsDirectory)
 {
     return Document(
         View(CSU_FOLDER_VIEW,
              Table(CSU_FOLDER_KEY, Pair("icon", place.folderIcon) + Pair("title", kFolderTitle)),
-             FolderItem(CSU_FOLDER_KEY, ViewSource(place.directory, xmbMenuFile, kMenuView))));
+             FolderItem(CSU_FOLDER_KEY, ViewSource(listsDirectory, xmbMenuFile, kMenuView))));
 }
 
 std::string XmbCategoryEntry(const XmbPlace &place)

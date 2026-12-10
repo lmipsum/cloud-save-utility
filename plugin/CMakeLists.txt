@@ -119,7 +119,11 @@ add_executable(csu-launcher
     launcher/source/explore_query.c
     launcher/source/explore_command_wait.c
     launcher/source/list_files.c
-    launcher/source/folder_owner.c
+    launcher/source/cobra_map.c
+    launcher/source/current_lists.c
+    launcher/source/current_lists_rule.c
+    launcher/source/login_hook.c
+    launcher/source/login_hook_entry.S
     launcher/source/list_switch.c
     launcher/source/save_register.c
     launcher/source/content_info.c

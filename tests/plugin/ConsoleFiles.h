@@ -11,7 +11,8 @@
 #include <string>
 
 // The app's lists and the plugins' state files, as the console has them: the logged-in user's
-// lists, those of a user signed out, and the folder row's own file.
+// lists, those of a user signed out, and the folder row's own file. The folder the folder row opens
+// leads to the logged-in user's lists, as Cobra maps it once the user has them.
 #define TEST_USER_LISTS "/dev_hdd0/home/00000001/savedata/" CSU_USER_SAVE_FOLDER "/"
 constexpr char kLists[] = TEST_USER_LISTS;
 constexpr char kRows[] = TEST_USER_LISTS CSU_ROWS_FILE_NAME;
@@ -30,6 +31,9 @@ struct ConsoleFiles
         std::filesystem::create_directories(root + kSignedOutLists);
         std::filesystem::create_directories(root + kSharedLists);
         std::filesystem::create_directories(root + kTmp);
+        const std::string mapped = root + CSU_CURRENT_DIR;
+        std::filesystem::create_directory_symlink(root + kLists,
+                                                  mapped.substr(0, mapped.size() - 1));
         stub_set_user(1);
         stub_fs_set_root(root.c_str());
         stub_fs_set_read_cap(0);

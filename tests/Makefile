@@ -48,7 +48,7 @@ PLUGIN_C	:= common/file_lines.c common/save_batch.c common/row_record.c common/c
 	   common/made_rows.c common/sfo.c common/utf8.c launcher/source/focus_settle.c \
 	   launcher/source/row_index.c \
 	   launcher/source/list_row_key.c launcher/source/list_files.c launcher/source/sdu_menu.c launcher/source/group_icon.c \
-	   launcher/source/folder_owner.c common/user_lists.c \
+	   launcher/source/current_lists_rule.c common/user_lists.c \
 	   launcher/source/launcher_state.c launcher/source/launcher_teardown.c \
 	   launcher/source/uninstall_watch.c launcher/source/loaded_stamp.c \
 	   launcher/source/panel_stop_rule.c \

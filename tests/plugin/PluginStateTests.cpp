@@ -9,9 +9,9 @@
 extern "C"
 {
 #include "batch_ended.h"
+#include "current_lists_rule.h"
 #include "destination.h"
 #include "focus_settle.h"
-#include "folder_owner.h"
 #include "game_front_rule.h"
 #include "group_icon.h"
 #include "heap_address.h"
@@ -1069,48 +1069,16 @@ TEST(TheLauncherKeepsQuietOnlyWhileAnotherGameThanTheAppIsInFront)
     CHECK_EQUAL(int(GAME_FRONT_OTHER), int(game_front_step(&watch, 2, "CSUT000012", app)));
 }
 
-namespace
-{
-/** The folder row's own file, its folder's source in the given list folder. */
-std::string FolderFile(const std::string &folder)
-{
-    return "<XMBML version=\"1.0\">\n\t<View id=\"" CSU_FOLDER_VIEW "\">\n\t\t<Items>\n"
-           "\t\t\t<Query class=\"type:x-xmb/folder-pixmap\" key=\"" CSU_FOLDER_KEY "\" src=\""
-           "xmb://localhost" +
-           folder + CSU_MENU_LIST_FILE "#csu_menu_view\"/>\n\t\t</Items>\n\t</View>\n</XMBML>\n";
-}
-
-/** The folder file pointed as the launcher points it, and whether it changed. */
-std::pair<std::string, int> Pointed(const std::string &folder, const char *user, int hasMenu)
-{
-    std::string text = FolderFile(folder);
-    const int changed = folder_owner_point(&text[0], user, hasMenu);
-    return {text, changed};
-}
-} // namespace
-
 TEST(TheFolderRowOpensTheLoggedInUsersMenuOrTheSignedOutOneWhenTheUserHasNone)
 {
     const std::string own = kLists;
-    const std::string other = "/dev_hdd0/home/00000002/savedata/" CSU_USER_SAVE_FOLDER "/";
-    // Left at another user's lists: the logged-in user's, once they have a menu.
-    CHECK(Pointed(other, own.c_str(), 1) == std::make_pair(FolderFile(own), 1));
-    // A user with no lists gets the signed-out ones, from another user's or their own.
-    CHECK(Pointed(other, own.c_str(), 0) == std::make_pair(FolderFile(CSU_SIGNED_OUT_DIR), 1));
-    CHECK(Pointed(own, own.c_str(), 0) == std::make_pair(FolderFile(CSU_SIGNED_OUT_DIR), 1));
-    // From the signed-out lists to the user's, once the user signed in.
-    CHECK(Pointed(CSU_SIGNED_OUT_DIR, own.c_str(), 1) == std::make_pair(FolderFile(own), 1));
-    // Already right: no write.
-    CHECK(Pointed(own, own.c_str(), 1) == std::make_pair(FolderFile(own), 0));
-    CHECK(Pointed(CSU_SIGNED_OUT_DIR, "", 0) == std::make_pair(FolderFile(CSU_SIGNED_OUT_DIR), 0));
-    // No user known: the signed-out lists.
-    CHECK(Pointed(own, "", 1) == std::make_pair(FolderFile(CSU_SIGNED_OUT_DIR), 1));
-    // A source in no list folder, or no source at all, is left as it is.
-    std::string elsewhere = FolderFile("/dev_hdd0/tmp/");
-    CHECK(!folder_owner_point(&elsewhere[0], own.c_str(), 1) &&
-          elsewhere == FolderFile("/dev_hdd0/tmp/"));
-    std::string none = "<XMBML/>";
-    CHECK(!folder_owner_point(&none[0], own.c_str(), 1) && none == "<XMBML/>");
+    // A user with a menu: their own lists.
+    CHECK_EQUAL(own, std::string(current_lists_target(own.c_str(), 1)));
+    // A user with no lists, as one who never signed in or signed out: the signed-out ones.
+    CHECK_EQUAL(std::string(CSU_SIGNED_OUT_DIR), current_lists_target(own.c_str(), 0));
+    // No user logged in, as while the user selection shows: the signed-out ones.
+    CHECK_EQUAL(std::string(CSU_SIGNED_OUT_DIR), current_lists_target("", 0));
+    CHECK_EQUAL(std::string(CSU_SIGNED_OUT_DIR), current_lists_target("", 1));
 }
 
 TEST(AUsersListFolderIsInTheUsersSaveOfTheApps)
@@ -1142,6 +1110,13 @@ TEST(AListsFolderAndItsFilesAreTheFolderItIsIn)
                 std::string(path, list_file_path(url.c_str(), "ROWS.TXT", path, sizeof path)));
     CHECK_EQUAL(std::size_t(0), list_file_path(url.c_str(), "ROWS.TXT", path, 20));
     CHECK_EQUAL(std::size_t(0), list_file_folder("xmb://localhost/dev_hdd0/tmp/SA_TA.XML#v"));
+    // The folder the folder row opens, which Cobra maps to the user's or the signed-out lists.
+    const std::string mapped =
+        std::string("xmb://localhost") + CSU_CURRENT_DIR + "MENU.XML#csu_menu_view";
+    CHECK_EQUAL(std::string("xmb://localhost").size() + CSU_LIST_DIR_LENGTH,
+                list_file_folder(mapped.c_str()));
+    CHECK_EQUAL(std::string(CSU_CURRENT_DIR) + "ROWS.TXT",
+                std::string(path, list_file_path(mapped.c_str(), "ROWS.TXT", path, sizeof path)));
     CHECK_EQUAL(std::size_t(0),
                 list_file_path("xcb://localhost/query?x", "ROWS.TXT", path, sizeof path));
 }
@@ -1161,20 +1136,4 @@ TEST(TheAppsOwnSaveIsNoneOfTheSavesToChooseFrom)
     }
     CHECK(local_saves_of_save(savedata.c_str(), CSU_USER_SAVE_FOLDER) == nullptr);
     CHECK(files.LeftNothing());
-}
-
-TEST(TheFolderRowsFileIsLookedAtAgainOnceTheUserOrTheUsersMenuChanged)
-{
-    const folder_owner_seen first = FOLDER_OWNER_NOT_SEEN;
-    // Before the first look, any user is new, known or not, with a menu or not.
-    CHECK(folder_owner_changed(&first, 1, 1) && folder_owner_changed(&first, 1, 0) &&
-          folder_owner_changed(&first, 0, 0));
-    const folder_owner_seen seen = {1, 0};
-    CHECK(!folder_owner_changed(&seen, 1, 0));
-    // The user's menu appeared, as the app wrote the lists, or another user logged in.
-    CHECK(folder_owner_changed(&seen, 1, 1));
-    CHECK(folder_owner_changed(&seen, 2, 0));
-    // The menu went, as the user signed out.
-    const folder_owner_seen signedIn = {1, 1};
-    CHECK(folder_owner_changed(&signedIn, 1, 0));
 }

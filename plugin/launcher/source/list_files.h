@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The app's list files, as an XMB list's URL names them. The folder row's own file is in the game
-// data (CSU_FOLDER_LIST); the rest are in a list folder: the logged-in user's save, or the
-// signed-out lists (csu_paths.h). Each of the menu's, the saves' and the games' lists has a file
-// of its own name, which holds the view the app last wrote, and a variant for each view of the
-// same length, as the app's XmbMenuVariant, XmbSavesVariant and XmbGamesVariant name them:
-// "MENU.XML" and "M_<sort><group>.XML", "SAVES.XML" and "SA_<sort><group>.XML", "GAMES.XML" and
-// "GA_<sort>T.XML", the view's letters in capitals.
+// data (CSU_FOLDER_LIST); the rest are in a list folder: the logged-in user's save, the
+// signed-out lists, or the folder Cobra maps to either, which the folder row opens (csu_paths.h);
+// a file read there is read where the map leads. Each of the menu's, the saves' and the games'
+// lists has a file of its own name, which holds the view the app last wrote, and a variant for each
+// view of the same length, as the app's XmbMenuVariant, XmbSavesVariant and XmbGamesVariant name
+// them: "MENU.XML" and "M_<sort><group>.XML", "SAVES.XML" and "SA_<sort><group>.XML",
+// "GAMES.XML" and "GA_<sort>T.XML", the view's letters in capitals.
 
 #ifndef CSU_LIST_FILES_H
 #define CSU_LIST_FILES_H
@@ -27,7 +28,7 @@ enum list_file
 #define LIST_FILE_NAME_BYTES 16
 
 /**
- * The list folder a URL starts with: a user's or the signed-out lists'.
+ * The list folder a URL starts with: a user's, the signed-out lists' or the mapped one.
  * @param url the URL, NUL-ended
  * @return the bytes of the URL up to the folder's last slash; 0 when it starts with none
  */

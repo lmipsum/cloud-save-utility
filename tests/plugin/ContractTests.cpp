@@ -48,14 +48,14 @@ const XmbPlace kPlace{kLists,
                       CSU_FOLDER_PICTURE,
                       CSU_VIEW_FILE};
 
-/** Writes a set of lists, and the folder row's own file pointed at it, as the app writes them. */
+/** Writes a set of lists, and the folder row's own file, as the app writes them with Cobra. */
 void PutLists(const ConsoleFiles &files, const XmbLists &lists)
 {
     for (const XmbFile &file : lists.files)
     {
         files.Put(kPlace.directory + file.name, file.content);
     }
-    files.Put(kPlace.sharedDirectory + xmbFolderFile, XmbFolderFile(kPlace));
+    files.Put(kPlace.sharedDirectory + xmbFolderFile, XmbFolderFile(kPlace, CSU_CURRENT_DIR));
 }
 const char kBackslash = 0x5c;
 

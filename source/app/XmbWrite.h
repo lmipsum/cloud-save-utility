@@ -25,8 +25,8 @@ bool WriteXmbLists(LocalStorage &storage, const XmbPlace &place, const XmbLists 
 bool WriteUserXmbLists(UserSave &save, const XmbLists &lists);
 
 /**
- * Deletes every list file of the user's save (IsXmbListFile()), as the user signs out, so that the
- * launcher plugin points the folder row at the signed-out lists (plugin/launcher folder_owner.h).
+ * Deletes every list file of the user's save (IsXmbListFile()), as the user signs out: the folder
+ * row opens the signed-out lists from then on (openListsInFolder() in main.cpp).
  * @param save the logged-in user's save, loaded
  * @return false when the save could not be written
  */
@@ -42,10 +42,11 @@ bool RemoveUserXmbLists(UserSave &save);
 bool WriteXmbScripts(LocalStorage &storage, const XmbPlace &place);
 
 /**
- * Points the folder row's own list file at a set of lists (XmbFolderFile()): the logged-in user's
- * once they are written, the signed-out lists otherwise.
+ * Writes the folder row's own list file (XmbFolderFile()).
  * @param storage the console's hard disk
- * @param place the set the folder row opens
+ * @param place where it goes
+ * @param listsDirectory the folder of the lists its folder opens
  * @return false when the file could not be written
  */
-bool WriteXmbFolder(LocalStorage &storage, const XmbPlace &place);
+bool WriteXmbFolder(LocalStorage &storage, const XmbPlace &place,
+                    const std::string &listsDirectory);

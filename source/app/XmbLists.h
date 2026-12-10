@@ -270,10 +270,13 @@ std::string XmbScriptText(const XmbPlace &place, const XmbScript &script);
 
 /**
  * The folder row's own list file (xmbFolderFile), whose folder opens the menu of a set of lists.
- * @param place where the set is
+ * @param place where the file's picture is
+ * @param listsDirectory the set's folder: CSU_CURRENT_DIR, which Cobra maps to the logged-in
+ *                       user's lists or to the signed-out ones (MapCurrentLists()), or one set's
+ *                       own without Cobra
  * @return the file's content
  */
-std::string XmbFolderFile(const XmbPlace &place);
+std::string XmbFolderFile(const XmbPlace &place, const std::string &listsDirectory);
 
 /**
  * The element of category_game.xml that puts the app's folder in the XMB's Game column
