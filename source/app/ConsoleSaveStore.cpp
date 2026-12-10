@@ -194,17 +194,25 @@ struct StoreRun
     sysSaveSystemFileParam param;
     /**
      * The steps left: the icon, read only when the save lacks it, each write, then each delete of
-     * a file the save has.
+     * a file the save has, of the kind the system lists it as.
      */
     std::string icon;
     bool writeIcon = false;
-    std::vector<std::string> present;
+    std::map<std::string, sysSaveFileType> present;
     std::size_t next = 0;
+    /** The file of the step last handed to the system, which a failed store tells. */
+    std::string last;
 };
 
 void StoreStatus(sysSaveCallbackResult *result, sysSaveStatusIn *in, sysSaveStatusOut *out)
 {
     StoreRun &run = *static_cast<StoreRun *>(result->user_data);
+    // A list the buffer could not hold whole would leave out files the store is to delete.
+    if (in->totalFiles != in->numFiles)
+    {
+        result->result = SYS_SAVE_CALLBACK_RESULT_ERROR;
+        return;
+    }
     bool hasIcon = false;
     // A save made anew holds none of its files any more.
     for (u32 i = 0; i < in->numFiles && !in->isNew && !run.broken; ++i)
@@ -212,7 +220,7 @@ void StoreStatus(sysSaveCallbackResult *result, sysSaveStatusIn *in, sysSaveStat
         hasIcon = hasIcon || in->fileList[i].fileType == SYS_SAVE_FILETYPE_CONTENT_ICON0;
         if (IsAppFile(in->fileList[i]))
         {
-            run.present.push_back(FileName(in->fileList[i]));
+            run.present[FileName(in->fileList[i])] = in->fileList[i].fileType;
         }
     }
     if (!hasIcon)
@@ -247,8 +255,8 @@ void StoreFile(sysSaveCallbackResult *result, sysSaveFileIn *, sysSaveFileOut *o
     if (run.writeIcon)
     {
         run.writeIcon = false;
-        static const std::string iconName = kIconName;
-        WriteStep(out, SYS_SAVE_FILETYPE_CONTENT_ICON0, iconName, run.icon);
+        run.last = kIconName;
+        WriteStep(out, SYS_SAVE_FILETYPE_CONTENT_ICON0, run.last, run.icon);
         return;
     }
     while (run.next < run.writes->size() + run.removes->size())
@@ -257,6 +265,7 @@ void StoreFile(sysSaveCallbackResult *result, sysSaveFileIn *, sysSaveFileOut *o
         if (step < run.writes->size())
         {
             const SaveFileWrite &write = (*run.writes)[step];
+            run.last = write.name;
             WriteStep(out,
                       write.kind == SaveFileKind::Protected ? SYS_SAVE_FILETYPE_PROTECTED_FILE
                                                             : SYS_SAVE_FILETYPE_STANDARD_FILE,
@@ -265,10 +274,12 @@ void StoreFile(sysSaveCallbackResult *result, sysSaveFileIn *, sysSaveFileOut *o
         }
         // A file staged and deleted again before the save had it is no step.
         const std::string &name = (*run.removes)[step - run.writes->size()];
-        if (std::find(run.present.begin(), run.present.end(), name) != run.present.end())
+        const auto listed = run.present.find(name);
+        if (listed != run.present.end())
         {
+            run.last = name;
             out->fileOperation = SYS_SAVE_FILE_OPERATION_DELETE;
-            out->fileType = SYS_SAVE_FILETYPE_STANDARD_FILE;
+            out->fileType = listed->second;
             out->filename = const_cast<char *>(name.c_str());
             return;
         }
@@ -333,7 +344,9 @@ bool ConsoleSaveStore::Store(const std::vector<SaveFileWrite> &writes,
                          call.Buffer(), StoreStatus, StoreFile, call.Container(), &run);
     if (stored != SYS_SAVE_RETURN_DONE)
     {
-        debugPrintf("ConsoleSaveStore::Store: %08x\n", static_cast<unsigned int>(stored));
+        debugPrintf("ConsoleSaveStore::Store: %08x, last file %s\n",
+                    static_cast<unsigned int>(stored),
+                    run.last.empty() ? "none" : run.last.c_str());
         return false;
     }
     m_broken = false;
