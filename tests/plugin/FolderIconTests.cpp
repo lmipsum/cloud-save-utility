@@ -3,10 +3,10 @@
 // folder's place and the cloud's look on them, and which of them the app writes.
 #include "../Check.h"
 #include "../TestConsole.h"
-#include "Dxt5Bytes.h"
-#include "RcoFixture.h"
-#include "app/FolderIcons.h"
-#include "app/Png.h"
+#include "../shared/Dxt5Bytes.h"
+#include "../shared/RcoFixture.h"
+#include "image/Png.h"
+#include "xmb/FolderIcons.h"
 
 extern "C"
 {

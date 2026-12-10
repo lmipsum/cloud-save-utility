@@ -19,10 +19,11 @@ char *focused_row_find(const void *list, void *item);
  * The target's parts for the XMB item the user is on.
  * @param place receives where the item's list is
  * @param shown receives the view that list shows
+ * @param folder receives the list folder whose index has the row; MENU_TARGET_FOLDER_BYTES
  * @return the row's record as the app's index has it, on the VSH's heap (vsh_delete); NULL when
  *         the item is none of the app's rows the index has
  */
-char *focused_row_record(enum menu_place *place, xmb_view *shown);
+char *focused_row_record(enum menu_place *place, xmb_view *shown, char *folder);
 
 /**
  * Whether the XMB is still on the target's row, where it was: explore_plugin may have opened

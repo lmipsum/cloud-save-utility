@@ -13,10 +13,11 @@
 /**
  * Opens the save menu for a row record: leaves it as the menu's target and loads the menu's view.
  * @param state the launcher's state, which counts the load's handler
+ * @param folder the list folder the menu reads the row's lists from (menu_target.h)
  * @return 0 when the menu is open or loading already, or the target or the load failed
  */
 int item_menu_open_for_record(launcher_state *state, enum menu_place place, xmb_view shown,
-                              const char *record);
+                              const char *folder, const char *record);
 
 /**
  * Opens the save menu for the XMB item the user is on, when it is one of the app's rows with an

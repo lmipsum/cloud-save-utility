@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "net/HttpClient.h"
 
-#include "app/Paths.h"
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 #include "net/HttpStatus.h"
+
+#include "csu_paths.h"
 
 #include <cstdio>
 #include <strings.h>
@@ -59,7 +60,7 @@ void HttpClient::ApplyDefaults(CURL *curl, const std::string &url)
 {
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
-    curl_easy_setopt(curl, CURLOPT_CAINFO, APP_DIR "cacert.pem");
+    curl_easy_setopt(curl, CURLOPT_CAINFO, CSU_APP_DIR "cacert.pem");
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, kConnectTimeoutSeconds);

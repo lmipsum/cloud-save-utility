@@ -2,7 +2,7 @@
 #include "Check.h"
 #include "SaveFiles.h"
 
-#include "app/XRegistry.h"
+#include "console/XRegistry.h"
 #include "sync/ParamPfd.h"
 #include "sync/ParamSfo.h"
 #include "sync/Resign.h"

@@ -16,7 +16,7 @@ project(csu-plugins C ASM)
 include(ps3-self)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-option(CSU_PLUGIN_LOG "Log to /dev_hdd0/tmp/csu_menu.log, for a debug build" OFF)
+option(CSU_PLUGIN_LOG "Log to /dev_hdd0/tmp/csu/menu.log, for a debug build" OFF)
 
 ps3_prx_stub_library(paf_stub EXPORTS stubs/paf/exports.yml ARCHIVE_NAME paf)
 ps3_prx_stub_library(vshtask_stub EXPORTS stubs/vshtask/exports.yml ARCHIVE_NAME vshtask)
@@ -122,6 +122,7 @@ add_executable(csu-launcher
     launcher/source/current_lists.c
     launcher/source/current_lists_rule.c
     launcher/source/login_hook.c
+    launcher/source/login_hook_rule.c
     launcher/source/login_hook_entry.S
     launcher/source/list_switch.c
     launcher/source/save_register.c

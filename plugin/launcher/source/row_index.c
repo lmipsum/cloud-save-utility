@@ -6,7 +6,7 @@
 
 #include "file_lines.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "row_record.h"
 #include "vsh_types.h"
 

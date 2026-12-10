@@ -3,7 +3,7 @@
 // part at a time, whatever size the parts come in.
 #include "../Check.h"
 #include "ConsoleFiles.h"
-#include "Stubs.h"
+#include "Fakes.h"
 
 extern "C"
 {
@@ -125,7 +125,7 @@ TEST(FileLinesAreReadWhateverSizeThePartsComeIn)
     const std::vector<std::string> expected{"one", "", "two", "last without an end"};
     for (const std::size_t cap : kReadCaps)
     {
-        stub_fs_set_read_cap(cap);
+        fake_fs_set_read_cap(cap);
         CHECK(LinesOf("/dev_hdd0/a.txt") == expected);
     }
     CHECK(files.LeftNothing());
@@ -141,11 +141,11 @@ TEST(FileLinesSkipALineTooLongAndStopWhenAskedTo)
     files.Put("/dev_hdd0/last.txt", "first\n" + longest + "xx");
     for (const std::size_t cap : kReadCaps)
     {
-        stub_fs_set_read_cap(cap);
+        fake_fs_set_read_cap(cap);
         CHECK(LinesOf("/dev_hdd0/long.txt") == (std::vector<std::string>{"<skipped>", "next"}));
         CHECK(LinesOf("/dev_hdd0/last.txt") == (std::vector<std::string>{"first", "<skipped>"}));
     }
-    stub_fs_set_read_cap(0);
+    fake_fs_set_read_cap(0);
     CHECK(!file_lines_read(
         "/dev_hdd0/ok.txt", [](char *, std::size_t, void *) { return 0; }, nullptr));
     CHECK(!file_lines_read(
@@ -163,13 +163,13 @@ TEST(SelectionViewOfALargeLibraryIsReadInItsOrderWithLittleHeap)
     const auto viewBytes = std::filesystem::file_size(files.root + kByDate);
     for (const std::size_t cap : kReadCaps)
     {
-        stub_fs_set_read_cap(cap);
-        stub_heap_take_peak();
+        fake_fs_set_read_cap(cap);
+        fake_heap_take_peak();
         save_batch *batch = save_batch_of_view("csu_select_d");
         // Neither file is held whole: on the heap there was never more than the batch, the view's
         // names (32 bytes and a place each) and the line being read.
-        const std::size_t most = stub_heap_bytes() + names.size() * 36 + FILE_LINE_MAX_BYTES + 1024;
-        CHECK(stub_heap_take_peak() <= most && most < viewBytes);
+        const std::size_t most = fake_heap_bytes() + names.size() * 36 + FILE_LINE_MAX_BYTES + 1024;
+        CHECK(fake_heap_take_peak() <= most && most < viewBytes);
         CHECK(batch != nullptr);
         if (batch == nullptr)
         {
@@ -187,7 +187,7 @@ TEST(SelectionViewOfALargeLibraryIsReadInItsOrderWithLittleHeap)
         CHECK_EQUAL(std::string("01/11/2026  12:00"), std::string(first.updated));
         CHECK_EQUAL(std::string("64 KB"), std::string(first.size));
         // The batch keeps four short texts a save: well under 100 bytes, sub-title and detail none.
-        CHECK(stub_heap_bytes() < 2000u * (sizeof(batch_save) + 100));
+        CHECK(fake_heap_bytes() < 2000u * (sizeof(batch_save) + 100));
         // Those are read when a row is focused, unescaped.
         std::string texts;
         CHECK(save_batch_read_texts(
@@ -207,10 +207,10 @@ TEST(SelectionViewOfALargeLibraryIsReadInItsOrderWithLittleHeap)
                                 ViewOf("csu_select_d_BLES00042",
                                        std::vector<std::string>(names.begin() + 42 * 20,
                                                                 names.begin() + 43 * 20))));
-    stub_fs_set_read_cap(0);
-    stub_heap_take_peak();
+    fake_fs_set_read_cap(0);
+    fake_heap_take_peak();
     save_batch *game = save_batch_of_view("csu_select_d_BLES00042");
-    CHECK(stub_heap_take_peak() < 16 * 1024 && rowsBytes > 128 * 1024);
+    CHECK(fake_heap_take_peak() < 16 * 1024 && rowsBytes > 128 * 1024);
     CHECK(game != nullptr && game->count == 20);
     if (game != nullptr)
     {
@@ -310,7 +310,7 @@ TEST(TheRowIndexAndTheSelectionViewsAreTheLoggedInUsers)
     };
     CHECK_EQUAL(std::string("BLES00001-A"), first(save_batch_of_view("csu_select_d")));
     CHECK_EQUAL(std::string("BLES00001-A"), first(save_batch_of_save("BLES00001-A")));
-    stub_set_user(2);
+    fake_set_user(2);
     CHECK_EQUAL(std::string("BLUS00002-C"), first(save_batch_of_view("csu_select_d")));
     CHECK_EQUAL(std::string("BLUS00002-C"), first(save_batch_of_save("BLUS00002-C")));
     CHECK(save_batch_of_save("BLES00001-A") == nullptr);
@@ -319,10 +319,10 @@ TEST(TheRowIndexAndTheSelectionViewsAreTheLoggedInUsers)
         other + "SELECT_D.XML",
         std::string(path, save_batch_view_file("csu_select_d_BLES00001", path, sizeof path)));
     // No user known: no list of anyone's.
-    stub_set_user(0);
+    fake_set_user(0);
     CHECK(save_batch_of_save("BLES00001-A") == nullptr);
     CHECK_EQUAL(std::size_t(0), save_batch_view_file("csu_select_d", path, sizeof path));
-    stub_set_user(1);
+    fake_set_user(1);
     CHECK(files.LeftNothing());
 }
 
@@ -332,7 +332,7 @@ TEST(SaveAndGameBatchesTakeOnlyTheirSavesSelected)
     PutLargeLibrary(files);
     for (const std::size_t cap : {std::size_t(0), std::size_t(3)})
     {
-        stub_fs_set_read_cap(cap);
+        fake_fs_set_read_cap(cap);
         save_batch *save = save_batch_of_save("BLES00042-SLOT07");
         CHECK(save != nullptr && save->count == 1 && save->saves[0].selected &&
               std::strcmp(save->saves[0].name, "BLES00042-SLOT07") == 0);
@@ -362,7 +362,7 @@ TEST(RowIndexFindsTheOneRowOfATitleAndDescription)
     PutLargeLibrary(files);
     for (const std::size_t cap : {std::size_t(0), std::size_t(5)})
     {
-        stub_fs_set_read_cap(cap);
+        fake_fs_set_read_cap(cap);
         // The description is escaped in the index; the XMB's has the line break itself.
         char *found =
             row_index_find(kRows, "Game BLES00099", "Sub\tBLES00099-SLOT19\n01/11/2026", nullptr);
@@ -469,16 +469,16 @@ TEST(EverySaveInTheCloudIsReadOnceForAllTheSavesACopyAsksOf)
                          SaveRecord("BLES00001-A", "A", "1 KB") +
                          SaveRecord("BLES00001-B", "B", "2 KB") +
                          SaveRecord("bles00001-odd", "odd", "1 KB"));
-    const int opens = stub_fs_opens();
+    const int opens = fake_fs_opens();
     save_batch *cloud = save_batch_of_cloud();
     // The index is read twice, as every batch is (count, then copy), and never again after.
-    const int read = stub_fs_opens() - opens;
+    const int read = fake_fs_opens() - opens;
     CHECK(cloud != nullptr && cloud->count == 2 && read == 2);
     for (const char *name : {"BLES00001-A", "BLES00001-B", "BLES00001-A", "BLES00002-X"})
     {
         save_batch_index(cloud, name);
     }
-    CHECK_EQUAL(read, stub_fs_opens() - opens);
+    CHECK_EQUAL(read, fake_fs_opens() - opens);
     CHECK(cloud != nullptr && save_batch_index(cloud, "BLES00001-B") < cloud->count &&
           save_batch_index(cloud, "BLES00002-X") == cloud->count &&
           save_batch_index(cloud, "bles00001-odd") == cloud->count);

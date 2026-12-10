@@ -6,15 +6,15 @@
 
 #include "heap_address.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 
-/** A file's path in CSU_TMP_DIRECTORY; 0 when it does not fit. */
+/** A file's path in CSU_TMP_DIR; 0 when it does not fit. */
 static size_t tmp_path(const char *name, char *path, size_t room)
 {
-    size_t length = csu_text_append(path, 0, room, CSU_TMP_DIRECTORY "/");
+    size_t length = csu_text_append(path, 0, room, CSU_TMP_DIR);
     length = csu_text_append(path, length, room, name);
-    return length == csu_text_length(CSU_TMP_DIRECTORY "/") + csu_text_length(name) ? length : 0;
+    return length == csu_text_length(CSU_TMP_DIR) + csu_text_length(name) ? length : 0;
 }
 
 size_t batch_ended_path(const char *stem, const void *object, char *path, size_t room)
@@ -47,12 +47,12 @@ int batch_ended_hand_over(const void *object)
 typedef void (*file_action)(const char *path, const char *name, size_t size,
                             batch_ended_free free_object);
 
-/** Passes each file of a stem in CSU_TMP_DIRECTORY to an action. */
+/** Passes each file of a stem in CSU_TMP_DIR to an action. */
 static void each_file(const char *stem, file_action action, size_t size,
                       batch_ended_free free_object)
 {
     int directory;
-    if (cellFsOpendir(CSU_TMP_DIRECTORY, &directory) != 0)
+    if (cellFsOpendir(CSU_TMP_ROOT, &directory) != 0)
     {
         return;
     }

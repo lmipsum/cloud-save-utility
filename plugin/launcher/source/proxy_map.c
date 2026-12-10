@@ -50,16 +50,16 @@ static int webman_in_slot(void)
 }
 
 /** Where the user is, as explore_plugin's query names the list. */
-static enum user_place user_place_now(void)
+static enum xmb_place xmb_place_now(void)
 {
     explore_url query;
     if (!explore_query_url(&query))
     {
-        return USER_PLACE_UNKNOWN;
+        return XMB_PLACE_UNKNOWN;
     }
     char url[EXPLORE_URL_MAX];
     explore_url_copy(&query, url);
-    return list_file_is_apps(url) ? USER_PLACE_APP_LIST : USER_PLACE_ELSEWHERE;
+    return list_file_is_apps(url) ? XMB_PLACE_APP_LIST : XMB_PLACE_ELSEWHERE;
 }
 
 /** Maps idle_plugin to a module, or back to the system's with NULL. */
@@ -96,8 +96,8 @@ void proxy_map_update(proxy_place *place, int webman_proxy_there)
 {
     place->webman_in_slot = webman_in_slot();
     // Where the user is only matters while webMAN is there to take the place.
-    const enum user_place user = place->webman_in_slot ? user_place_now() : USER_PLACE_UNKNOWN;
-    take_step(proxy_map_next(place->webman_in_slot, user, webman_proxy_there,
+    const enum xmb_place where = place->webman_in_slot ? xmb_place_now() : XMB_PLACE_UNKNOWN;
+    take_step(proxy_map_next(place->webman_in_slot, where, webman_proxy_there,
                              csu_file_exists(CSU_PROXY_BUNDLED), &place->mapped));
 }
 

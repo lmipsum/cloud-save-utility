@@ -25,7 +25,7 @@
 #include "menu_target.h"
 #include "option_menu_close.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "paf.h"
 #include "row_labels.h"
 #include "save_menu.h"

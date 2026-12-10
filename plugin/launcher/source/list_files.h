@@ -44,6 +44,14 @@ size_t list_file_folder(const char *url);
 size_t list_file_path(const char *url, const char *name, char *path, size_t room);
 
 /**
+ * The row index (CSU_ROWS_FILE_NAME) of the list folder a URL names.
+ * @param url the URL, NUL-ended
+ * @param rows receives the index's path, NUL-ended
+ * @return the path's length; 0 when the URL starts with no list folder or the path does not fit
+ */
+size_t list_file_rows_path(const char *url, char *rows, size_t room);
+
+/**
  * The app's list file a URL names: the name in a list folder, before its '#'.
  * @param url the URL, NUL-ended
  * @param name_at set to where the name starts

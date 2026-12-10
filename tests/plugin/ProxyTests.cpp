@@ -3,9 +3,10 @@
 // proxy runs them, and when the launcher puts the proxy in idle_plugin's place.
 #include "../Check.h"
 #include "ConsoleFiles.h"
-#include "Stubs.h"
+#include "Fakes.h"
 
-#include "app/XmbLists.h"
+#include "xmb/XmbLists.h"
+#include "xmb/XmbScripts.h"
 
 extern "C"
 {
@@ -23,7 +24,7 @@ extern "C"
 namespace
 {
 const XmbPlace kPlace{kLists,
-                      CSU_LIST_DIR,
+                      CSU_XMB_DIR,
                       CSU_SCRIPT_DIR,
                       CSU_ACTION_FILE,
                       CSU_LAUNCH_REQUEST,
@@ -210,9 +211,9 @@ const int kNoWebmanProxy = 0;
 const int kWebmanProxy = 1;
 const int kAppDeleted = 0;
 const int kApp = 1;
-const enum user_place kElsewhere = USER_PLACE_ELSEWHERE;
-const enum user_place kOnAppList = USER_PLACE_APP_LIST;
-const enum user_place kUnknown = USER_PLACE_UNKNOWN;
+const enum xmb_place kElsewhere = XMB_PLACE_ELSEWHERE;
+const enum xmb_place kOnAppList = XMB_PLACE_APP_LIST;
+const enum xmb_place kUnknown = XMB_PLACE_UNKNOWN;
 } // namespace
 
 TEST(EveryListOfTheAppsIsOneOfItsLists)
@@ -240,7 +241,7 @@ TEST(AListElsewhereIsNoneOfTheAppsLists)
 {
     const char *const urls[] = {
         // Another file of the shared folder, a user's other save, a home folder of other digits.
-        "xmb://localhost" CSU_LIST_DIR "MENU.XML#v",
+        "xmb://localhost" CSU_XMB_DIR "MENU.XML#v",
         "xmb://localhost/dev_hdd0/home/00000001/savedata/BLES00001-SAVE/MENU.XML#v",
         "xmb://localhost/dev_hdd0/home/0000001/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML#v",
         "xmb://localhost/dev_hdd0/home/0000000a/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML#v",

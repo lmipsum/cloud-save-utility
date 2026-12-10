@@ -39,7 +39,7 @@
 #include "csu_log.h"
 #include "csu_text.h"
 #include "overwrite_layout.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "paf.h"
 #include "paf_surface.h"
 #include "flow_images.h"

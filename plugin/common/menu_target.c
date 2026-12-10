@@ -5,22 +5,24 @@
 #include <stdint.h>
 
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 #include "csu_text.h"
 #include "save_folder_name.h"
 #include "vsh_types.h"
 
-// The head's letters: the place, the shown view's sort and group; then a tab and the record.
+// The head: the place, the shown view's sort and group, the list folder; then a tab and the
+// record.
 #define PLACE_AT 0
 #define SORT_AT 1
 #define GROUP_AT 2
-#define RECORD_START 4
+#define FOLDER_AT 3
+#define RECORD_START (FOLDER_AT + CSU_LIST_FOLDER_LENGTH + 1)
 // A target far bigger than any record the app writes is not read.
 #define TARGET_MAX_BYTES (64 * 1024)
 // What peek reads: the head, a tab, the kind, a tab, then the key and the save folder's name or
 // the game's ID, which fit when they are ones the actions take (save_folder_name.h).
-#define PEEK_BYTES 128
+#define PEEK_BYTES (RECORD_START + 124)
 // The record's field of the save folder's name, or of the game's ID.
 #define NAME_FIELD ROW_FIELD_SAVE_NAME
 
@@ -31,10 +33,27 @@ static int is_place(char letter)
            letter == MENU_PLACE_OTHER;
 }
 
+/**
+ * Whether text holds a list folder's path: CSU_LIST_FOLDER_LENGTH bytes from a slash to a slash,
+ * none of them a tab or a NUL.
+ */
+static int folder_valid(const char *text)
+{
+    for (size_t i = 0; i < CSU_LIST_FOLDER_LENGTH; ++i)
+    {
+        if (text[i] == '\t' || text[i] == '\0')
+        {
+            return 0;
+        }
+    }
+    return text[0] == '/' && text[CSU_LIST_FOLDER_LENGTH - 1] == '/';
+}
+
 /** Whether a target's text starts as the launcher writes it: head, tab, kind, tab. */
 static int head_valid(const char *text, int64_t length)
 {
-    return length > RECORD_START + 1 && is_place(text[PLACE_AT]) &&
+    return length > (int64_t)(RECORD_START + 1) && is_place(text[PLACE_AT]) &&
+           folder_valid(text + FOLDER_AT) &&
            (xmb_view_is_sort(text[SORT_AT]) || text[SORT_AT] == XMB_VIEW_UNKNOWN) &&
            (xmb_view_is_group(text[GROUP_AT]) || text[GROUP_AT] == XMB_VIEW_UNKNOWN) &&
            text[RECORD_START - 1] == '\t' && row_record_kind_known(text[RECORD_START]) &&
@@ -75,8 +94,13 @@ static menu_head head_of(const char *text, size_t length)
  * @param length receives its length
  * @return the text on the VSH's heap (vsh_delete); NULL when there was no room
  */
-static char *target_text(enum menu_place place, xmb_view shown, const char *record, size_t *length)
+static char *target_text(enum menu_place place, xmb_view shown, const char *folder,
+                         const char *record, size_t *length)
 {
+    if (csu_text_length(folder) != CSU_LIST_FOLDER_LENGTH)
+    {
+        return NULL;
+    }
     const size_t record_length = csu_text_length(record);
     char *text = (char *)vsh_new((unsigned int)(RECORD_START + record_length + 1));
     if (text == NULL)
@@ -86,6 +110,10 @@ static char *target_text(enum menu_place place, xmb_view shown, const char *reco
     text[PLACE_AT] = (char)place;
     text[SORT_AT] = shown.sort;
     text[GROUP_AT] = shown.group;
+    for (size_t i = 0; i < CSU_LIST_FOLDER_LENGTH; ++i)
+    {
+        text[FOLDER_AT + i] = folder[i];
+    }
     text[RECORD_START - 1] = '\t';
     for (size_t i = 0; i <= record_length; ++i)
     {
@@ -95,10 +123,10 @@ static char *target_text(enum menu_place place, xmb_view shown, const char *reco
     return text;
 }
 
-int menu_target_write(enum menu_place place, xmb_view shown, const char *record)
+int menu_target_write(enum menu_place place, xmb_view shown, const char *folder, const char *record)
 {
     size_t length = 0;
-    char *text = target_text(place, shown, record, &length);
+    char *text = target_text(place, shown, folder, record, &length);
     if (text == NULL)
     {
         return 0;
@@ -113,10 +141,10 @@ int menu_target_write(enum menu_place place, xmb_view shown, const char *record)
     return written;
 }
 
-int menu_target_is(enum menu_place place, xmb_view shown, const char *record)
+int menu_target_is(enum menu_place place, xmb_view shown, const char *folder, const char *record)
 {
     size_t length = 0;
-    char *expected = target_text(place, shown, record, &length);
+    char *expected = target_text(place, shown, folder, record, &length);
     // A byte more than expected is read, so that a longer target does not match.
     char *read = expected != NULL ? (char *)vsh_new((unsigned int)length + 2) : NULL;
     const int same = read != NULL &&
@@ -142,6 +170,24 @@ int menu_target_peek(menu_head *head)
         return 0;
     }
     *head = head_of(text, (size_t)read);
+    return 1;
+}
+
+int menu_target_folder(char *folder)
+{
+    char text[RECORD_START + 2];
+    const int64_t read = csu_read_file(CSU_MENU_TARGET, text, sizeof text);
+    if (read < (int64_t)RECORD_START || !folder_valid(text + FOLDER_AT) ||
+        text[RECORD_START - 1] != '\t')
+    {
+        folder[0] = '\0';
+        return 0;
+    }
+    for (size_t i = 0; i < CSU_LIST_FOLDER_LENGTH; ++i)
+    {
+        folder[i] = text[FOLDER_AT + i];
+    }
+    folder[CSU_LIST_FOLDER_LENGTH] = '\0';
     return 1;
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/Sync.h"
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 #include "sync/GameName.h"
 
 #include <set>
@@ -65,6 +65,11 @@ bool Sync::Run()
 const std::vector<std::string> &Sync::NotResigned() const
 {
     return m_notResigned;
+}
+
+bool Sync::Lost() const
+{
+    return m_archives.Lost();
 }
 
 void Sync::Decide(const std::string &name, const LocalSave *local, const CloudSave *cloud,

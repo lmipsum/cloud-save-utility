@@ -47,7 +47,7 @@
 #include "current_lists.h"
 #include "game_front.h"
 #include "login_hook.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "pad.h"
 #include "proxy_forward.h"
 #include "proxy_map.h"
@@ -58,7 +58,7 @@
 #include "sdu_hook.h"
 #include "vsh_types.h"
 #include "vsh_plugins.h"
-#include "xsetting.h"
+#include "user_lists.h"
 
 // Triangle is polled about 30 times a second, so a short press is not missed; the request files
 // are looked at every ninth poll, about every 0.3 s.
@@ -253,7 +253,7 @@ static void serve_round(watch_context *watch)
  * release, the recovery request and Triangle; keeps the selection page's rows up, and frees its
  * batch once it ended; keeps the save rows' info panel's timer and the Saved Data Utility hook's
  * timer armed. Once the module's stop asks, or the app is uninstalled, it tears all down
- * (launcher_teardown.h) and deletes the states it keeps.
+ * (launcher_teardown.h) and deletes the states it keeps; uninstalled, CSU_TMP_DIR goes whole.
  * @param flag the launcher's event flag, whose stop it looks at
  * @param state the launcher's state, which it frees as it ends
  */
@@ -296,7 +296,7 @@ static void watch(launcher_flag flag, launcher_state *state)
     // here. The XMB reads them only as the row opens. Where no login is followed, the signed-out
     // lists are mapped, so that no user ever gets another's.
     const int followed = login_hook_install();
-    current_lists_follow(followed ? xsetting_users()->GetCurrentUserNumber() : 0);
+    current_lists_follow(followed ? user_lists_current_user() : 0);
     uninstall_watch app_watch = {0, 0, 0};
     int tearing_down = 0;
     launcher_teardown teardown;
@@ -358,6 +358,12 @@ static void watch(launcher_flag flag, launcher_state *state)
     cellFsUnlink(CSU_LAUNCHER_LOADED);
     // Nothing reads the state any more: the handlers ran, and none is handed after the teardown.
     cellFsUnlink(CSU_LAUNCHER_STATE);
+    // The app gone, nothing of its stays: neither the folder nor what the plugins left in it. A
+    // stop keeps it, with the register request the next start of the console still takes.
+    if (app_watch.uninstalled)
+    {
+        csu_remove_directory(CSU_TMP_DIR);
+    }
     launcher_state_forget(state);
     vsh_delete(state);
 }
@@ -423,6 +429,9 @@ static void run(void *argument)
     const launcher_flag flag = (launcher_flag)(uintptr_t)argument;
     if (wait_for_vsh(flag))
     {
+        // Every file the plugins leave each other is in the app's folder, which the disk can take
+        // only now; without it the state's write fails, and the launcher does nothing.
+        csu_make_directory(CSU_TMP_DIR);
         // lv2's thread ids are taken to fit in 32 bits (launcher_flag_rule.h): seen here.
         csu_log_value("launcher runs, thread",
                       (uint32_t)(launcher_flag_pattern(flag) & LAUNCHER_FLAG_THREAD_BITS));

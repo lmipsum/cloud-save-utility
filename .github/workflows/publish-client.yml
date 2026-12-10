@@ -26,7 +26,7 @@ jobs:
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-        run: python3 scripts/obfuscate-client.py > "$RUNNER_TEMP/clients.json"
+        run: python3 scripts/obfuscate_client.py > "$RUNNER_TEMP/clients.json"
       - name: Publish on gh-pages
         run: |
           git config user.name "github-actions[bot]"

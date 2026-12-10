@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A row's script, as the proxy runs it when webMAN MOD does not: the webMAN commands the app's
-// scripts use (XmbScriptText in source/app/XmbLists.cpp), on the files the app and the launcher
+// scripts use (XmbScriptText in source/xmb/XmbScripts.cpp), on the files the app and the launcher
 // agree on, and nothing else.
 
 #ifndef XMB_SCRIPT_H

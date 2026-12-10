@@ -21,8 +21,6 @@ enum destination_kind
     DESTINATION_CLOUD,
 };
 
-// The users' home folders.
-#define DESTINATION_HOMES "/dev_hdd0/home"
 // The digits of a user's home folder and of a USB device's name.
 #define DESTINATION_USER_DIGITS 8
 #define DESTINATION_USB_DIGITS 3

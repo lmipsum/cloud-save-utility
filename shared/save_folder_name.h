@@ -41,16 +41,16 @@ static inline int save_folder_name_valid(const char *name, size_t length)
  * Whether bytes [name, name + length) are the app's own save, the user's sign-in and lists
  * (CSU_USER_SAVE_FOLDER), which is never synced, copied or listed with the user's saves.
  */
-static inline int save_folder_is_apps(const char *name, size_t length)
+static inline int save_folder_is_app_save(const char *name, size_t length)
 {
-    static const char kApps[] = CSU_USER_SAVE_FOLDER;
-    if (length != sizeof kApps - 1)
+    static const char kAppSave[] = CSU_USER_SAVE_FOLDER;
+    if (length != sizeof kAppSave - 1)
     {
         return 0;
     }
     for (size_t i = 0; i < length; ++i)
     {
-        if (name[i] != kApps[i])
+        if (name[i] != kAppSave[i])
         {
             return 0;
         }

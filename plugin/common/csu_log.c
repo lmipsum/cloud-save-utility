@@ -5,6 +5,7 @@
 #include <cell/fs/cell_fs_file_api.h>
 #include <stddef.h>
 
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 
 // A line's bytes; a longer text is cut, so that the value and the line end still fit.

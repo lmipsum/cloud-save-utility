@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "proxy_map_rule.h"
 
-enum proxy_map_step proxy_map_next(int webman_in_slot, enum user_place place,
-                                   int webman_proxy_there, int proxy_there, int *mapped)
+enum proxy_map_step proxy_map_next(int webman_in_slot, enum xmb_place place, int webman_proxy_there,
+                                   int proxy_there, int *mapped)
 {
     const int webman_there = webman_in_slot && webman_proxy_there;
     if (!proxy_there)
@@ -10,12 +10,12 @@ enum proxy_map_step proxy_map_next(int webman_in_slot, enum user_place place,
         // The app was deleted: a mapping to a missing module would leave idle_plugin unloadable.
         return proxy_map_teardown(webman_there, mapped);
     }
-    if (webman_in_slot && place == USER_PLACE_UNKNOWN)
+    if (webman_in_slot && place == XMB_PLACE_UNKNOWN)
     {
         // No row of the XMB's runs meanwhile, and webMAN may be mapping the place itself.
         return PROXY_MAP_KEEP;
     }
-    if (webman_there && place != USER_PLACE_APP_LIST)
+    if (webman_there && place != XMB_PLACE_APP_LIST)
     {
         // webMAN maps the place to its own proxy as it starts; ours does not hold from then on. A
         // proxy of webMAN's that came while ours held the place, as with an update of webMAN's,

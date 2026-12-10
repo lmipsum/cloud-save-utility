@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/SaveBrowser.h"
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 #include "sync/GameName.h"
 #include "sync/ParamSfo.h"
 #include "sync/SaveRegistry.h"

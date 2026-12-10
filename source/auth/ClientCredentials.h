@@ -32,7 +32,7 @@ ClientCredentials ReadCredentials(const Json &file, const std::string &provider,
                                   std::string (*decode)(const std::string &));
 
 /**
- * Undoes scripts/obfuscate-client.py: hex text XORed with a key kept in this program. This is
+ * Undoes scripts/obfuscate_client.py: hex text XORed with a key kept in this program. This is
  * no protection, as the key ships with the app; it keeps the published file from matching the
  * patterns that services scan for leaked credentials. "" for text that is not valid hex.
  */

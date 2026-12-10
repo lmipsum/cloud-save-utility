@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #include "button_hints.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "paf.h"
 #include "widget_look.h"
 #include "widget_text.h"

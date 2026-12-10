@@ -216,6 +216,7 @@ class SaveArchives
      * Writes a fetched archive into the user's own save folder, with its base, as Download()
      * describes: into a new folder in the work directory, which then takes the place of the save
      * folder; the archive is removed.
+     * @param name the save, never the app's own: its callers refuse that before the fetch
      * @return false when a file cannot be written or the folder cannot be put in place; the save
      * folder is then as it was
      */

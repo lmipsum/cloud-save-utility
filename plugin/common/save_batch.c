@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The row index and a view's file are read a line at a time (file_lines.h), twice: once to count
 // the saves kept and their texts' bytes, once to copy them into a batch of exactly that size. Both
-// are the logged-in user's (user_lists.h); a view's file holds every view of its sort, of which
-// only the view's own lines are read.
+// are of the list folder of the menu's target, whose row the menu acts on (menu_target.h), or,
+// without a target, the logged-in user's (user_lists.h); a view's file holds every view of its
+// sort, of which only the view's own lines are read.
 #include "save_batch.h"
 
 #include <stddef.h>
 
 #include "file_lines.h"
+#include "menu_target.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 #include "row_record.h"
 #include "save_folder_name.h"
@@ -27,7 +29,6 @@
 #define VIEW_START_BYTES (sizeof VIEW_START - 1)
 #define VIEW_ID_END '"'
 #define VIEW_END "</View>"
-// Room for the path of the logged-in user's row index.
 // A megabyte's size line ends in this unit; every other is in KB (the app's SizeText).
 #define MEGABYTE_UNIT 'M'
 #define KILOBYTES_PER_MEGABYTE 1024
@@ -378,6 +379,24 @@ static int on_record(char *line, size_t length, void *data)
 }
 
 /**
+ * A file of the list folder the menu reads: the target's, or without one the logged-in user's.
+ * @param name the file's name
+ * @param path receives the file's path, NUL-ended
+ * @param room the bytes path has
+ * @return the path's length; 0 when no folder is known or it does not fit
+ */
+static size_t list_path(const char *name, char *path, size_t room)
+{
+    char folder[MENU_TARGET_FOLDER_BYTES];
+    if (!menu_target_folder(folder))
+    {
+        return user_lists_path(name, path, room);
+    }
+    const size_t length = csu_text_append(path, csu_text_append(path, 0, room, folder), room, name);
+    return length == CSU_LIST_FOLDER_LENGTH + csu_text_length(name) ? length : 0;
+}
+
+/**
  * The saves of the row index a pass keeps, in a batch of exactly their size.
  * @param count the saves the batch is to have; 0 for as many as the index has
  * @param none_kept whether a batch without saves is made when the index has none of them
@@ -385,7 +404,7 @@ static int on_record(char *line, size_t length, void *data)
 static save_batch *read_saves(index_pass *pass, uint32_t count, int none_kept)
 {
     char rows[USER_LISTS_ROWS_PATH_BYTES];
-    if (user_lists_path(CSU_ROWS_FILE_NAME, rows, sizeof rows) == 0 ||
+    if (list_path(CSU_ROWS_FILE_NAME, rows, sizeof rows) == 0 ||
         !file_lines_read(rows, on_record, pass))
     {
         csu_log("row index not read");
@@ -476,7 +495,7 @@ size_t save_batch_view_file(const char *view_id, char *path, size_t room)
     size_t length = csu_text_append(name, 0, sizeof name, CSU_SELECT_LIST_STEM);
     length = csu_text_append(name, length, sizeof name, letter);
     csu_text_append(name, length, sizeof name, CSU_LIST_SUFFIX);
-    return user_lists_path(name, path, room);
+    return list_path(name, path, room);
 }
 
 save_batch *save_batch_of_view(const char *view_id)
@@ -600,7 +619,7 @@ int save_batch_read_texts(const char *name, save_texts_handler handler, void *da
 {
     texts_search search = {name, handler, data, 0};
     char rows[USER_LISTS_ROWS_PATH_BYTES];
-    if (user_lists_path(CSU_ROWS_FILE_NAME, rows, sizeof rows) > 0)
+    if (list_path(CSU_ROWS_FILE_NAME, rows, sizeof rows) > 0)
     {
         file_lines_read(rows, on_texts_record, &search);
     }

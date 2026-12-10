@@ -69,14 +69,14 @@ size_t list_file_folder(const char *url)
     const int listed = csu_text_starts_with(folder, CSU_SIGNED_OUT_DIR, NULL) ||
                        csu_text_starts_with(folder, CSU_CURRENT_DIR, NULL) ||
                        is_user_folder(folder);
-    return listed ? at + CSU_LIST_DIR_LENGTH : 0;
+    return listed ? at + CSU_LIST_FOLDER_LENGTH : 0;
 }
 
 size_t list_file_path(const char *url, const char *name, char *path, size_t room)
 {
     const size_t folder_end = list_file_folder(url);
     const size_t host = sizeof CSU_XMB_URL_HOST - 1;
-    if (folder_end == 0 || room <= CSU_LIST_DIR_LENGTH)
+    if (folder_end == 0 || room <= CSU_LIST_FOLDER_LENGTH)
     {
         return 0;
     }
@@ -84,9 +84,14 @@ size_t list_file_path(const char *url, const char *name, char *path, size_t room
     {
         path[i - host] = url[i];
     }
-    path[CSU_LIST_DIR_LENGTH] = '\0';
-    const size_t length = csu_text_append(path, CSU_LIST_DIR_LENGTH, room, name);
-    return length == CSU_LIST_DIR_LENGTH + csu_text_length(name) ? length : 0;
+    path[CSU_LIST_FOLDER_LENGTH] = '\0';
+    const size_t length = csu_text_append(path, CSU_LIST_FOLDER_LENGTH, room, name);
+    return length == CSU_LIST_FOLDER_LENGTH + csu_text_length(name) ? length : 0;
+}
+
+size_t list_file_rows_path(const char *url, char *rows, size_t room)
+{
+    return list_file_path(url, CSU_ROWS_FILE_NAME, rows, room);
 }
 
 int list_file_is_apps(const char *url)

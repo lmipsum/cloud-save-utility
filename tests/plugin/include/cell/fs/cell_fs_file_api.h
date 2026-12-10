@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The console's file calls that the plugins' tested code makes, as the tests' stand-in has them
-// (Stubs.h): a console path is read from a folder of the PC's.
+// (Fakes.h): a console path is read from a folder of the PC's.
 
 #ifndef CSU_TEST_CELL_FS_FILE_API_H
 #define CSU_TEST_CELL_FS_FILE_API_H
@@ -47,5 +47,7 @@ int cellFsReaddir(int directory, CellFsDirent *entry, uint64_t *read);
 int cellFsGetDirectoryEntries(int directory, CellFsDirectoryEntry *entries, uint32_t entries_size,
                               uint32_t *data_count);
 int cellFsClosedir(int directory);
+int cellFsMkdir(const char *path, int mode);
+int cellFsRmdir(const char *path);
 
 #endif

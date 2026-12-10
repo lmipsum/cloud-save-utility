@@ -5,7 +5,7 @@
 
 #include "csu_log.h"
 #include "heap_address.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 
 #define LAUNCHER_STATE_MARK 0x4353554cu
 #define FIND_TRIES 3

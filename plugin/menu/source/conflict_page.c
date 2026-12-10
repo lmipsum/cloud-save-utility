@@ -31,7 +31,7 @@
 #include "list_page.h"
 #include "menu_text.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "paf.h"
 #include "question_dialog.h"
 #include "utf8.h"

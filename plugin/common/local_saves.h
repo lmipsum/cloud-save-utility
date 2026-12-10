@@ -17,7 +17,7 @@
 
 /**
  * The saves of a savedata folder in the folder's order, by their folders' names alone: every
- * folder of a name a save folder can have but the app's own save (save_folder_is_apps), none
+ * folder of a name a save folder can have but the app's own save (save_folder_is_app_save), none
  * selected, each unseen until the selection list shows it, without a title or a size, none locked
  * yet.
  * @return NULL when the folder cannot be read or has no save

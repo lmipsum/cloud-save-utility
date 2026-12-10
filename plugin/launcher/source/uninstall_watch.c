@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "uninstall_watch.h"
 
-int uninstall_watch_step(uninstall_watch *watch, int app_present, int asked)
+int uninstall_watch_step(uninstall_watch *watch, int app_present, int uninstall_requested)
 {
     if (app_present)
     {
@@ -12,7 +12,7 @@ int uninstall_watch_step(uninstall_watch *watch, int app_present, int asked)
     {
         ++watch->missing_rounds;
     }
-    watch->uninstalled =
-        watch->uninstalled || asked || watch->missing_rounds >= UNINSTALL_MISSING_ROUNDS;
+    watch->uninstalled = watch->uninstalled || uninstall_requested ||
+                         watch->missing_rounds >= UNINSTALL_MISSING_ROUNDS;
     return watch->uninstalled;
 }

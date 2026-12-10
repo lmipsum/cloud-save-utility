@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 
 #include <cstddef>
 #include <ctime>

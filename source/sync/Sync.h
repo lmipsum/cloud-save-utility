@@ -52,6 +52,12 @@ class Sync
     bool Run();
     /** The saves the run downloaded as they were, as they could not be made the user's. */
     const std::vector<std::string> &NotResigned() const;
+    /**
+     * True when the run stopped because a save folder it moved aside could not be put back: the
+     * save waits in the work directory until the next run's CleanUpSaveWrites() puts it back
+     * (SaveArchives::Lost()).
+     */
+    bool Lost() const;
 
   private:
     /** A save to upload. */

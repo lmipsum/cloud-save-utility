@@ -4,12 +4,13 @@
 // actions for several saves and the view it keeps read by the app.
 #include "../Check.h"
 #include "ConsoleFiles.h"
-#include "Stubs.h"
+#include "Fakes.h"
 #include "TestBatch.h"
 
-#include "app/LauncherSetup.h"
-#include "app/XmbLists.h"
-#include "app/XmbPick.h"
+#include "launcher/LauncherSetup.h"
+#include "xmb/XmbLists.h"
+#include "xmb/XmbPick.h"
+#include "xmb/XmbScripts.h"
 
 extern "C"
 {
@@ -18,7 +19,7 @@ extern "C"
 #include "list_row_key.h"
 #include "loaded_stamp.h"
 #include "menu_target.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "row_index.h"
 #include "save_batch.h"
 #include "sdu_menu.h"
@@ -40,10 +41,10 @@ namespace
 {
 // The logged-in user's lists, as the app writes them into the user's save.
 const XmbPlace kPlace{kLists,
-                      CSU_LIST_DIR,
+                      CSU_XMB_DIR,
                       CSU_SCRIPT_DIR,
                       CSU_ACTION_FILE,
-                      "/dev_hdd0/tmp/launch",
+                      "/dev_hdd0/tmp/csu/launch",
                       CSU_CLOUD_PICTURE,
                       CSU_FOLDER_PICTURE,
                       CSU_VIEW_FILE};
@@ -376,8 +377,8 @@ TEST(TheHooksTargetIsTheSaveTheSaveMenuCopiesFromItsPlace)
     const sdu_menu_save save = {"BLES00001-A", "/dev_usb000/PS3/SAVEDATA", query.c_str(),
                                 "SANDISK 32GB"};
     CHECK(sdu_menu_target_record(SDU_MENU_COPY_MULTIPLE, &save, record, sizeof record) > 0);
-    CHECK(
-        menu_target_write(MENU_PLACE_OTHER, xmb_view{XMB_VIEW_UNKNOWN, XMB_VIEW_UNKNOWN}, record));
+    CHECK(menu_target_write(MENU_PLACE_OTHER, xmb_view{XMB_VIEW_UNKNOWN, XMB_VIEW_UNKNOWN},
+                            TEST_USER_LISTS, record));
     menu_target target;
     CHECK(menu_target_read(&target));
     CHECK(target.head.kind == ROW_RECORD_LOCAL && target.head.acts);

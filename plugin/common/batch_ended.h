@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The ended flows the launcher still has to free, a file each in CSU_TMP_DIRECTORY named after
+// The ended flows the launcher still has to free, a file each in CSU_TMP_DIR named after
 // the flow's address and holding it (heap_address.h). A flow ends from paf's job, or from the
 // launcher's recovery, while paf's job and explore_plugin may still have a callback of the flow's
 // queued; it is freed only on a launcher round after the one that first saw its file, so at least
@@ -11,10 +11,10 @@
 
 #include <stddef.h>
 
-// The stems after CSU_TMP_DIRECTORY "/": being written, ended, seen by a round.
-#define BATCH_ENDED_WRITING_STEM "csu_batch_writing_"
-#define BATCH_ENDED_STEM "csu_batch_ended_"
-#define BATCH_ENDED_SEEN_STEM "csu_batch_seen_"
+// The stems after CSU_TMP_DIR: being written, ended, seen by a round.
+#define BATCH_ENDED_WRITING_STEM "batch_writing_"
+#define BATCH_ENDED_STEM "batch_ended_"
+#define BATCH_ENDED_SEEN_STEM "batch_seen_"
 // The longest such file's path.
 #define BATCH_ENDED_PATH_BYTES 64
 

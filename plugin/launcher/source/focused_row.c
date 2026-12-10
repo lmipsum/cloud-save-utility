@@ -7,8 +7,9 @@
 #include "list_files.h"
 #include "list_row_key.h"
 #include "list_switch.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "row_index.h"
+#include "csu_text.h"
 #include "user_lists.h"
 #include "vsh_types.h"
 #include "xmb_item_text.h"
@@ -17,7 +18,6 @@
 // Room for an item's title and description as UTF-8.
 #define TITLE_BYTES 256
 #define INFO_BYTES 512
-// Room for the path of a list folder's row index.
 
 /** Where the list the user is on is, by the list file it was opened from, and its view. */
 static enum menu_place focused_place(xmb_view *shown)
@@ -49,7 +49,26 @@ static int app_list_url(char *text)
     return list_file_is_apps(text);
 }
 
-char *focused_row_find(const void *list, void *item)
+/**
+ * The list folder whose index has the rows of the list a URL names: the list's own folder, or,
+ * for a list elsewhere, the logged-in user's.
+ * @param on_app_list whether the URL is of one of the app's lists
+ * @param folder receives it, NUL-ended; MENU_TARGET_FOLDER_BYTES
+ * @return 0 when no folder is known
+ */
+static int rows_folder(const char *url, int on_app_list, char *folder)
+{
+    const size_t length = on_app_list && list_file_folder(url) != 0
+                              ? list_file_path(url, "", folder, MENU_TARGET_FOLDER_BYTES)
+                              : user_lists_path("", folder, MENU_TARGET_FOLDER_BYTES);
+    return length == CSU_LIST_FOLDER_LENGTH;
+}
+
+/**
+ * The record of the focused row of a list, as focused_row_find() finds it.
+ * @param folder receives the list folder whose index has it; MENU_TARGET_FOLDER_BYTES
+ */
+static char *find_in_folder(const void *list, void *item, char *folder)
 {
     // A row is known by its title and description together, as the app's index has them.
     char title[TITLE_BYTES];
@@ -64,13 +83,22 @@ char *focused_row_find(const void *list, void *item)
     char rows[USER_LISTS_ROWS_PATH_BYTES];
     const int on_app_list = app_list_url(url);
     const int keyed = on_app_list && list_row_key(url, xmb_list_focused_index(list), key);
-    const size_t rows_length = on_app_list && list_file_folder(url) != 0
-                                   ? list_file_path(url, CSU_ROWS_FILE_NAME, rows, sizeof rows)
-                                   : user_lists_path(CSU_ROWS_FILE_NAME, rows, sizeof rows);
-    return rows_length > 0 ? row_index_find(rows, title, info, keyed ? key : NULL) : NULL;
+    if (!rows_folder(url, on_app_list, folder))
+    {
+        return NULL;
+    }
+    const size_t length = csu_text_append(rows, csu_text_append(rows, 0, sizeof rows, folder),
+                                          sizeof rows, CSU_ROWS_FILE_NAME);
+    return length == sizeof rows - 1 ? row_index_find(rows, title, info, keyed ? key : NULL) : NULL;
 }
 
-char *focused_row_record(enum menu_place *place, xmb_view *shown)
+char *focused_row_find(const void *list, void *item)
+{
+    char folder[MENU_TARGET_FOLDER_BYTES];
+    return find_in_folder(list, item, folder);
+}
+
+char *focused_row_record(enum menu_place *place, xmb_view *shown, char *folder)
 {
     void *list = xmb_focused_list();
     void *item = list != NULL ? xmb_list_item(list, xmb_list_focused_index(list)) : NULL;
@@ -78,7 +106,7 @@ char *focused_row_record(enum menu_place *place, xmb_view *shown)
     {
         return NULL;
     }
-    char *record = focused_row_find(list, item);
+    char *record = find_in_folder(list, item, folder);
     if (record != NULL)
     {
         *place = focused_place(shown);
@@ -90,12 +118,13 @@ int focused_row_is_target(void)
 {
     enum menu_place place = MENU_PLACE_OTHER;
     xmb_view shown;
-    char *record = focused_row_record(&place, &shown);
+    char folder[MENU_TARGET_FOLDER_BYTES];
+    char *record = focused_row_record(&place, &shown, folder);
     if (record == NULL)
     {
         return 0;
     }
-    const int same = menu_target_is(place, shown, record);
+    const int same = menu_target_is(place, shown, folder, record);
     vsh_delete(record);
     return same;
 }

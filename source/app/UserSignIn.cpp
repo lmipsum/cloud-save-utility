@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/UserSignIn.h"
 
-#include "app/XmbWrite.h"
+#include "xmb/XmbWrite.h"
 
 bool KeepSignIn(UserSave &save, Config &config, const std::string &refreshToken)
 {

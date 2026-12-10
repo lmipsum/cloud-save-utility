@@ -10,7 +10,7 @@
 #include "menu_rows.h"
 #include "menu_target.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "paf.h"
 #include "row_panel.h"
 #include "vshcommon.h"

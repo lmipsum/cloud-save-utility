@@ -3,11 +3,11 @@
 // /dev_usb<3 digits>, with its saved data in PS3/SAVEDATA.
 #include "destination.h"
 
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
+#include "console_names.h"
 #include "csu_file.h"
 #include "csu_text.h"
 
-#define USB_DIRECTORY "/dev_usb"
 #define USER_SAVEDATA "/savedata/"
 #define USB_SAVEDATA "/PS3/SAVEDATA/"
 #define PATH_BYTES 128
@@ -16,10 +16,10 @@ size_t destination_root(const destination *where, char *path, size_t room)
 {
     if (where->kind == DESTINATION_USB)
     {
-        const size_t length = csu_text_append(path, 0, room, USB_DIRECTORY);
+        const size_t length = csu_text_append(path, 0, room, CONSOLE_USB_DEVICE_PREFIX);
         return csu_text_put_decimal(path, length, room, where->number, DESTINATION_USB_DIGITS);
     }
-    size_t length = csu_text_append(path, 0, room, DESTINATION_HOMES "/");
+    size_t length = csu_text_append(path, 0, room, CSU_USER_HOME_DIR);
     return csu_text_put_decimal(path, length, room, where->number, DESTINATION_USER_DIGITS);
 }
 
@@ -82,7 +82,7 @@ int destination_usb_device(const char *root, destination *where)
 {
     size_t at = 0;
     uint32_t number = 0;
-    if (!csu_text_starts_with(root, USB_DIRECTORY, &at) ||
+    if (!csu_text_starts_with(root, CONSOLE_USB_DEVICE_PREFIX, &at) ||
         !digits_at(root, at, DESTINATION_USB_DIGITS, &number) ||
         root[at + DESTINATION_USB_DIGITS] != '\0')
     {
@@ -97,12 +97,12 @@ int destination_of_savedata(const char *savedata, destination *where)
     size_t at = 0;
     uint32_t number = 0;
     destination found;
-    if (csu_text_starts_with(savedata, USB_DIRECTORY, &at) &&
+    if (csu_text_starts_with(savedata, CONSOLE_USB_DEVICE_PREFIX, &at) &&
         digits_at(savedata, at, DESTINATION_USB_DIGITS, &number))
     {
         found = (destination){DESTINATION_USB, number, NULL};
     }
-    else if (csu_text_starts_with(savedata, DESTINATION_HOMES "/", &at) &&
+    else if (csu_text_starts_with(savedata, CSU_USER_HOME_DIR, &at) &&
              digits_at(savedata, at, DESTINATION_USER_DIGITS, &number))
     {
         found = (destination){DESTINATION_USER, number, NULL};

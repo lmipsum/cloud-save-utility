@@ -12,9 +12,9 @@
 #include "csu_paths.h"
 
 // Room for a list folder's path and its NUL.
-#define USER_LISTS_DIR_BYTES (CSU_LIST_DIR_LENGTH + 1)
+#define USER_LISTS_DIR_BYTES (CSU_LIST_FOLDER_LENGTH + 1)
 // Room for the path of a list folder's row index (CSU_ROWS_FILE_NAME) and its NUL.
-#define USER_LISTS_ROWS_PATH_BYTES (CSU_LIST_DIR_LENGTH + sizeof CSU_ROWS_FILE_NAME)
+#define USER_LISTS_ROWS_PATH_BYTES (CSU_LIST_FOLDER_LENGTH + sizeof CSU_ROWS_FILE_NAME)
 
 /**
  * A user's list folder, ending in a slash.
@@ -25,7 +25,23 @@
 int user_lists_directory_of(int32_t user, char *directory);
 
 /**
- * A file of the logged-in user's list folder, as the VSH's user settings tell the user.
+ * The logged-in user, as the VSH's user settings tell.
+ * @return the user's number, as the /dev_hdd0/home folder names it; 0 when no user is logged in
+ */
+int32_t user_lists_current_user(void);
+
+/**
+ * A file of a user's list folder.
+ * @param user the user's number, as the /dev_hdd0/home folder names it
+ * @param name the file's name
+ * @param path receives the file's path, NUL-ended
+ * @param room the bytes path has
+ * @return the path's length; 0 when the number is no user's or the path does not fit
+ */
+size_t user_lists_file_of(int32_t user, const char *name, char *path, size_t room);
+
+/**
+ * A file of the logged-in user's list folder (user_lists_current_user()).
  * @param name the file's name
  * @param path receives the file's path, NUL-ended
  * @param room the bytes path has

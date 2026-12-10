@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/BlankScreen.h"
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 
 #include <malloc.h>
 #include <rsx/gcm_sys.h>

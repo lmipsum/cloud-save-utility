@@ -18,7 +18,7 @@
 #include "menu_release.h"
 #include "option_menu_close.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 #include "paf.h"
 #include "vshcommon.h"

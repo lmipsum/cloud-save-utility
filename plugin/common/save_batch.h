@@ -3,7 +3,8 @@
 // row's game, or the saves the user ticks on the selection page; never one of a name no save
 // folder can have (save_folder_name.h). Their texts are the app's row index's (row_record.h),
 // copied for only the batch's saves and only those its pages show for every save; a save's
-// sub-title and detail, up to 1 KB, are read when its row is focused (save_batch_read_texts). A
+// sub-title and detail, up to 1 KB, are read when its row is focused (save_batch_read_texts). The
+// lists are read from the folder of the menu's target (menu_target.h), the one the row was on. A
 // batch lives on the VSH's heap, as the modules write no globals, in one block with its saves and
 // their texts. The logged-in user's own saves, for a copy to the cloud, are a batch too
 // (local_saves.h).
@@ -14,7 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "save_folder_name.h"
 
 /** A save of a batch; its texts are in the batch's block. */
@@ -89,7 +90,7 @@ save_batch *save_batch_of_cloud(void);
 // A view's file, with its NUL (save_batch_view_file): the list folder, the stem, the sort's letter
 // and the suffix.
 #define SAVE_BATCH_VIEW_FILE_BYTES                                                                 \
-    (CSU_LIST_DIR_LENGTH + sizeof CSU_SELECT_LIST_STEM - 1 + 1 + sizeof CSU_LIST_SUFFIX - 1 + 1)
+    (CSU_LIST_FOLDER_LENGTH + sizeof CSU_SELECT_LIST_STEM - 1 + 1 + sizeof CSU_LIST_SUFFIX - 1 + 1)
 
 /**
  * The view of the saves to choose from in a sort, as the app's XmbSelectView names it: of all
@@ -101,9 +102,11 @@ save_batch *save_batch_of_cloud(void);
 size_t save_batch_view_id(char sort, const char *game_id, char *view_id, size_t room);
 
 /**
- * The file of a view of the saves to choose from, in the logged-in user's list folder: the file of
- * the view's sort, which holds every view of it (the app's XmbSelectFile).
- * @return the path's length; 0 when the view is none of these, no user is known, or it does not fit
+ * The file of a view of the saves to choose from, in the list folder the menu reads (the target's,
+ * or without one the logged-in user's): the file of the view's sort, which holds every view of it
+ * (the app's XmbSelectFile).
+ * @return the path's length; 0 when the view is none of these, no folder is known, or it does not
+ *         fit
  */
 size_t save_batch_view_file(const char *view_id, char *path, size_t room);
 

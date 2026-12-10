@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 #include "explore_menu_look.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "vshcommon.h"
 
 // The option menu's levels: the first and its submenus (plane_menu0..2).

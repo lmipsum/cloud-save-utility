@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "app/UserSave.h"
+#include "sync/UserSave.h"
 
 #include <map>
 #include <string>
@@ -55,7 +55,8 @@ class SyncState
     /** Drops the base of a save in memory; Save() keeps that. */
     void Forget(const std::string &name);
     /**
-     * Writes the state into the user's save.
+     * Writes the state into the user's save, committing every change staged in the save with it
+     * (UserSave::Commit()).
      * @return false when the save could not be written
      */
     bool Save() const;

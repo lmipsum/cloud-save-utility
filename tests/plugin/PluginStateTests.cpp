@@ -4,11 +4,12 @@
 // they make without the VSH.
 #include "../Check.h"
 #include "ConsoleFiles.h"
-#include "Stubs.h"
+#include "Fakes.h"
 
 extern "C"
 {
 #include "batch_ended.h"
+#include "csu_file.h"
 #include "current_lists_rule.h"
 #include "destination.h"
 #include "focus_settle.h"
@@ -19,7 +20,7 @@ extern "C"
 #include "local_saves.h"
 #include "menu_rows.h"
 #include "menu_target.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 #include "overwrite_layout.h"
 #include "row_index.h"
@@ -81,7 +82,7 @@ std::string Record(const std::string &kind, const std::string &name, const std::
 /** The lower list's rows the menu offers for a record. */
 int LowerRows(const std::string &record)
 {
-    if (!menu_target_write(MENU_PLACE_CLOUD, xmb_view{'d', 't'}, record.c_str()))
+    if (!menu_target_write(MENU_PLACE_CLOUD, xmb_view{'d', 't'}, TEST_USER_LISTS, record.c_str()))
     {
         return -1;
     }
@@ -356,34 +357,104 @@ TEST(EndedFlowIsFreedOnlyARoundAfterItsFileWasFirstSeen)
     const ConsoleFiles files;
     char path[BATCH_ENDED_PATH_BYTES];
     CHECK(batch_ended_path(BATCH_ENDED_STEM, HeapAddress(0x2abc0010), path, sizeof path) > 0);
-    CHECK_EQUAL(std::string("/dev_hdd0/tmp/csu_batch_ended_2abc0010"), std::string(path));
+    CHECK_EQUAL(std::string("/dev_hdd0/tmp/csu/batch_ended_2abc0010"), std::string(path));
     CHECK_EQUAL(std::size_t(0),
                 batch_ended_path(BATCH_ENDED_STEM, HeapAddress(0x2abc0010), path, 20));
     CHECK(batch_ended_hand_over(HeapAddress(0x2abc0010)));
-    CHECK(files.Has("/dev_hdd0/tmp/csu_batch_ended_2abc0010"));
-    CHECK(!files.Has("/dev_hdd0/tmp/csu_batch_writing_2abc0010"));
+    CHECK(files.Has("/dev_hdd0/tmp/csu/batch_ended_2abc0010"));
+    CHECK(!files.Has("/dev_hdd0/tmp/csu/batch_writing_2abc0010"));
     // The round that first sees it frees nothing; the next one does, once.
     CHECK(Round().empty());
-    CHECK(files.Has("/dev_hdd0/tmp/csu_batch_seen_2abc0010"));
+    CHECK(files.Has("/dev_hdd0/tmp/csu/batch_seen_2abc0010"));
     CHECK(batch_ended_hand_over(HeapAddress(0x2abc0020)));
     CHECK(Round() == std::vector<std::uint32_t>{0x2abc0010});
     CHECK(Round() == std::vector<std::uint32_t>{0x2abc0020});
     CHECK(Round().empty());
-    CHECK(!files.Has("/dev_hdd0/tmp/csu_batch_seen_2abc0010"));
+    CHECK(!files.Has("/dev_hdd0/tmp/csu/batch_seen_2abc0010"));
     // One that does not read back as written is taken away a round after it was seen, unfreed.
-    files.Put("/dev_hdd0/tmp/csu_batch_ended_2abc0030", "csut2abc00");
+    files.Put("/dev_hdd0/tmp/csu/batch_ended_2abc0030", "csut2abc00");
     CHECK(Round().empty());
-    CHECK(files.Has("/dev_hdd0/tmp/csu_batch_seen_2abc0030"));
+    CHECK(files.Has("/dev_hdd0/tmp/csu/batch_seen_2abc0030"));
     CHECK(Round().empty());
-    CHECK(!files.Has("/dev_hdd0/tmp/csu_batch_seen_2abc0030"));
+    CHECK(!files.Has("/dev_hdd0/tmp/csu/batch_seen_2abc0030"));
     // One being written is no round's; the console's start takes every one away.
-    files.Put("/dev_hdd0/tmp/csu_batch_writing_2abc0040", "csut2abc");
+    files.Put("/dev_hdd0/tmp/csu/batch_writing_2abc0040", "csut2abc");
     CHECK(batch_ended_hand_over(HeapAddress(0x2abc0050)));
     CHECK(Round().empty());
     batch_ended_forget();
     CHECK(Round().empty());
-    CHECK(!files.Has("/dev_hdd0/tmp/csu_batch_writing_2abc0040"));
-    CHECK(!files.Has("/dev_hdd0/tmp/csu_batch_seen_2abc0050"));
+    CHECK(!files.Has("/dev_hdd0/tmp/csu/batch_writing_2abc0040"));
+    CHECK(!files.Has("/dev_hdd0/tmp/csu/batch_seen_2abc0050"));
+    CHECK(files.LeftNothing());
+}
+
+TEST(ThePluginsFilesAreInTheAppsOwnTmpFolder)
+{
+    const std::string folder = "/dev_hdd0/tmp/csu/";
+    CHECK_EQUAL(folder, std::string(CSU_TMP_DIR));
+    const std::vector<std::pair<const char *, const char *>> files{
+        {CSU_MENU_TARGET, "menu_target"},
+        {CSU_MENU_RELEASE, "menu_release"},
+        {CSU_XMB_STATE, "xmb_state"},
+        {CSU_DIALOG_OPEN, "dialog_open"},
+        {CSU_LOG_FILE, "menu.log"},
+        {CSU_MENU_REFOCUS, "menu_refocus"},
+        {CSU_LAUNCH_REQUEST, "launch"},
+        {CSU_UNINSTALL_REQUEST, "uninstall"},
+        {CSU_LAUNCHER_STATE, "launcher_state"}};
+    for (const auto &file : files)
+    {
+        CHECK_EQUAL(folder + file.second, std::string(file.first));
+    }
+}
+
+TEST(TheLauncherMakesTheTmpFolderAndKeepsOneThatIsThere)
+{
+    const ConsoleFiles files;
+    std::filesystem::remove_all(files.root + kTmp);
+    CHECK(csu_make_directory(CSU_TMP_DIR));
+    CHECK(std::filesystem::is_directory(files.root + kTmp));
+    CHECK(csu_write_file(CSU_LAUNCH_REQUEST, "launch"));
+    CHECK(csu_make_directory(CSU_TMP_DIR));
+    CHECK_EQUAL(std::string("launch"), files.Get(CSU_LAUNCH_REQUEST));
+    // Only a folder's path, with its slash, is taken.
+    CHECK(!csu_make_directory(CSU_TMP_ROOT));
+    CHECK(!csu_make_directory(""));
+    CHECK(files.LeftNothing());
+}
+
+TEST(WithoutTheTmpFolderAPluginsWriteFailsAsAnyOther)
+{
+    const ConsoleFiles files;
+    std::filesystem::remove_all(files.root + kTmp);
+    CHECK(!csu_write_file(CSU_MENU_TARGET, "row"));
+    CHECK(!csu_append_line(CSU_REGISTER_REQUEST, "save"));
+    CHECK(!heap_address_write(CSU_LAUNCHER_STATE, HeapAddress(0x2abc0010)));
+    CHECK(!batch_ended_hand_over(HeapAddress(0x2abc0010)));
+    CHECK(csu_remove_file(CSU_MENU_TARGET));
+    CHECK(!csu_file_exists(CSU_TMP_ROOT));
+    CHECK(files.LeftNothing());
+}
+
+TEST(TheUninstalledLauncherTakesTheTmpFolderAwayAndNothingBeside)
+{
+    const ConsoleFiles files;
+    files.Put(CSU_LAUNCH_REQUEST, "launch");
+    files.Put(CSU_LOG_FILE, "log");
+    files.Put("/dev_hdd0/tmp/csu_launch", "");
+    files.Put("/dev_hdd0/tmp/wm_request", "");
+    CHECK(csu_remove_directory(CSU_TMP_DIR));
+    CHECK(!files.Has(CSU_TMP_ROOT));
+    CHECK(files.Has("/dev_hdd0/tmp/csu_launch"));
+    CHECK(files.Has("/dev_hdd0/tmp/wm_request"));
+    // Gone already, as the app took it, it is no failure.
+    CHECK(csu_remove_directory(CSU_TMP_DIR));
+    // A folder in it is no file of the plugins': it stays, and so does the folder.
+    std::filesystem::create_directories(files.root + CSU_TMP_DIR "folder");
+    files.Put(CSU_NOTIFY_REQUEST, "notice");
+    CHECK(!csu_remove_directory(CSU_TMP_DIR));
+    CHECK(!files.Has(CSU_NOTIFY_REQUEST));
+    CHECK(files.Has(CSU_TMP_DIR "folder"));
     CHECK(files.LeftNothing());
 }
 
@@ -465,9 +536,9 @@ TEST(FocusedSavesTextsAreReadOnceUntilAnotherSaveIsFocused)
     row_texts *kept = nullptr;
     const auto reads = [](const std::function<void()> &focus)
     {
-        const int before = stub_fs_opens();
+        const int before = fake_fs_opens();
         focus();
-        return stub_fs_opens() - before;
+        return fake_fs_opens() - before;
     };
     const row_texts *texts = nullptr;
     CHECK_EQUAL(1, reads([&] { texts = row_texts_of(&kept, "BLES00001-A"); }));
@@ -479,7 +550,7 @@ TEST(FocusedSavesTextsAreReadOnceUntilAnotherSaveIsFocused)
     // Another row reads, and only its texts are kept.
     CHECK_EQUAL(1, reads([&] { texts = row_texts_of(&kept, "BLES00001-B"); }));
     CHECK(texts != nullptr && std::string(texts->name) == "BLES00001-B");
-    CHECK_EQUAL(1, stub_heap_blocks());
+    CHECK_EQUAL(1, fake_heap_blocks());
     CHECK_EQUAL(1, reads([&] { texts = row_texts_of(&kept, "BLES00001-A"); }));
     // A save the index lacks: nothing shown, the kept texts stay.
     CHECK_EQUAL(1, reads([&] { texts = row_texts_of(&kept, "BLES00001-C"); }));
@@ -513,7 +584,7 @@ TEST(TheSavesInTheCloudRowOffersInformationAlone)
     const ConsoleFiles files;
     const std::string cloud = "C\tcsu_cloud\t\t\t11.8 GB / 15 GB\n";
     menu_head head;
-    CHECK(menu_target_write(MENU_PLACE_CLOUD, xmb_view{'d', 't'}, cloud.c_str()) &&
+    CHECK(menu_target_write(MENU_PLACE_CLOUD, xmb_view{'d', 't'}, TEST_USER_LISTS, cloud.c_str()) &&
           menu_target_peek(&head) && head.kind == ROW_RECORD_CLOUD);
     CHECK_EQUAL(0, menu_row_count(&head, MENU_LIST_UPPER));
     CHECK_EQUAL(1, menu_row_count(&head, MENU_LIST_LOWER));
@@ -534,7 +605,8 @@ TEST(GroupContentIsOfferedOnlyWhereTheSavesInTheCloudAreListed)
     {
         menu_head head;
         bool offered = false;
-        if (menu_target_write(place, xmb_view{'d', 't'}, save.c_str()) && menu_target_peek(&head))
+        if (menu_target_write(place, xmb_view{'d', 't'}, TEST_USER_LISTS, save.c_str()) &&
+            menu_target_peek(&head))
         {
             for (int row = 0; row < menu_row_count(&head, MENU_LIST_UPPER); ++row)
             {
@@ -556,24 +628,25 @@ TEST(MenuTargetIsKnownAgainAndItsNameLooksAtOnlyThePeekedBytes)
     const ConsoleFiles files;
     const std::string record = Record("S", "BLES00001-A", "BLES00001");
     const xmb_view shown{'d', 't'};
-    CHECK(menu_target_write(MENU_PLACE_CLOUD, shown, record.c_str()));
-    CHECK(menu_target_is(MENU_PLACE_CLOUD, shown, record.c_str()));
-    CHECK(!menu_target_is(MENU_PLACE_GAME_FOLDER, shown, record.c_str()));
-    CHECK(!menu_target_is(MENU_PLACE_CLOUD, xmb_view{'t', 't'}, record.c_str()));
-    CHECK(
-        !menu_target_is(MENU_PLACE_CLOUD, shown, Record("S", "BLES00001-B", "BLES00001").c_str()));
+    CHECK(menu_target_write(MENU_PLACE_CLOUD, shown, TEST_USER_LISTS, record.c_str()));
+    CHECK(menu_target_is(MENU_PLACE_CLOUD, shown, TEST_USER_LISTS, record.c_str()));
+    CHECK(!menu_target_is(MENU_PLACE_GAME_FOLDER, shown, TEST_USER_LISTS, record.c_str()));
+    CHECK(!menu_target_is(MENU_PLACE_CLOUD, xmb_view{'t', 't'}, TEST_USER_LISTS, record.c_str()));
+    CHECK(!menu_target_is(MENU_PLACE_CLOUD, shown, TEST_USER_LISTS,
+                          Record("S", "BLES00001-B", "BLES00001").c_str()));
     menu_head head;
     CHECK(menu_target_peek(&head) && head.acts && head.kind == 'S' &&
           head.place == MENU_PLACE_CLOUD);
     // A key so long that the name is past what peek reads: no actions rather than a guess.
     const std::string longKey = "S\t" + std::string(150, 'k') + "\tBLES00001-A\tGame\tinfo\tSub" +
                                 "\t01/11/2026\t1 KB\tDetail\tBLES00001";
-    CHECK(menu_target_write(MENU_PLACE_CLOUD, shown, longKey.c_str()));
+    CHECK(menu_target_write(MENU_PLACE_CLOUD, shown, TEST_USER_LISTS, longKey.c_str()));
     CHECK(menu_target_peek(&head) && !head.acts);
     CHECK_EQUAL(1, menu_row_count(&head, MENU_LIST_LOWER));
     // Gone: neither the same nor peeked.
     std::remove((files.root + CSU_MENU_TARGET).c_str());
-    CHECK(!menu_target_is(MENU_PLACE_CLOUD, shown, longKey.c_str()) && !menu_target_peek(&head));
+    CHECK(!menu_target_is(MENU_PLACE_CLOUD, shown, TEST_USER_LISTS, longKey.c_str()) &&
+          !menu_target_peek(&head));
     CHECK(files.LeftNothing());
 }
 
@@ -1091,13 +1164,17 @@ TEST(AUsersListFolderIsInTheUsersSaveOfTheApps)
     CHECK(!user_lists_directory_of(-1, folder));
     CHECK(!user_lists_directory_of(100000000, folder));
     char path[USER_LISTS_DIR_BYTES + 16];
-    stub_set_user(12);
+    fake_set_user(12);
+    CHECK_EQUAL(12, user_lists_current_user());
     CHECK_EQUAL(std::string("/dev_hdd0/home/00000012/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML"),
                 std::string(path, user_lists_path("MENU.XML", path, sizeof path)));
+    CHECK_EQUAL(std::string("/dev_hdd0/home/00000003/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML"),
+                std::string(path, user_lists_file_of(3, "MENU.XML", path, sizeof path)));
+    CHECK_EQUAL(std::size_t(0), user_lists_file_of(0, "MENU.XML", path, sizeof path));
     CHECK_EQUAL(std::size_t(0), user_lists_path("MENU.XML", path, USER_LISTS_DIR_BYTES));
-    stub_set_user(0);
+    fake_set_user(0);
     CHECK_EQUAL(std::size_t(0), user_lists_path("MENU.XML", path, sizeof path));
-    stub_set_user(1);
+    fake_set_user(1);
 }
 
 TEST(AListsFolderAndItsFilesAreTheFolderItIsIn)
@@ -1113,12 +1190,55 @@ TEST(AListsFolderAndItsFilesAreTheFolderItIsIn)
     // The folder the folder row opens, which Cobra maps to the user's or the signed-out lists.
     const std::string mapped =
         std::string("xmb://localhost") + CSU_CURRENT_DIR + "MENU.XML#csu_menu_view";
-    CHECK_EQUAL(std::string("xmb://localhost").size() + CSU_LIST_DIR_LENGTH,
+    CHECK_EQUAL(std::string("xmb://localhost").size() + CSU_LIST_FOLDER_LENGTH,
                 list_file_folder(mapped.c_str()));
     CHECK_EQUAL(std::string(CSU_CURRENT_DIR) + "ROWS.TXT",
                 std::string(path, list_file_path(mapped.c_str(), "ROWS.TXT", path, sizeof path)));
     CHECK_EQUAL(std::size_t(0),
                 list_file_path("xcb://localhost/query?x", "ROWS.TXT", path, sizeof path));
+    // The row index of the folder, as the panel and the menu's target find a row in it.
+    CHECK_EQUAL(std::string(CSU_CURRENT_DIR) + CSU_ROWS_FILE_NAME,
+                std::string(path, list_file_rows_path(mapped.c_str(), path, sizeof path)));
+    CHECK_EQUAL(std::size_t(0), list_file_rows_path("xcb://localhost/query?x", path, sizeof path));
+}
+
+TEST(TheMenuReadsTheListsOfTheFolderItsRowWasOn)
+{
+    const ConsoleFiles files;
+    // The folder row's lists mapped to other lists than the logged-in user's, as on a firmware
+    // whose logins the launcher does not follow.
+    const std::string other = "/dev_hdd0/home/00000002/savedata/" CSU_USER_SAVE_FOLDER "/";
+    std::filesystem::create_directories(files.root + other);
+    files.Put(kRows, Record("S", "BLES00001-MINE", "BLES00001"));
+    files.Put(other + CSU_ROWS_FILE_NAME, Record("S", "BLES00001-SHOWN", "BLES00001"));
+    const std::string record = Record("S", "BLES00001-SHOWN", "BLES00001");
+    CHECK(menu_target_write(MENU_PLACE_CLOUD, xmb_view{'d', 't'}, other.c_str(), record.c_str()));
+    char folder[MENU_TARGET_FOLDER_BYTES];
+    CHECK(menu_target_folder(folder) && other == folder);
+    save_batch *game = save_batch_of_game("BLES00001");
+    CHECK(game != nullptr && game->count == 1 &&
+          std::strcmp(game->saves[0].name, "BLES00001-SHOWN") == 0);
+    if (game != nullptr)
+    {
+        save_batch_free(game);
+    }
+    char path[SAVE_BATCH_VIEW_FILE_BYTES];
+    CHECK_EQUAL(other + "SELECT_D.XML",
+                std::string(path, save_batch_view_file("csu_select_d", path, sizeof path)));
+    // A folder of another length is no list folder: no target is written.
+    CHECK(
+        !menu_target_write(MENU_PLACE_CLOUD, xmb_view{'d', 't'}, "/dev_hdd0/tmp/", record.c_str()));
+    // Without a target, the logged-in user's.
+    std::remove((files.root + CSU_MENU_TARGET).c_str());
+    CHECK(!menu_target_folder(folder));
+    game = save_batch_of_game("BLES00001");
+    CHECK(game != nullptr && game->count == 1 &&
+          std::strcmp(game->saves[0].name, "BLES00001-MINE") == 0);
+    if (game != nullptr)
+    {
+        save_batch_free(game);
+    }
+    CHECK(files.LeftNothing());
 }
 
 TEST(TheAppsOwnSaveIsNoneOfTheSavesToChooseFrom)

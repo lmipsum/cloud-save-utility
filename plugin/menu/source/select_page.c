@@ -20,7 +20,7 @@
 #include "menu_text.h"
 #include "csu_log.h"
 #include "csu_paths.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 #include "paf.h"
 #include "local_saves.h"
@@ -34,7 +34,7 @@
 #include "utf8.h"
 #include "widget_look.h"
 #include "xmb_list.h"
-#include "xsetting.h"
+#include "user_lists.h"
 
 // A view's file holds that view alone, which its URI still names.
 #define SELECT_URI_VIEW "#"
@@ -412,7 +412,7 @@ int select_page_open(batch_flow *flow)
         !upload_query_is_group(flow->source_query) && flow->query == NULL &&
         !flow->saves->query_known)
     {
-        flow->query = save_query_start(xsetting_users()->GetCurrentUserNumber());
+        flow->query = save_query_start(user_lists_current_user());
     }
     return 1;
 }

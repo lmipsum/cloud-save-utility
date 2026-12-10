@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/Config.h"
 
-#include "app/DebugLog.h"
 #include "json/Json.h"
+#include "log/DebugLog.h"
 
 namespace
 {
+// A sign-in kept before may hold a key of the backup folder's id as well, which is not read: the
+// folder is found by its name.
 const char kRefreshToken[] = "refresh_token";
-const char kRootId[] = "root_id";
 } // namespace
 
 bool LoadConfig(const UserSave &save, Config &config)
@@ -20,10 +21,6 @@ bool LoadConfig(const UserSave &save, Config &config)
         return false;
     }
     config.refreshToken = saved[kRefreshToken].Str();
-    if (saved.Has(kRootId))
-    {
-        config.rootFolderId = saved[kRootId].Str();
-    }
     return true;
 }
 
@@ -36,6 +33,5 @@ void SaveConfig(UserSave &save, const Config &config)
     }
     Json saved;
     saved.Add(kRefreshToken, Json(config.refreshToken));
-    saved.Add(kRootId, Json(config.rootFolderId));
     save.Write(configFile, saved.Str(), SaveFileKind::Protected);
 }

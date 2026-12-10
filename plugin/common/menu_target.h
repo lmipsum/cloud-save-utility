@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The row the save menu acts on, which the launcher leaves in CSU_MENU_TARGET before it loads the
 // menu's view: where the row's list is, the view that list shows (its sort's and group's letters,
-// '-' when not known), a tab, then the row's record from the app's index as it is there
-// (row_record.h). It stays while the menu or one of its pages is open.
+// '-' when not known), the list folder whose index has the row (csu_paths.h), a tab, then the
+// row's record from the app's index as it is there (row_record.h). It stays while the menu or one
+// of its pages is open, and the menu reads the folder's lists for it (save_batch.h).
 
 #ifndef CSU_MENU_TARGET_H
 #define CSU_MENU_TARGET_H
@@ -10,8 +11,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "csu_paths.h"
 #include "row_record.h"
 #include "xmb_view.h"
+
+// Room for the target's list folder and its NUL.
+#define MENU_TARGET_FOLDER_BYTES (CSU_LIST_FOLDER_LENGTH + 1)
 
 /** Where the row's list is, which decides what the list's view can change there. */
 enum menu_place
@@ -52,16 +57,26 @@ typedef struct
 /**
  * Leaves the target for the menu's view.
  * @param shown the view the row's list shows; XMB_VIEW_UNKNOWN letters when not known
+ * @param folder the list folder whose index has the row, CSU_LIST_FOLDER_LENGTH bytes ending in a
+ *        slash
  * @param record the row's record, NUL-ended, as the index has it
- * @return 1 when it was written
+ * @return 1 when it was written; 0 as well for a folder of another length
  */
-int menu_target_write(enum menu_place place, xmb_view shown, const char *record);
+int menu_target_write(enum menu_place place, xmb_view shown, const char *folder,
+                      const char *record);
 
 /**
  * Whether the target is the one menu_target_write leaves for these.
  * @return 0 as well when there is no target
  */
-int menu_target_is(enum menu_place place, xmb_view shown, const char *record);
+int menu_target_is(enum menu_place place, xmb_view shown, const char *folder, const char *record);
+
+/**
+ * The list folder whose index has the target's row.
+ * @param folder receives it, NUL-ended; MENU_TARGET_FOLDER_BYTES
+ * @return 1 when the target is there and holds one
+ */
+int menu_target_folder(char *folder);
 
 /**
  * Reads the target's head, without its fields.

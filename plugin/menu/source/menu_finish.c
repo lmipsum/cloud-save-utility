@@ -9,7 +9,7 @@
 #include "menu_release.h"
 #include "option_menu_close.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_file.h"
 #include "paf.h"
 #include "xmb_backdrop.h"

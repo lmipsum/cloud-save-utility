@@ -12,14 +12,14 @@
 #define PROXY_MAP_RULE_H
 
 /** Where the user is in the XMB, as the launcher can tell. */
-enum user_place
+enum xmb_place
 {
     /** Not known: explore_plugin's query was not readable. */
-    USER_PLACE_UNKNOWN,
+    XMB_PLACE_UNKNOWN,
     /** Elsewhere than on the app's lists. */
-    USER_PLACE_ELSEWHERE,
+    XMB_PLACE_ELSEWHERE,
     /** On one of the app's lists. */
-    USER_PLACE_APP_LIST,
+    XMB_PLACE_APP_LIST,
 };
 
 /** What the launcher does with idle_plugin's place. */
@@ -46,8 +46,8 @@ enum proxy_map_step
  * @param proxy_there whether the app's proxy is where the app installs it
  * @param mapped whether the launcher's mapping holds; updated to what it is after the step
  */
-enum proxy_map_step proxy_map_next(int webman_in_slot, enum user_place place,
-                                   int webman_proxy_there, int proxy_there, int *mapped);
+enum proxy_map_step proxy_map_next(int webman_in_slot, enum xmb_place place, int webman_proxy_there,
+                                   int proxy_there, int *mapped);
 
 /**
  * Whether webMAN's proxy is to be loaded beside the app's (proxy_forward_rule.h): only while the

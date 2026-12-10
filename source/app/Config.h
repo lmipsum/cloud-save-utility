@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "app/UserSave.h"
+#include "sync/UserSave.h"
 
 #include <string>
 
 /** The name of the user's sign-in in the user's save. */
 const char configFile[] = "CONFIG.DAT";
 
-/** What the app keeps of a user between runs: the sign-in and where the backup is. */
+/** What the app keeps of a user between runs: the sign-in. */
 struct Config
 {
     /** The Google refresh token; empty when nobody has signed in. */
     std::string refreshToken;
-    /** The Drive id of the Cloud Save Utility folder; "root" until it is known. */
-    std::string rootFolderId = "root";
 };
 
 /**

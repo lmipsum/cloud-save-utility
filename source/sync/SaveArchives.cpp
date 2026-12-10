@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/SaveArchives.h"
 
-#include "app/DebugLog.h"
+#include "log/DebugLog.h"
 #include "sync/GameName.h"
 #include "sync/ParamPfd.h"
 #include "sync/ParamSfo.h"
 #include "sync/Tar.h"
+#include "sync/TextSuffix.h"
 #include "save_folder_name.h"
 
 #include <algorithm>
@@ -41,7 +42,7 @@ std::string AsideFolder(const std::string &workDirectory, const std::string &nam
 /** Whether a save is the app's own, which only the system's save API writes. */
 bool IsAppsSave(const std::string &name)
 {
-    const bool apps = save_folder_is_apps(name.data(), name.size()) != 0;
+    const bool apps = save_folder_is_app_save(name.data(), name.size()) != 0;
     if (apps)
     {
         debugPrintf("SaveArchives: %s is the app's own save, which no archive replaces\n",
@@ -56,8 +57,7 @@ bool IsAppsSave(const std::string &name)
  */
 bool CutSuffix(std::string &name, const std::string &suffix)
 {
-    if (name.size() <= suffix.size() ||
-        name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+    if (name.size() <= suffix.size() || !EndsWith(name, suffix))
     {
         return false;
     }
@@ -83,7 +83,7 @@ void CleanUpSaveWrites(LocalStorage &storage, const std::string &savedata,
             const std::string folder = savedata + "/" + name;
             // Only a save folder's own name goes into the savedata, never the app's own save.
             const bool restorable = save_folder_name_valid(name.data(), name.size()) &&
-                                    !save_folder_is_apps(name.data(), name.size());
+                                    !save_folder_is_app_save(name.data(), name.size());
             const bool restored =
                 restorable && !FileExists(storage, folder) && storage.Rename(path, folder);
             debugPrintf("CleanUpSaveWrites: %s %s\n", name.c_str(),
@@ -241,6 +241,10 @@ Downloaded SaveArchives::Download(const std::string &name, const CloudSave &clou
 {
     m_display.SetText(ProgressBar::Current,
                       "Downloading " + GameName(TitleId(name), cloudSave.texts.title));
+    if (IsAppsSave(name))
+    {
+        return Downloaded::Failed;
+    }
     FetchedArchive fetched;
     if (!Fetch(name, cloudSave, fetched))
     {
@@ -262,11 +266,6 @@ Downloaded SaveArchives::Download(const std::string &name, const CloudSave &clou
 bool SaveArchives::WriteOwn(const std::string &name, const CloudSave &cloudSave,
                             FetchedArchive &fetched)
 {
-    if (IsAppsSave(name))
-    {
-        m_storage.Remove(fetched.path);
-        return false;
-    }
     const std::string written = WrittenFolder(m_workDirectory, name);
     const std::string folder = m_savedata + "/" + name;
     m_storage.MakeDirectory(written);

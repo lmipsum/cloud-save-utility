@@ -26,9 +26,9 @@ typedef struct
 /**
  * One look at the app's folder and the uninstall's request.
  * @param app_present whether the folder is there now
- * @param asked whether the request is there now
+ * @param uninstall_requested whether the request is there now
  * @return whether the app was uninstalled, now or before
  */
-int uninstall_watch_step(uninstall_watch *watch, int app_present, int asked);
+int uninstall_watch_step(uninstall_watch *watch, int app_present, int uninstall_requested);
 
 #endif

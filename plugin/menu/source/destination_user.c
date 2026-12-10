@@ -4,13 +4,13 @@
 #include "destination_user.h"
 
 #include "csu_file.h"
-#include "xsetting.h"
+#include "user_lists.h"
 
 #define PATH_BYTES 128
 
 int destination_current_user(destination *where)
 {
-    const int32_t current = xsetting_users()->GetCurrentUserNumber();
+    const int32_t current = user_lists_current_user();
     *where = (destination){DESTINATION_USER, current > 0 ? (uint32_t)current : 0, NULL};
     return current > 0;
 }

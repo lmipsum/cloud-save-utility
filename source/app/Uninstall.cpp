@@ -3,15 +3,14 @@
 
 #include <algorithm>
 
-bool RemoveFilesNamed(LocalStorage &storage, const std::string &directory,
-                      const std::string &prefix, const std::vector<std::string> &kept)
+bool RemoveFilesExcept(LocalStorage &storage, const std::string &directory,
+                       const std::vector<std::string> &kept)
 {
     std::vector<std::string> paths;
     for (const std::string &name : storage.List(directory))
     {
         const std::string path = directory + "/" + name;
-        if (name.compare(0, prefix.size(), prefix) == 0 &&
-            std::find(kept.begin(), kept.end(), path) == kept.end())
+        if (std::find(kept.begin(), kept.end(), path) == kept.end())
         {
             paths.push_back(path);
         }

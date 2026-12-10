@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "app/UserSave.h"
+#include "TestConsole.h"
+
 #include "sync/LocalStorage.h"
+#include "sync/SaveStore.h"
 
 #include <string>
 
@@ -74,3 +76,9 @@ class FolderSaveStore : public SaveStore
     LocalStorage &m_storage;
     std::string m_folder;
 };
+
+/** Where a console's user keeps the user's save in the tests. */
+inline std::string SaveFolder(const TestConsole &on)
+{
+    return on.Scratch() + "/save";
+}

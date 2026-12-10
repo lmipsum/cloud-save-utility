@@ -22,7 +22,7 @@
 #include "list_row_key.h"
 #include "menu_view.h"
 #include "option_guide.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "csu_text.h"
 #include "paf.h"
 #include "row_record.h"
@@ -177,8 +177,7 @@ static int64_t index_time(const char *url)
 {
     char rows[USER_LISTS_ROWS_PATH_BYTES];
     CellFsStat status;
-    return list_file_path(url, CSU_ROWS_FILE_NAME, rows, sizeof rows) > 0 &&
-                   cellFsStat(rows, &status) == 0
+    return list_file_rows_path(url, rows, sizeof rows) > 0 && cellFsStat(rows, &status) == 0
                ? (int64_t)status.st_mtime
                : 0;
 }

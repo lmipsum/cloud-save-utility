@@ -8,7 +8,7 @@
 #include "explore_entry.h"
 #include "heap_address.h"
 #include "csu_log.h"
-#include "plugin_paths.h"
+#include "csu_plugin_paths.h"
 #include "traced_code.h"
 
 #define FORM_TRACED 0x4a214u
