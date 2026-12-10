@@ -60,6 +60,8 @@ Notice RunSync(const AppServices &services, const UserRun &run, RunListing &list
                   services.clock, folderId, run.savedata, run.work, run.target);
         done = sync.Run();
         lost = sync.Lost();
+        // The bars are done with, or a question took their place: the rest is a wait.
+        dialog.ShowPleaseWait();
         stateKept = records.state.Save();
         notResigned = sync.NotResigned().size();
     }
@@ -67,8 +69,8 @@ Notice RunSync(const AppServices &services, const UserRun &run, RunListing &list
     if (full)
     {
         dialog.ShowError(driveFullMessage);
+        dialog.ShowPleaseWait();
     }
-    dialog.Close();
     if (!done)
     {
         return Problem(DriveFailureMessage(services));

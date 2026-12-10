@@ -151,6 +151,8 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
         stopWith("Cloud Save Utility needs a network connection.");
         return;
     }
+    // Until a dialog of its own comes, the user sees the run at work, not an empty screen.
+    syncDialog.ShowPleaseWait();
     ClientCredentials client = LoadUserCredentials(CSU_CLIENT_FILE, "google");
     if (!client.IsComplete())
     {
@@ -217,14 +219,9 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
     // Still signed out, the lists written at the start are the ones.
     if (!listing.listsCurrent && (!startedSignedOut || !config.refreshToken.empty()))
     {
-        // The back button takes the message away; the lists are written all the same. A save's
-        // row has shown it already.
-        if (!listing.gamesKnown)
-        {
-            syncDialog.ShowWaiting("Updating the list...");
-        }
+        // Shown already, it stays without a blink.
+        syncDialog.ShowPleaseWait();
         RefreshXmb(services, run, userPlace, !config.refreshToken.empty(), listing);
-        syncDialog.Close();
     }
     if (run.target == nullptr)
     {

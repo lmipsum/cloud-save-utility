@@ -52,6 +52,7 @@ void RunUninstall(const AppServices &services, ConsoleStorage &storage)
     {
         return;
     }
+    dialog.ShowPleaseWait();
     if (!UninstallXmbFolder(storage))
     {
         // Told as the system tells a delete that went wrong.
@@ -68,10 +69,6 @@ void RunUninstall(const AppServices &services, ConsoleStorage &storage)
         launcherLoaded ? launcherFiles : std::vector<std::string>();
     bool removed = RemoveLauncher(storage, launcherPlace);
     removed = RemoveFilesExcept(storage, CSU_TMP_ROOT, kept) && removed;
-    if (launcherLoaded)
-    {
-        dialog.ShowWaiting(teardownWaiting);
-    }
     const u64 waitStart = sysGetSystemTime();
     const LauncherTeardown teardown =
         AwaitLauncherTeardown(storage, launcherLoaded, launcherStates,
@@ -86,10 +83,6 @@ void RunUninstall(const AppServices &services, ConsoleStorage &storage)
     // before the restart that loads it; then nothing took the request, which goes with the folder.
     removed = RemoveTmpFolder(storage) && removed;
     debugPrintf("RunUninstall: %s\n", removed ? "done" : "NOT all removed");
-    if (launcherLoaded)
-    {
-        dialog.Close();
-    }
     if (!removed)
     {
         dialog.ShowError(xmbDeleteError);

@@ -13,15 +13,11 @@ Notice SignIn(const AppServices &services, UserSave &save, Config &config)
 {
     GoogleDeviceAuth &auth = services.auth;
     SyncDialog &dialog = services.dialog;
-    dialog.ShowWaiting("Asking Google for a sign-in code...");
+    dialog.ShowPleaseWait();
     const std::string code = auth.Start();
     if (code.empty())
     {
         return Problem("Cannot reach Google. Check the network.");
-    }
-    if (dialog.WaitingClosed())
-    {
-        return Result("Sign-in cancelled.");
     }
     if (!dialog.ShowWaiting("On a phone or computer, open " + auth.VerificationUrl() +
                             " and enter this code:\n\n" + code))
@@ -37,14 +33,14 @@ Notice SignIn(const AppServices &services, UserSave &save, Config &config)
         {
             if (services.closing != 0 || dialog.WaitingClosed())
             {
-                dialog.Close();
+                dialog.ShowPleaseWait();
                 return Result("Sign-in cancelled.");
             }
             sysUsleep(backPollMicroseconds);
         }
         status = auth.Poll();
     }
-    dialog.Close();
+    dialog.ShowPleaseWait();
     if (status != GoogleDeviceAuth::Approved)
     {
         return Problem("The sign-in did not go through. Try again.");

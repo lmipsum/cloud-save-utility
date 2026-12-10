@@ -137,7 +137,7 @@ Notice RunXmbAction(const AppServices &services, const UserRun &run, Config &con
     // A copy leaves the cloud as it was, the browser knows of a save it moved to the trash, and it
     // listed the cloud anew after an upload.
     // Telling how each save is on the console reads them, which takes a while.
-    services.dialog.ShowWaiting("Updating the list...");
+    services.dialog.ShowPleaseWait();
     listing.games = XmbGames(cloud.browser, run.storage, run.savedata, ReadDateStyle());
     listing.gamesKnown = true;
     return picked;

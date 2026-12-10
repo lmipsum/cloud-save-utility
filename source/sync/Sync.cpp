@@ -20,7 +20,6 @@ Sync::Sync(CloudStorage &cloud, SyncState &state, LocalStorage &storage, SaveReg
 
 bool Sync::Run()
 {
-    m_display.SetText(ProgressBar::Overall, "Comparing saves...");
     std::map<std::string, CloudSave> cloudSaves;
     if (!ListCloudSaves(m_cloud, m_rootFolderId, m_state, cloudSaves))
     {
@@ -146,10 +145,15 @@ void Sync::Transfer(const Plan &plan)
     {
         bytes += download.cloud.size;
     }
-    SaveProgress progress(m_display, m_clock, plan.uploads.size() + plan.downloads.size(), bytes);
     debugPrintf("Sync::Transfer: %u saves to upload, %u to download\n",
                 static_cast<unsigned int>(plan.uploads.size()),
                 static_cast<unsigned int>(plan.downloads.size()));
+    // With nothing to move, no bar comes up.
+    if (plan.uploads.empty() && plan.downloads.empty())
+    {
+        return;
+    }
+    SaveProgress progress(m_display, m_clock, plan.uploads.size() + plan.downloads.size(), bytes);
     std::vector<std::string> names;
     for (const Upload &upload : plan.uploads)
     {

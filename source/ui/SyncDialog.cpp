@@ -27,6 +27,10 @@ const msgType kBarErrorType = MSG_DIALOG_ERROR;
 const msgType kInfoType = static_cast<msgType>(MSG_DIALOG_NORMAL | MSG_DIALOG_BTN_TYPE_OK);
 // Without buttons: only the back button closes it, while the app waits for something else.
 const msgType kWaitingType = MSG_DIALOG_NORMAL;
+// The system's own wait: nothing closes it, as the work under it goes on all the same.
+const msgType kPleaseWaitType =
+    static_cast<msgType>(MSG_DIALOG_NORMAL | MSG_DIALOG_DISABLE_CANCEL_ON);
+const char kPleaseWait[] = "Please wait...";
 // No button has closed the question or message yet.
 const int kNoButton = MSG_DIALOG_BTN_INVALID;
 const unsigned int kPollMicroseconds = 100000;
@@ -61,31 +65,36 @@ void OnAnswerButton(msgButton button, void *pressed)
 
 SyncDialog::SyncDialog(const std::atomic<int> &quit, CancelHint &cancelHint)
     : m_quit(quit), m_cancelHint(cancelHint), m_cancelled(false), m_button(kNoButton),
-      m_progressShown(false), m_progressType(kProgressType), m_progressMessage(kProgressText),
-      m_barPoints{0, 0}
+      m_progressShown(false), m_pleaseWaitShown(false), m_progressType(kProgressType),
+      m_progressMessage(kProgressText), m_barPoints{0, 0}
 {
 }
 
 void SyncDialog::Open()
 {
-    OpenProgress(kProgressType, kProgressText);
+    PrepareProgress(kProgressType, kProgressText);
+    ShowPleaseWait();
 }
 
 void SyncDialog::OpenBar(const std::string &message)
 {
-    OpenProgress(kBarType, message);
+    PrepareProgress(kBarType, message);
+    ShowProgress();
 }
 
-void SyncDialog::OpenProgress(int type, const std::string &message)
+void SyncDialog::PrepareProgress(int type, const std::string &message)
 {
-    // Shown again, the dialog starts with empty bars, whatever the last task left in them.
-    Close();
+    // Shown again, the dialog starts with empty bars, whatever the last task left in them. A
+    // "Please wait..." stays until the bars come, so that it does not blink.
+    if (m_progressShown)
+    {
+        Close();
+    }
     m_progressType = type;
     m_progressMessage = message;
     m_barPoints[0] = 0;
     m_barPoints[1] = 0;
     m_cancelled = false;
-    ShowProgress();
 }
 
 void SyncDialog::Close()
@@ -97,6 +106,7 @@ void SyncDialog::Close()
     }
     msgDialogAbort();
     m_progressShown = false;
+    m_pleaseWaitShown = false;
 }
 
 bool SyncDialog::ShowsOneBar() const
@@ -124,6 +134,17 @@ bool SyncDialog::ShowWaiting(const std::string &message)
     Close();
     m_button = kNoButton;
     return OpenWhenFree(kWaitingType, message);
+}
+
+void SyncDialog::ShowPleaseWait()
+{
+    // Shown again, it would blink.
+    if (m_pleaseWaitShown)
+    {
+        return;
+    }
+    Close();
+    m_pleaseWaitShown = OpenWhenFree(kPleaseWaitType, kPleaseWait);
 }
 
 bool SyncDialog::WaitingClosed() const
@@ -217,6 +238,11 @@ void SyncDialog::ShowProgress()
     if (m_progressShown)
     {
         return;
+    }
+    // The system opens no dialog over another.
+    if (m_pleaseWaitShown)
+    {
+        Close();
     }
     while (msgDialogOpen2(static_cast<msgType>(m_progressType), m_progressMessage.c_str(),
                           OnProgressButton, &m_cancelled, nullptr) != 0)

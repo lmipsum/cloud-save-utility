@@ -59,10 +59,17 @@ class ScriptedDisplay : public SyncDisplay
   public:
     void SetText(ProgressBar bar, const std::string &text) override
     {
+        ++barChanges;
         (bar == ProgressBar::Overall ? overallTexts : currentTexts).push_back(text);
     }
-    void Reset(ProgressBar) override {}
-    void Advance(ProgressBar, unsigned int) override {}
+    void Reset(ProgressBar) override
+    {
+        ++barChanges;
+    }
+    void Advance(ProgressBar, unsigned int) override
+    {
+        ++barChanges;
+    }
     bool Cancelled() const override
     {
         return false;
@@ -92,6 +99,8 @@ class ScriptedDisplay : public SyncDisplay
     /** Every text of each bar, in turn. */
     std::vector<std::string> overallTexts;
     std::vector<std::string> currentTexts;
+    /** How often a bar or its text changed, each change bringing the bars up. */
+    int barChanges = 0;
 };
 
 /** A clock the test moves by hand. */
@@ -421,6 +430,17 @@ TEST(UnchangedRerunUploadsNothing)
     setup.Run();
     CHECK_EQUAL(creates, setup.cloud.Creates());
     CHECK_EQUAL(0, setup.cloud.Updates());
+}
+
+TEST(SyncWithNothingToMoveBringsNoBarUp)
+{
+    Setup setup;
+    PutSaves(setup.console);
+    setup.Run();
+    CHECK(setup.display.barChanges > 0);
+    setup.display.barChanges = 0;
+    setup.Run();
+    CHECK_EQUAL(0, setup.display.barChanges);
 }
 
 TEST(ChangedSaveReplacesItsArchive)

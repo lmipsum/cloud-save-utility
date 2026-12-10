@@ -28,6 +28,4 @@ const char uninstallQuestion[] =
     "Remove Cloud Save Utility's XMB entries and helper from this PS3? You "
     "can then delete the application.";
 const char restartQuestion[] = "Restart the PS3 now?";
-/** What shows while the uninstall waits for the launcher to tear down. */
-const char teardownWaiting[] = "Please wait.";
 const char launcherSetUp[] = "Cloud Save Utility has set up its XMB helper. ";
