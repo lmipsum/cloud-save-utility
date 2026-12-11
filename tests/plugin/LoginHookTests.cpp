@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The login hook's rules on the PC: which firmware's LoginXMB is there, and whether its code is as
-// traced, read from a VSH memory of the test's.
+/**
+ * @file
+ * The login hook's rules on the PC: which firmware's LoginXMB is there, and whether its code is as
+ * traced, read from a VSH memory of the test's.
+ */
 #include "../Check.h"
 
 extern "C"

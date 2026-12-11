@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The app's folder pictures drawn on the system's folder texture on the PC: their PNGs, the
-// folder's place and the cloud's look on them, and which of them the app writes.
+/**
+ * @file
+ * The app's folder pictures drawn on the system's folder texture on the PC: their PNGs, the
+ * folder's place and the cloud's look on them, and which of them the app writes.
+ */
 #include "../Check.h"
 #include "../TestConsole.h"
 #include "../shared/Dxt5Bytes.h"
@@ -251,4 +254,38 @@ TEST(AFolderIconStaysAsItIsWithoutEitherPicture)
     MakeFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored);
 
     CHECK(console.Content(kIcon) == "an older drawing");
+}
+
+TEST(FolderIconsAreMadeAgainOnlyWhenTheFirmwareOrTheAppChanged)
+{
+    TestConsole console;
+    console.MakeDirectories("/dev_hdd0/game/CSUT00001DATA/USRDIR");
+    PutRco(console, RcoOfWhiteFolder());
+    const char program[] = "/dev_hdd0/game/CSUT00001/USRDIR/EBOOT.BIN";
+    console.Put(program, "version 1", 1000);
+    const FolderIconStamp stamp{program, "/dev_hdd0/game/CSUT00001DATA/USRDIR/xmb/icons.stamp"};
+    RefreshFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored, stamp);
+    const std::string png = console.Content(kIcon);
+    CHECK(!png.empty() && console.Exists(stamp.file));
+    // Made from the same: left as it is, however it reads.
+    console.Put(kIcon, "left as it is", 1000);
+    RefreshFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored, stamp);
+    CHECK(console.Content(kIcon) == "left as it is");
+    // A new app, a new firmware, or a picture gone: made again.
+    console.Put(program, "version 2", 2000);
+    RefreshFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored, stamp);
+    CHECK(console.Content(kIcon) == png);
+    console.Put(kIcon, "left as it is", 1000);
+    PutRco(console, RcoOfWhiteFolder());
+    console.Put(kRco, console.Content(kRco), 3000);
+    RefreshFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored, stamp);
+    CHECK(console.Content(kIcon) == png);
+    console.Remove(kIcon);
+    RefreshFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored, stamp);
+    CHECK(console.Content(kIcon) == png);
+    // Without the program's status nothing tells a change: made each time, with no stamp kept.
+    console.Remove(program);
+    console.Put(kIcon, "left as it is", 1000);
+    RefreshFolderIcons(console, kRco, kTexture, {kSmallIcon}, Stored, stamp);
+    CHECK(console.Content(kIcon) == png && !console.Exists(stamp.file));
 }

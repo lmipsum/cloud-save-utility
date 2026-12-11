@@ -3,8 +3,9 @@
 
 #include "console/FileSafety.h"
 #include "log/DebugLog.h"
+#include "text/Hex.h"
 
-#include <cstdio>
+#include <cstdint>
 
 namespace
 {
@@ -46,7 +47,15 @@ bool HasLine(const std::string &list, const std::string &path)
     return false;
 }
 
-/** Adds the plugin's line to the boot list, unless it has it. */
+/**
+ * Adds the plugin's line to the boot list, unless it has it; a list there is copied first.
+ * @param storage the console's hard disk
+ * @param place where the plugin and the boot list are
+ * @param now the time, which names the copy
+ * @param changed set to true when the line was added; untouched otherwise
+ * @return false when the list could not be read, copied or written, or a replace cut short left
+ *         it only beside its place
+ */
 bool AddBootLine(LocalStorage &storage, const LauncherPlace &place, std::time_t now, bool &changed)
 {
     const bool listed = FileExists(storage, place.bootList);
@@ -97,11 +106,8 @@ bool LoadedFrom(const LocalStorage &storage, const LauncherPlace &place, const F
 
 std::string LauncherStamp(const FileStatus &status)
 {
-    // The console's C++ library offers snprintf only outside std.
-    char text[sizeof "00000000 00000000"];
-    snprintf(text, sizeof text, "%08x %08x", static_cast<unsigned int>(status.size),
-             static_cast<unsigned int>(status.modified));
-    return text;
+    return HexWord(static_cast<std::uint32_t>(status.size)) + ' ' +
+           HexWord(static_cast<std::uint32_t>(status.modified));
 }
 
 std::string WithBootLine(const std::string &list, const std::string &path)

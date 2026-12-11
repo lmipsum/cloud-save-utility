@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// explore_plugin's Info page (4.88), which the calls below follow: View::PageActivate("info_list"),
-// then on the page's plane "info_base_plane" a paf::PhInfoList, made with Create(rows, 0.0f), each
-// row's label and value set as text parts, styled, and focused. Its RCO page has no widget but the
-// plane; the list is made in code, and paf destroys it with the page.
+/**
+ * @file
+ * explore_plugin's Info page (4.88), which the calls below follow: View::PageActivate("info_list"),
+ * then on the page's plane "info_base_plane" a paf::PhInfoList, made with Create(rows, 0.0f), each
+ * row's label and value set as text parts, styled, and focused. Its RCO page has no widget but the
+ * plane; the list is made in code, and paf destroys it with the page.
+ */
 #include "info_page.h"
 
 #include <stddef.h>
@@ -13,15 +16,17 @@
 #include "widget_look.h"
 #include "widget_text.h"
 
-// What explore_plugin allocates for a PhInfoList.
+/** What explore_plugin allocates for a PhInfoList. */
 #define INFO_LIST_BYTES 0x3b4
-// A row's label and value parts, of row (index << 16).
+/** @name A row's label and value parts, ORed with the row's (index << 16) @{ */
 #define ROW_LABEL_PART 0xc8
 #define ROW_VALUE_PART 0xc9
-// The list's label and value columns, as its style calls name them.
+/** @} */
+/** @name The list's label and value columns, as its style calls name them @{ */
 #define LABEL_COLUMN 0x64
 #define VALUE_COLUMN 0x65
-// The list's layout and styles, with explore_plugin's values.
+/** @} */
+/** @name The list's layout and styles, with explore_plugin's values @{ */
 #define LAYOUT_POS_X_METRIC 0x1da
 #define LAYOUT_POS_Y_METRIC 0x1db
 #define LAYOUT_POS_ANCHOR 6
@@ -34,6 +39,7 @@
 #define COLUMN_WIDTH_MODE 5
 #define LABEL_WIDTH_METRIC 0x1e0
 #define VALUE_WIDTH_METRIC 0x1e1
+/** @} */
 
 /** Sets a row's label and value. */
 static void set_row(void *list, int index, const info_row *row)

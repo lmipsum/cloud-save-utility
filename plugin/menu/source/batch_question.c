@@ -16,8 +16,10 @@
 #include "widget_look.h"
 #include "widget_tree.h"
 
-// The ticks a flow waits for its answered dialog's deletion before it ends without it: far
-// longer than the dialog's fade.
+/**
+ * The ticks a flow waits for its answered dialog's deletion before it ends without it: 3 s at the
+ * tick's 100 ms (batch_tick.c), far longer than the dialog's fade.
+ */
 #define FINISH_WAIT_TICKS 30
 
 /** Takes the flow's pages away, ends it, and ends the menu. */

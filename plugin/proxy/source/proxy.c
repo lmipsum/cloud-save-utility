@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The module the launcher maps idle_plugin to on the app's lists, and elsewhere when webMAN MOD is
-// not there with its proxy (proxy_map_rule.h), so that the XMB's rows start the app without it.
-// The XMB loads idle_plugin for a row whose module_name names it and hands it the row's
-// module_action; webMAN's own proxy does the same and passes the action to webMAN, which runs the
-// row's script. This one runs the app's scripts itself (xmb_script.h), and the launcher does the
-// rest, as it does for webMAN's.
-// Any other action is a row of webMAN's: it goes on to webMAN's proxy, which the launcher keeps
-// loaded meanwhile once webMAN left its slot (proxy_forward_rule.h); beside webMAN in its slot,
-// the place is webMAN's own wherever its rows are.
-//
-// It registers itself the way webMAN's proxy and the system's plugins do: module_start hands paf
-// the module's interface 1, {init, start, stop, exit}; init hands the view its ACT0 interface,
-// whose first entry the XMB calls with the action.
-//
-// The module's only segment is read-only once loaded, so nothing here writes to a global.
+/**
+ * @file
+ * The module the launcher maps idle_plugin to on the app's lists, and elsewhere when webMAN MOD is
+ * not there with its proxy (proxy_map_rule.h), so that the XMB's rows start the app without it.
+ * The XMB loads idle_plugin for a row whose module_name names it and hands it the row's
+ * module_action; webMAN's own proxy does the same and passes the action to webMAN, which runs the
+ * row's script. This one runs the app's scripts itself (xmb_script.h), and the launcher does the
+ * rest, as it does for webMAN's.
+ * Any other action is a row of webMAN's: it goes on to webMAN's proxy, which the launcher keeps
+ * loaded meanwhile once webMAN left its slot (proxy_forward_rule.h). While webMAN is in its slot,
+ * idle_plugin's place stays webMAN's own proxy wherever webMAN's rows are.
+ *
+ * module_start registers the module's interface 1 with paf (paf.h, Module_SetInterface); its init
+ * sets the view's ACT0 interface, whose first entry the XMB calls with the action.
+ *
+ * The module's only segment is read-only once loaded, so nothing here writes to a global.
+ */
 
 #include <stddef.h>
 #include <sys/prx.h>
@@ -26,7 +28,7 @@
 #include "webman_proxy.h"
 #include "xmb_script.h"
 
-// A script of the app's is a few short lines.
+/** A script buffer's bytes: a script of the app's is a few short lines. */
 #define SCRIPT_ROOM 1024
 
 static void act(const char *action);
@@ -52,7 +54,10 @@ static void hand_on(const char *action)
     run(action);
 }
 
-/** ACT0, entry 0: the XMB calls it with the row's module_action. */
+/**
+ * ACT0's entry 0, which the XMB calls with a row's module_action: runs the app's script the action
+ * names, and hands any other action on to webMAN's proxy.
+ */
 static void act(const char *action)
 {
     const char *path = xmb_script_path(action);
@@ -75,34 +80,32 @@ static void act(const char *action)
     csu_log(xmb_script_run(script, &files) ? "proxy: script run" : "proxy: script refused");
 }
 
+/** The view's ACT0 interface (VSH_ACTION_INTERFACE). */
 static const void *const kActionInterface[] = {
     (const void *)act,
     NULL,
     NULL,
 };
 
-/** Interface 1, entry 0: paf calls it with the new view once the module is started. */
+/** Interface 1's init: paf calls it with the new view once the module is started. */
 static void view_init(int view)
 {
     View_SetInterface(view, VSH_ACTION_INTERFACE, kActionInterface);
 }
 
-/** Interface 1, entry 1. */
 static int view_start(void)
 {
     return 0;
 }
 
-/** Interface 1, entry 2. */
 static int view_stop(void)
 {
     return 0;
 }
 
-/** Interface 1, entry 3. */
 static void view_exit(void) {}
 
-// What paf::Module::SetInterface(module, 1, ...) gets from the system's plugins.
+/** The module's interface 1, as paf.h's Module_SetInterface describes it. */
 static const void *const kInterface[] = {
     (const void *)view_init,
     (const void *)view_start,
@@ -110,9 +113,17 @@ static const void *const kInterface[] = {
     (const void *)view_exit,
 };
 
+/**
+ * Starts the module: registers its interface 1 with paf, which then calls view_init.
+ *
+ * paf calls it through Module::Start as it loads the module for idle_plugin's view, in the job it
+ * loads views in (View_LoadAsync).
+ * @param args the bytes at argp: 4, the paf::Module
+ * @param argp points to the paf::Module
+ * @return SYS_PRX_RESIDENT always, so that the module stays loaded with its view
+ */
 int module_start(size_t args, void *argp)
 {
-    // paf's Module::Start passes 4 bytes: the paf::Module.
     const int module = (args >= 4 && argp != NULL) ? *(const int *)argp : 0;
     if (module != 0)
     {
@@ -121,6 +132,13 @@ int module_start(size_t args, void *argp)
     return SYS_PRX_RESIDENT;
 }
 
+/**
+ * Stops the module as paf unloads its view. Nothing of the module runs on its own, so its code may
+ * go at once.
+ * @param args unused
+ * @param argp unused
+ * @return SYS_PRX_STOP_OK always
+ */
 int module_stop(size_t args, void *argp)
 {
     (void)args;

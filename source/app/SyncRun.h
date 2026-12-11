@@ -25,6 +25,7 @@ struct RunListing
     std::string folderId;
     /** Whether games holds the saves in the cloud as they are after the action. */
     bool gamesKnown = false;
+    /** The saves in the cloud as the XMB's lists show them; read only when gamesKnown. */
     std::vector<XmbGame> games;
     /** Whether the action changed nothing the lists show, so they need no update. */
     bool listsCurrent = false;
@@ -46,8 +47,9 @@ bool FindBackupFolder(GoogleDrive &drive, bool create, std::string &folderId);
 const char *DriveFailureMessage(const AppServices &services);
 
 /**
- * Brings the user's saves and their backup in line, and keeps the sync state it ends with. The
- * dialog shows the sync's progress and is closed when it returns.
+ * Brings the user's saves and their backup in line, and stages the sync state it ends with for the
+ * run's commit of the user's save. The dialog shows the sync's progress and is closed when it
+ * returns.
  * @param services the run's services
  * @param run the user's part of the run
  * @param listing receives whether the backup folder is known, and its id

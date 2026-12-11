@@ -3,10 +3,11 @@
 
 #include "log/DebugLog.h"
 #include "sync/Tar.h"
+#include "text/ParseNumber.h"
 #include "save_folder_name.h"
 
 #include <algorithm>
-#include <stdlib.h>
+#include <optional>
 #include <utility>
 
 namespace
@@ -74,7 +75,7 @@ SaveTexts ReadDescription(const std::string &description)
     // An older description is the title alone, which may run over two lines itself.
     if (subtitleEnd == std::string::npos)
     {
-        return SaveTexts{OneLine(description), std::string(), std::string()};
+        return SaveTexts{.title = OneLine(description)};
     }
     return SaveTexts{description.substr(0, titleEnd),
                      description.substr(titleEnd + 1, subtitleEnd - titleEnd - 1),
@@ -97,11 +98,19 @@ bool ListCloudSaves(CloudStorage &cloud, const std::string &folderId, const Sync
         {
             continue;
         }
-        const CloudSave save{file["id"].Str(), file["md5Checksum"].Str(),
+        // Drive gives the size as text, as JSON numbers lose large ones.
+        const std::optional<unsigned long long> size =
+            ParseNumber<unsigned long long>(file["fileSize"].Str());
+        if (!size)
+        {
+            debugPrintf("ListCloudSaves: %s has no size\n", name.c_str());
+        }
+        const CloudSave save{file["id"].Str(),
+                             file["md5Checksum"].Str(),
                              ReadDescription(file["description"].Str()),
-                             // The console's C++ library offers strtoull only outside std.
-                             strtoull(file["fileSize"].Str().c_str(), nullptr, 10),
-                             file["modifiedDate"].Str(), IsMarkedCloudOnly(file)};
+                             size.value_or(0),
+                             file["modifiedDate"].Str(),
+                             IsMarkedCloudOnly(file)};
         const auto known = saves.find(name);
         if (known == saves.end())
         {

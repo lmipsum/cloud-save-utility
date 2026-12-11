@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A user is a destination when their home folder is there (destination.h). The chooser's rows and
-// names are the system's own (destination_page.c).
 #include "destination_user.h"
 
 #include "csu_file.h"
 #include "user_lists.h"
 
+/** Room for a user's home folder's path. */
 #define PATH_BYTES 128
 
 int destination_current_user(destination *where)

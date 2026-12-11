@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "json/Json.h"
 
-#include <json-c/json.h>
+#include "console/ReadWholeFile.h"
 
-#include <cstdio>
+#include <json-c/json.h>
 
 Json::Json() : m_node(json_object_new_object()) {}
 
@@ -48,32 +48,8 @@ Json Json::Parse(const std::string &text)
 
 Json Json::Load(const std::string &path)
 {
-    FILE *file = std::fopen(path.c_str(), "rb");
-    if (file == NULL)
-    {
-        return Json();
-    }
     std::string text;
-    char buffer[4096];
-    std::size_t count;
-    while ((count = std::fread(buffer, 1, sizeof buffer, file)) > 0)
-    {
-        text.append(buffer, count);
-    }
-    std::fclose(file);
-    return Parse(text);
-}
-
-bool Json::Save(const std::string &path) const
-{
-    FILE *file = std::fopen(path.c_str(), "wb");
-    if (file == NULL)
-    {
-        return false;
-    }
-    const std::string text = Str();
-    const bool written = std::fwrite(text.data(), 1, text.size(), file) == text.size();
-    return std::fclose(file) == 0 && written;
+    return ReadWholeFile(path, text) ? Parse(text) : Json();
 }
 
 Json Json::operator[](const std::string &key) const
@@ -107,7 +83,7 @@ bool Json::IsEmpty() const
 {
     if (json_object_is_type(m_node, json_type_object))
     {
-        return json_object_get_object(m_node)->count == 0;
+        return json_object_object_length(m_node) == 0;
     }
     if (json_object_is_type(m_node, json_type_array))
     {
@@ -136,6 +112,11 @@ std::string Json::Str() const
 {
     const char *text = json_object_get_string(m_node);
     return text == NULL ? std::string() : std::string(text);
+}
+
+std::int64_t Json::Int64() const
+{
+    return json_object_get_int64(m_node);
 }
 
 Json::Array Json::AsArray() const

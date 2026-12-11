@@ -18,11 +18,13 @@ const long kConnectTimeoutSeconds = 30;
 const long kStalledBytesPerSecond = 1;
 const long kStalledSeconds = 60;
 
+/** curl write callback that writes the received data to the FILE at file. */
 size_t WriteTo(char *data, size_t size, size_t count, void *file)
 {
     return std::fwrite(data, size, count, static_cast<FILE *>(file)) * size;
 }
 
+/** curl read callback that reads the data to send from the FILE at file. */
 size_t ReadFrom(char *data, size_t size, size_t count, void *file)
 {
     return std::fread(data, size, count, static_cast<FILE *>(file)) * size;
@@ -39,25 +41,33 @@ curl_slist *BuildHeaderList(const HttpClient::Headers &headers)
     return list;
 }
 
+/** Has curl report the transfer's progress to progress, unless it is null. */
 void ReportProgress(CURL *curl, HttpClient::Progress progress)
 {
     if (progress != NULL)
     {
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(curl, CURLOPT_PROGRESSFUNCTION, progress);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress);
     }
 }
 } // namespace
 
-HttpClient::HttpClient() : m_curl(curl_easy_init()) {}
+HttpClient::HttpClient() : m_share(curl_share_init()), m_curl(curl_easy_init())
+{
+    curl_share_setopt(m_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+    curl_share_setopt(m_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+}
 
 HttpClient::~HttpClient()
 {
     curl_easy_cleanup(m_curl);
+    // The other parts' handles are gone by now: they are made after this client and go first.
+    curl_share_cleanup(m_share);
 }
 
-void HttpClient::ApplyDefaults(CURL *curl, const std::string &url)
+void HttpClient::ApplyDefaults(CURL *curl, const std::string &url) const
 {
+    curl_easy_setopt(curl, CURLOPT_SHARE, m_share);
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
     curl_easy_setopt(curl, CURLOPT_CAINFO, CSU_APP_DIR "cacert.pem");
@@ -187,7 +197,7 @@ long HttpClient::Upload(const std::string &url, const Headers &headers, const st
     Prepare(url);
     body.clear();
     curl_easy_setopt(m_curl, CURLOPT_UPLOAD, 1L);
-    curl_easy_setopt(m_curl, CURLOPT_INFILESIZE, size);
+    curl_easy_setopt(m_curl, CURLOPT_INFILESIZE_LARGE, static_cast<curl_off_t>(size));
     curl_easy_setopt(m_curl, CURLOPT_READFUNCTION, &ReadFrom);
     curl_easy_setopt(m_curl, CURLOPT_READDATA, file);
     curl_easy_setopt(m_curl, CURLOPT_WRITEFUNCTION, &HttpClient::AppendToString);

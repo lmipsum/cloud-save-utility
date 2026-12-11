@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// vsh::MessageDialog as ps3_savedata_plugin (4.82/4.88) opens it on its empty page_dialog_fg: for
-// the delete questions (0x1f5c8) with type 0, 5, buttons 1; for the question before a copy is
-// cancelled (0xb6bc) with type 0, 0, buttons 1; for a message (0x1f5f8) with type 2, 7, no
-// buttons, after it has hidden X's hint and shown O's; for the question whether to copy the saved
-// data (0xb44c, msg_savedata_copy_ask2) with type 0, icon 2, buttons 1; for the question whether
-// to overwrite, on a page of the same priority (page_plugin_dialog_ow, 0x15aa8), with type 0xa,
-// no icon, buttons 1, in its own dialog that has room for its widgets (overwrite_dialog.c); always
-// 0x64 last. vsh::MessageDialog's type 0xa leaves O unanswered (measured on RPCS3), where the
-// system's question answers O as No (0x18bdc); its type 0, the same to look at, answers it. The
-// dialog answers through its callback, 0 for Yes, and goes by itself; ps3_savedata_plugin only
-// forgets it then.
+/**
+ * @file
+ * vsh::MessageDialog as ps3_savedata_plugin (4.82/4.88, ELF addresses) opens it on its empty
+ * page_dialog_fg: for the delete questions (0x1f5c8) with type 0, 5, buttons 1; for the question
+ * before a copy is cancelled (0xb6bc) with type 0, 0, buttons 1; for a message (0x1f5f8) with type
+ * 2, 7, no buttons, after it has hidden X's hint and shown O's; for the question whether to copy
+ * the saved data (0xb44c, msg_savedata_copy_ask2) with type 0, icon 2, buttons 1; for the question
+ * whether to overwrite, on a page of the same priority (page_plugin_dialog_ow, 0x15aa8), with type
+ * 0xa, no icon, buttons 1, in its own dialog that has room for its widgets (overwrite_dialog.c);
+ * always 0x64 last. vsh::MessageDialog's type 0xa leaves O unanswered (measured on RPCS3), where
+ * the system's question answers O as No (0x18bdc); its type 0, the same to look at, answers it. The
+ * dialog answers through its callback, 0 for Yes, and goes by itself; ps3_savedata_plugin only
+ * forgets it then.
+ */
 #include "question_dialog.h"
 
 #include <cell/fs/cell_fs_file_api.h>
@@ -17,17 +20,18 @@
 #include <stdint.h>
 
 #include "button_hints.h"
-#include "heap_address.h"
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
-#include "csu_text.h"
+#include "heap_address_file.h"
 #include "paf.h"
+#include "sys_prx_for_user.h"
 #include "utf8.h"
 #include "vsh_types.h"
 #include "vshcommon.h"
 
+/** vsh::MessageDialog's last argument, as ps3_savedata_plugin passes it; meaning not traced. */
 #define DIALOG_LAST 0x64
-// The most units of a dialog's text; more are left out.
+/** The most units of a dialog's text; more are left out. */
 #define TEXT_UNITS 192
 
 /** vsh::MessageDialog's arguments for a kind of dialog. */
@@ -38,6 +42,10 @@ typedef struct
     int buttons;
 } dialog_style;
 
+/**
+ * The arguments ps3_savedata_plugin opens a kind of dialog with. The overwrite question takes
+ * type 0, not the system's 0xa, as vsh::MessageDialog's 0xa leaves O unanswered.
+ */
 static dialog_style style_of(enum question_kind kind)
 {
     switch (kind)
@@ -59,7 +67,7 @@ static dialog_style style_of(enum question_kind kind)
 /** Keeps the open dialog for recovery, which can take it away. */
 static void keep_dialog(const void *dialog)
 {
-    if (!heap_address_write(CSU_DIALOG_OPEN, dialog))
+    if (!heap_address_file_write(CSU_DIALOG_OPEN, dialog))
     {
         csu_log("dialog not kept");
     }
@@ -75,10 +83,7 @@ vsh_wstring question_dialog_text(unsigned short *units)
     vsh_wstring string = {0, {{0}}, length, VSH_WSTRING_IN_PLACE};
     if (length <= VSH_WSTRING_IN_PLACE)
     {
-        for (uint32_t i = 0; i <= length; ++i)
-        {
-            string.data.text[i] = units[i];
-        }
+        _sys_memcpy(string.data.text, units, (length + 1) * sizeof *units);
     }
     else
     {

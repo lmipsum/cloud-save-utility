@@ -29,7 +29,7 @@ struct Memory
 {
     Bytes file;
     int blocks = 0;
-    // How many more blocks the allocator gives before it has no room; -1 for no end.
+    /** How many more blocks the allocator gives before it has no room; -1 for no end. */
     int room = -1;
 };
 

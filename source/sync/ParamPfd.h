@@ -24,8 +24,7 @@ enum class PfdResign
  * is first checked against the PARAM.SFO it signed, which tells whether the keys are right; it
  * is changed only when they are. A game may sign with a disc hash key of its own, which is not
  * known; the disc hash is made anew with the key of games started from the hard disk, and a
- * console loaded a disc game's save signed so. Written from the format psdevwiki.com describes
- * (PARAM.PFD, Keys), with the keys public implementations use.
+ * console loaded a disc game's save signed so. The format's sources are in ParamPfd.cpp.
  * @param pfd the whole PARAM.PFD; changed in place only when re-signed
  * @param signedSfo the PARAM.SFO as the PFD signed it
  * @param newSfo the PARAM.SFO with its new owner

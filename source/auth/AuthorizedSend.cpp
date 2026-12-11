@@ -16,9 +16,10 @@ std::string ReadErrorReason(const std::string &reply)
 
 bool IsRetryable(long status, const std::string &reply, Retry retry)
 {
-    // Google asks clients to retry rate limits and server errors with exponential backoff. A
-    // rate limit comes as 429, or as 403 with one of these reasons; a server error or a lost
-    // answer may come after the request was done, though, while one that never left was not.
+    // Google asks clients to retry rate limits and server errors with exponential backoff
+    // (https://developers.google.com/workspace/drive/api/guides/handle-errors). A rate limit
+    // comes as 429, or as 403 with one of these reasons; a server error or a lost answer may come
+    // after the request was done, though, while one that never left was not.
     if (status == HttpClient::kNotSent || status == 429)
     {
         return true;

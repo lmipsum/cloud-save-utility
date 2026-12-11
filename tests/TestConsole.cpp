@@ -52,6 +52,9 @@ void RemoveTree(const std::string &path)
 }
 } // namespace
 
+const std::time_t kWritten = std::time(nullptr) - 3600;
+const std::time_t kChanged = kWritten + 60;
+
 TestConsole::TestConsole()
 {
     char pattern[] = "/tmp/cloud-save-utility-test-XXXXXX";

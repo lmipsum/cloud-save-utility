@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * @file
+ * Batches of saves for the save menu's tests, laid out as the C side's save_batch.
+ */
 #pragma once
 
 extern "C"

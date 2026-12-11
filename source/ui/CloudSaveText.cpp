@@ -2,10 +2,14 @@
 #include "ui/CloudSaveText.h"
 
 #include "sync/GameName.h"
+#include "text/ParseNumber.h"
+#include "text/Utf8.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 
 namespace
@@ -25,39 +29,15 @@ const std::size_t kFieldLength = 2;
 // The system dialog takes a text of fewer than 512 bytes.
 const std::size_t kDialogTextBytes = 511;
 const std::size_t kShortestTime = kMinuteAt + kFieldLength;
-// Later years would not fit the minutes counted on the console's 32-bit long.
-const long kLastYear = 3000;
-const int kMinutesPerHour = 60;
-const int kMinutesPerDay = 24 * kMinutesPerHour;
-const int kHalfDayHours = 12;
+const unsigned kFirstYear = 1970;
+// Any year of four digits: std::chrono counts the minutes in 64 bits.
+const unsigned kLastYear = 9999;
 // What the console puts between a save's date and its time.
 const char kDateTimeSeparator[] = "  ";
-
-/** Days since 1970-01-01 of a date of the Gregorian calendar (H. Hinnant's days_from_civil). */
-long DaysFromCivil(long year, int month, int day)
-{
-    year -= month <= 2 ? 1 : 0;
-    const long era = (year >= 0 ? year : year - 399) / 400;
-    const long yearOfEra = year - era * 400;
-    const long dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
-    const long dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
-    return era * 146097 + dayOfEra - 719468;
-}
-
-/** The date of a day since 1970-01-01 (H. Hinnant's civil_from_days). */
-void CivilFromDays(long days, long &year, int &month, int &day)
-{
-    days += 719468;
-    const long era = (days >= 0 ? days : days - 146096) / 146097;
-    const long dayOfEra = days - era * 146097;
-    const long yearOfEra =
-        (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
-    const long dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
-    const long monthIndex = (5 * dayOfYear + 2) / 153;
-    day = static_cast<int>(dayOfYear - (153 * monthIndex + 2) / 5 + 1);
-    month = static_cast<int>(monthIndex < 10 ? monthIndex + 3 : monthIndex - 9);
-    year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
-}
+const unsigned long long kBytesPerMegabyte = 1024 * 1024;
+const unsigned long long kBytesPerGigabyte = 1024 * kBytesPerMegabyte;
+// What stands for the hidden letters of an address: U+2022, which the XMB's fonts have.
+const char kHiddenLetters[] = "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2";
 
 /**
  * A field of a time in Drive's form.
@@ -66,46 +46,19 @@ void CivilFromDays(long days, long &year, int &month, int &day)
  * @param length its digits
  * @param lowest the lowest value it may have
  * @param highest the highest value it may have
- * @param number receives the value
- * @return false when the field is not all digits or out of range
+ * @return nothing when the field is not all digits or out of range
  */
-bool ReadField(const std::string &time, std::size_t at, std::size_t length, long lowest,
-               long highest, long &number)
+std::optional<unsigned> ReadField(const std::string &time, std::size_t at, std::size_t length,
+                                  unsigned lowest, unsigned highest)
 {
-    const std::string text = time.substr(at, length);
-    if (text.size() != length || text.find_first_not_of("0123456789") != std::string::npos)
+    const std::optional<unsigned> number =
+        ParseNumber<unsigned>(std::string_view(time).substr(at, length));
+    if (!number || *number < lowest || *number > highest)
     {
-        return false;
+        return std::nullopt;
     }
-    // Counted by hand: the console's C++ library may lack std::stol.
-    number = 0;
-    for (const char digit : text)
-    {
-        number = number * 10 + (digit - '0');
-    }
-    return number >= lowest && number <= highest;
+    return number;
 }
-} // namespace
-
-std::string SizeText(unsigned long long bytes)
-{
-    const unsigned long long kilobytes = bytes / kBytesPerKilobyte;
-    std::ostringstream text;
-    if (kilobytes < kKilobytesShownUpTo)
-    {
-        text << kilobytes << " KB";
-    }
-    else
-    {
-        text << kilobytes / kBytesPerKilobyte << " MB";
-    }
-    return text.str();
-}
-
-namespace
-{
-const unsigned long long kBytesPerMegabyte = 1024 * 1024;
-const unsigned long long kBytesPerGigabyte = 1024 * kBytesPerMegabyte;
 
 /** A storage size: whole megabytes below a gigabyte, gigabytes to one decimal from there on. */
 std::string StorageSizeText(unsigned long long bytes)
@@ -127,6 +80,21 @@ std::string StorageSizeText(unsigned long long bytes)
 }
 } // namespace
 
+std::string SizeText(unsigned long long bytes)
+{
+    const unsigned long long kilobytes = bytes / kBytesPerKilobyte;
+    std::ostringstream text;
+    if (kilobytes < kKilobytesShownUpTo)
+    {
+        text << kilobytes << " KB";
+    }
+    else
+    {
+        text << kilobytes / kBytesPerKilobyte << " MB";
+    }
+    return text.str();
+}
+
 std::string ShownFreeSpace(unsigned long long used, unsigned long long total)
 {
     if (total == 0)
@@ -135,33 +103,6 @@ std::string ShownFreeSpace(unsigned long long used, unsigned long long total)
     }
     return StorageSizeText(used < total ? total - used : 0) + " / " + StorageSizeText(total);
 }
-
-namespace
-{
-// What stands for the hidden letters of an address: U+2022, which the XMB's fonts have.
-const char kHiddenLetters[] = "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2";
-
-/** Where the UTF-8 character after the one at an index starts. */
-std::size_t NextCharacter(const std::string &text, std::size_t at)
-{
-    ++at;
-    while (at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80)
-    {
-        ++at;
-    }
-    return at;
-}
-
-/** Where the last UTF-8 character before an end starts. */
-std::size_t LastCharacter(const std::string &text, std::size_t end)
-{
-    std::size_t at = end;
-    while (at > 0 && (static_cast<unsigned char>(text[--at]) & 0xC0) == 0x80)
-    {
-    }
-    return at;
-}
-} // namespace
 
 std::string MaskedEmail(const std::string &address)
 {
@@ -173,7 +114,7 @@ std::string MaskedEmail(const std::string &address)
     const std::size_t localEnd = at == std::string::npos ? address.size() : at;
     const std::size_t firstEnd = NextCharacter(address, 0);
     std::string masked = address.substr(0, std::min(firstEnd, localEnd)) + kHiddenLetters;
-    const std::size_t lastStart = LastCharacter(address, localEnd);
+    const std::size_t lastStart = PreviousCharacter(address, localEnd);
     // Two letters or fewer keep their first alone, so that none is left whole.
     if (localEnd > 0 && lastStart >= firstEnd && NextCharacter(address, firstEnd) < localEnd)
     {
@@ -194,33 +135,38 @@ std::string ShownAccount(const std::string &displayName, const std::string &addr
 
 std::string ShownTime(const std::string &modified, const DateStyle &style)
 {
-    long year;
-    long month;
-    long day;
-    long hour;
-    long minute;
     if (modified.size() < kShortestTime || modified[kMonthAt - 1] != '-' ||
         modified[kDayAt - 1] != '-' || modified[kHourAt - 1] != 'T' ||
-        modified[kMinuteAt - 1] != ':' ||
-        !ReadField(modified, kYearAt, kYearLength, 1970, kLastYear, year) ||
-        !ReadField(modified, kMonthAt, kFieldLength, 1, 12, month) ||
-        !ReadField(modified, kDayAt, kFieldLength, 1, 31, day) ||
-        !ReadField(modified, kHourAt, kFieldLength, 0, 23, hour) ||
-        !ReadField(modified, kMinuteAt, kFieldLength, 0, 59, minute))
+        modified[kMinuteAt - 1] != ':')
     {
         return modified;
     }
-    const long utcMinutes =
-        DaysFromCivil(year, static_cast<int>(month), static_cast<int>(day)) * kMinutesPerDay +
-        hour * kMinutesPerHour + minute;
-    const long local = utcMinutes + style.offsetMinutes;
+    const std::optional<unsigned> year =
+        ReadField(modified, kYearAt, kYearLength, kFirstYear, kLastYear);
+    const std::optional<unsigned> month = ReadField(modified, kMonthAt, kFieldLength, 1, 12);
+    const std::optional<unsigned> day = ReadField(modified, kDayAt, kFieldLength, 1, 31);
+    const std::optional<unsigned> hour = ReadField(modified, kHourAt, kFieldLength, 0, 23);
+    const std::optional<unsigned> minute = ReadField(modified, kMinuteAt, kFieldLength, 0, 59);
+    if (!year || !month || !day || !hour || !minute)
+    {
+        return modified;
+    }
+    const std::chrono::year_month_day date{std::chrono::year(static_cast<int>(*year)),
+                                           std::chrono::month(*month), std::chrono::day(*day)};
+    // Such as 31 April, or 29 February of a common year.
+    if (!date.ok())
+    {
+        return modified;
+    }
+    const std::chrono::sys_time<std::chrono::minutes> local =
+        std::chrono::sys_days(date) + std::chrono::hours(*hour) + std::chrono::minutes(*minute) +
+        std::chrono::minutes(style.offsetMinutes);
     // Floored, so a time before 1970 still lands on the right day.
-    const long days = local >= 0 ? local / kMinutesPerDay : (local + 1) / kMinutesPerDay - 1;
-    const long minuteOfDay = local - days * kMinutesPerDay;
-    long localYear;
-    int localMonth;
-    int localDay;
-    CivilFromDays(days, localYear, localMonth, localDay);
+    const std::chrono::sys_days midnight = std::chrono::floor<std::chrono::days>(local);
+    const std::chrono::year_month_day localDate(midnight);
+    const int localYear = static_cast<int>(localDate.year());
+    const unsigned localMonth = static_cast<unsigned>(localDate.month());
+    const unsigned localDay = static_cast<unsigned>(localDate.day());
 
     std::ostringstream text;
     text << std::setfill('0');
@@ -236,18 +182,16 @@ std::string ShownTime(const std::string &modified, const DateStyle &style)
         text << localMonth << '/' << localDay << '/' << localYear;
         break;
     }
-    const long localHour = minuteOfDay / kMinutesPerHour;
-    const long localMinute = minuteOfDay % kMinutesPerHour;
+    const std::chrono::hh_mm_ss<std::chrono::minutes> clock(local - midnight);
+    const long localMinute = clock.minutes().count();
     if (style.clock12)
     {
-        const long shownHour =
-            localHour % kHalfDayHours == 0 ? kHalfDayHours : localHour % kHalfDayHours;
-        text << kDateTimeSeparator << shownHour << ':' << std::setw(2) << localMinute
-             << (localHour < kHalfDayHours ? " AM" : " PM");
+        text << kDateTimeSeparator << std::chrono::make12(clock.hours()).count() << ':'
+             << std::setw(2) << localMinute << (std::chrono::is_am(clock.hours()) ? " AM" : " PM");
     }
     else
     {
-        text << kDateTimeSeparator << localHour << ':' << std::setw(2) << localMinute;
+        text << kDateTimeSeparator << clock.hours().count() << ':' << std::setw(2) << localMinute;
     }
     return text.str();
 }
@@ -271,16 +215,25 @@ std::string FitInDialog(const std::string &head, const std::string &middle, cons
     return head + CutText(middle, used < kDialogTextBytes ? kDialogTextBytes - used : 0) + tail;
 }
 
-Notice ShownResult(const std::string &name, RemoveResult result)
+std::string KeptOnConsoleText(const std::string &head, const std::vector<std::string> &names)
 {
-    switch (result)
+    const bool one = names.size() == 1;
+    std::string text = (head.empty() ? head : head + "\n") +
+                       (one ? "This PS3 has this save, so it stays in the cloud; delete it here "
+                              "first, or the next sync uploads it again:"
+                            : "This PS3 has these saves, so they stay in the cloud; delete them "
+                              "here first, or the next sync uploads them again:");
+    for (std::size_t shown = 0; shown < names.size(); ++shown)
     {
-    case RemoveResult::Removed:
-        return Result(name + " is in the Drive trash now.", deletedNotice);
-    case RemoveResult::OnConsole:
-        return Result(name +
-                      " is on this PS3; delete it there first, or the next sync uploads it again.");
-    default:
-        return Problem(name + " could not be deleted from the cloud.");
+        const std::size_t left = names.size() - shown;
+        const std::string line = "\n" + names[shown];
+        // Room is kept for the line that counts the rest, unless this is the last name.
+        const std::string rest = "\n...and " + std::to_string(left - 1) + " more.";
+        if (text.size() + line.size() + (left > 1 ? rest.size() : 0) > kDialogTextBytes)
+        {
+            return text + "\n...and " + std::to_string(left) + " more.";
+        }
+        text += line;
     }
+    return text;
 }

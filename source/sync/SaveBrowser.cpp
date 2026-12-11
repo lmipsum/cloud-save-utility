@@ -7,6 +7,7 @@
 #include "sync/SaveRegistry.h"
 
 #include <algorithm>
+#include <utility>
 
 SaveBrowser::SaveBrowser(CloudStorage &cloud, SyncState &state, LocalStorage &storage,
                          SaveRegistry &registry, const std::string &rootFolderId,
@@ -25,7 +26,7 @@ bool SaveBrowser::Refresh()
 
 bool SaveBrowser::Has(const std::string &name) const
 {
-    return m_saves.count(name) != 0;
+    return m_saves.contains(name);
 }
 
 std::vector<CloudGame> SaveBrowser::Games() const
@@ -39,7 +40,7 @@ std::vector<CloudGame> SaveBrowser::Games() const
         if (games.empty() || games.back().titleId != titleId)
         {
             title.clear();
-            games.push_back(CloudGame{titleId, titleId, titleId, std::vector<std::string>()});
+            games.push_back(CloudGame{.titleId = titleId});
         }
         if (title.empty())
         {
@@ -95,58 +96,93 @@ Copied SaveBrowser::Copy(const std::string &name, const CopyPlace &place)
     return m_archives.Copy(name, Save(name), place);
 }
 
-Uploaded SaveBrowser::Upload(const std::string &name)
+UploadQueued SaveBrowser::QueueUpload(const std::string &name,
+                                      const std::function<void(bool)> &done)
 {
-    return UploadWith(
+    return QueueWith(
         m_scanner, m_archives, name, false,
         [this](const LocalSave &save, const Json &item)
         {
             m_state.Record(save.name,
                            SaveBase{item["id"].Str(), item["md5Checksum"].Str(), save.fingerprint});
-        });
+        },
+        done);
 }
 
-Uploaded SaveBrowser::UploadFrom(const std::string &folder, const std::string &name)
+UploadQueued SaveBrowser::QueueUploadFrom(const std::string &folder, const std::string &name,
+                                          const std::function<void(bool)> &done)
 {
-    const SaveScanner scanner(m_storage, folder);
-    // Only read from there: nothing is written to the folder to register.
-    NoSaveRegistry noRegistry;
-    SaveArchives archives(m_cloud, m_state, m_storage, noRegistry, m_noDisplay, folder,
-                          m_workDirectory, nullptr);
+    // Another folder would replace the archives the queued saves' callbacks still hold.
+    if (m_otherQueued && folder != m_otherFolder)
+    {
+        debugPrintf("SaveBrowser::QueueUploadFrom: %s refused, as saves of %s are queued\n",
+                    folder.c_str(), m_otherFolder.c_str());
+        return UploadQueued::OtherFolder;
+    }
+    SaveArchives &archives = ArchivesOf(folder);
     // The user's own save of the name keeps its base no longer: with it the next sync would take
     // the cloud's new archive for the user's and download it over theirs.
-    return UploadWith(scanner, archives, name, true,
-                      [this](const LocalSave &save, const Json &) { m_state.Forget(save.name); });
+    const UploadQueued queued = QueueWith(
+        *m_otherScanner, archives, name, true,
+        [this](const LocalSave &save, const Json &) { m_state.Forget(save.name); }, done);
+    m_otherQueued = m_otherQueued || queued == UploadQueued::Queued;
+    return queued;
 }
 
-Uploaded SaveBrowser::UploadWith(const SaveScanner &scanner, SaveArchives &archives,
-                                 const std::string &name, bool cloudOnly,
-                                 const std::function<void(const LocalSave &, const Json &)> &stored)
+SaveArchives &SaveBrowser::ArchivesOf(const std::string &folder)
 {
-    const LocalSave save = scanner.ScanSave(name);
+    if (m_otherArchives == nullptr || m_otherFolder != folder)
+    {
+        m_otherFolder = folder;
+        m_otherScanner.reset(new SaveScanner(m_storage, folder));
+        m_otherArchives.reset(new SaveArchives(m_cloud, m_state, m_storage, m_noRegistry,
+                                               m_noDisplay, folder, m_workDirectory, nullptr));
+    }
+    return *m_otherArchives;
+}
+
+UploadQueued
+SaveBrowser::QueueWith(const SaveScanner &scanner, SaveArchives &archives, const std::string &name,
+                       bool cloudOnly,
+                       const std::function<void(const LocalSave &, const Json &)> &stored,
+                       const std::function<void(bool)> &done)
+{
+    LocalSave save = scanner.ScanSave(name);
     if (save.files.empty())
     {
-        return Uploaded::Failed;
+        return UploadQueued::Missing;
     }
     if (archives.LocalCopyProtected(name))
     {
-        return Uploaded::NotAllowed;
+        return UploadQueued::NotAllowed;
     }
-    debugPrintf("SaveBrowser::UploadWith: %s%s\n", name.c_str(), cloudOnly ? ", cloud only" : "");
-    bool done = false;
-    archives.QueueUpload(save, m_rootFolderId, Has(name) ? Save(name).fileId : std::string(),
+    debugPrintf("SaveBrowser::QueueWith: %s%s\n", name.c_str(), cloudOnly ? ", cloud only" : "");
+    m_queuedSaves.push_back(std::move(save));
+    const LocalSave &queued = m_queuedSaves.back();
+    archives.QueueUpload(queued, m_rootFolderId, Has(name) ? Save(name).fileId : std::string(),
                          cloudOnly,
-                         [&save, &stored, &done](const Json &item)
+                         [&queued, stored, done](const Json &item)
                          {
-                             if (!item.Has("id"))
+                             const bool kept = item.Has("id");
+                             if (kept)
                              {
-                                 return;
+                                 stored(queued, item);
                              }
-                             stored(save, item);
-                             done = true;
+                             done(kept);
                          });
-    archives.UploadQueue({name});
-    return done ? Uploaded::Done : Uploaded::Failed;
+    return UploadQueued::Queued;
+}
+
+void SaveBrowser::RunQueue(const CloudStorage::Stop &stop)
+{
+    std::vector<std::string> names;
+    for (const LocalSave &save : m_queuedSaves)
+    {
+        names.push_back(save.name);
+    }
+    m_archives.UploadQueue(names, stop);
+    m_queuedSaves.clear();
+    m_otherQueued = false;
 }
 
 std::string SaveBrowser::LocalTitle(const std::string &name) const
@@ -161,18 +197,28 @@ std::string SaveBrowser::TitleIn(const std::string &folder, const std::string &n
                                                                          : std::string();
 }
 
-RemoveResult SaveBrowser::Remove(const std::string &name)
+RemoveQueued SaveBrowser::QueueRemove(const std::string &name,
+                                      const std::function<void(bool)> &done)
 {
     if (!m_scanner.ScanSave(name).files.empty())
     {
-        return RemoveResult::OnConsole;
+        return RemoveQueued::OnConsole;
     }
-    if (Has(name) && !m_cloud.TrashFile(Save(name).fileId))
+    if (!Has(name))
     {
-        return RemoveResult::Failed;
+        m_state.Forget(name);
+        return RemoveQueued::Removed;
     }
-    debugPrintf("SaveBrowser::Remove: %s\n", name.c_str());
-    m_state.Forget(name);
-    m_saves.erase(name);
-    return RemoveResult::Removed;
+    m_cloud.QueueTrash(Save(name).fileId,
+                       [this, name, done](bool trashed)
+                       {
+                           if (trashed)
+                           {
+                               debugPrintf("SaveBrowser::QueueRemove: %s\n", name.c_str());
+                               m_state.Forget(name);
+                               m_saves.erase(name);
+                           }
+                           done(trashed);
+                       });
+    return RemoveQueued::Queued;
 }

@@ -8,24 +8,39 @@
 #include "csu_file.h"
 #include "csu_log.h"
 #include "csu_paths.h"
-#include "csu_text.h"
 #include "explore_query.h"
 #include "list_files.h"
+#include "sys_prx_for_user.h"
 #include "webman_proxy.h"
 
+/** The system's idle_plugin, the file Cobra maps. */
 #define IDLE_PLUGIN "/dev_flash/vsh/module/idle_plugin.sprx"
-// Cobra's syscall 8 with PS3MAPI's opcode names the VSH plugin in a slot.
+/**
+ * @name Cobra's syscall 8 with PS3MAPI's opcode, which names the VSH plugin in a slot
+ * @{
+ */
 #define SYSCALL_COBRA 8
 #define OPCODE_PS3MAPI 0x7777
 #define PS3MAPI_GET_VSH_PLUGIN_INFO 0x0047
+/** @} */
+/** The VSH plugin slots Cobra has. */
 #define VSH_PLUGIN_SLOTS 7
-// The module name webMAN MOD runs under.
+/** The module name webMAN MOD runs under. */
 #define WEBMAN_NAME "WWWD"
-// What PS3MAPI writes of a slot: its module's name and the file it was loaded from.
+/**
+ * @name What PS3MAPI writes of a slot: its module's name and the file it was loaded from
+ * @{
+ */
 #define PLUGIN_NAME_ROOM 32
 #define PLUGIN_FILE_ROOM 512
+/** @} */
 
-/** Asks Cobra for the plugin in a slot; an empty slot, or no PS3MAPI, leaves the name empty. */
+/**
+ * Asks Cobra for the plugin in a slot; an empty slot, or no PS3MAPI, leaves the name empty.
+ * @param slot the slot, from 0
+ * @param name receives the module's name; PLUGIN_NAME_ROOM, zeroed by the caller
+ * @param file receives the file it was loaded from; PLUGIN_FILE_ROOM, zeroed by the caller
+ */
 static void slot_plugin(unsigned int slot, char *name, char *file)
 {
     lv2syscall5(SYSCALL_COBRA, OPCODE_PS3MAPI, PS3MAPI_GET_VSH_PLUGIN_INFO, slot,
@@ -41,7 +56,7 @@ static int webman_in_slot(void)
         char file[PLUGIN_FILE_ROOM] = {0};
         slot_plugin(slot, name, file);
         name[PLUGIN_NAME_ROOM - 1] = '\0';
-        if (csu_text_equals(name, WEBMAN_NAME))
+        if (_sys_strcmp(name, WEBMAN_NAME) == 0)
         {
             return 1;
         }
@@ -62,7 +77,10 @@ static enum xmb_place xmb_place_now(void)
     return list_file_is_apps(url) ? XMB_PLACE_APP_LIST : XMB_PLACE_ELSEWHERE;
 }
 
-/** Maps idle_plugin to a module, or back to the system's with NULL. */
+/**
+ * Maps idle_plugin to a module, or back to the system's.
+ * @param module the module's path; NULL for the system's idle_plugin
+ */
 static void map_idle_plugin(const char *module)
 {
     cobra_map_path(IDLE_PLUGIN, module);

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) adds a paf::PhCheckBox to a row's widget for Copy Multiple and
-// Delete Multiple (its 0x136f0): 0x378 bytes from paf's new, constructed on the row, created, with
-// system_plugin's check mark in texture slot 2, flags 0x491 cleared at +0x24, sized by the layout
-// metrics 0x1c4 and 0x1c5 and placed by 0x1c3. A row of a save that cannot be copied gets a
-// paf::PhButton there instead: 0x294 bytes from paf's new, constructed on the row with an
-// appearance (paf_appear_ctor), with the texture tex_cannot_check in slot 0, flagged, sized and
-// placed alike; ps3_savedata_plugin takes the texture from its own resources, explore_plugin's
-// have one of that name too. Its "Apply to All" box (0x13df4) is placed by (0, 0x80000, 0) with
-// the offset (0, -0.2) instead, and has style 0x12 set to 2 on parts 1 and 2.
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) adds a paf::PhCheckBox to a row's widget for Copy
+ * Multiple and Delete Multiple (its 0x136f0): 0x378 bytes from paf's new, constructed on the row,
+ * created, with system_plugin's check mark in texture slot 2, flags 0x491 cleared at +0x24, sized
+ * by the layout metrics 0x1c4 and 0x1c5 and placed by 0x1c3. A row of a save that cannot be copied
+ * gets a paf::PhButton there instead: 0x294 bytes from paf's new, constructed on the row with an
+ * appearance (paf_appear_ctor), with the texture tex_cannot_check in slot 0, flagged, sized and
+ * placed alike; ps3_savedata_plugin takes the texture from its own resources, explore_plugin's
+ * have one of that name too. Its "Apply to All" box (0x13df4) is placed by (0, 0x80000, 0) with
+ * the offset (0, -0.2) instead, and has style 0x12 set to 2 on parts 1 and 2.
+ */
 #include "check_box.h"
 
 #include <stddef.h>
@@ -19,15 +22,21 @@
 #include "widget_tree.h"
 #include "vsh_plugins.h"
 
+/**
+ * @name A row's box
+ * ps3_savedata_plugin's values (see above) unless noted: its objects' sizes in bytes (the
+ * appearance's from paf.h), the cannot-check button's texture, and the box's layout and style.
+ * @{
+ */
 #define CHECK_BOX_BYTES 0x378
 #define CANNOT_CHECK_BYTES 0x294
 #define APPEAR_BYTES 0x114
 #define CANNOT_CHECK_PLUGIN VSH_EXPLORE_PLUGIN
 #define CANNOT_CHECK_TEXTURE "tex_cannot_check"
 #define CANNOT_CHECK_TEXTURE_SLOT 0
-// The box's check state, a byte.
+/** The paf::PhCheckBox's check state: a byte at this offset. */
 #define CHECK_BOX_STATE 0x293
-// A row's widget has a few children; more are not looked at.
+/** A row's widget has a few children; more are not looked at. */
 #define CHILDREN_MAX 64
 #define FLAGS_CLEARED 0x491u
 #define CHECK_TEXTURE_SLOT 2
@@ -38,6 +47,8 @@
 #define BUTTON_BOX_OFFSET_Y (-0.2f)
 #define BUTTON_BOX_STYLE 0x12
 #define BUTTON_BOX_STYLE_VALUE 2
+/** @} */
+/** A widget's shown flag: a byte at this offset of the paf::PhWidget (widget_look.c). */
 #define WIDGET_SHOWN 0xf9
 
 /** The child of a class among a widget's children; NULL when it has none. */

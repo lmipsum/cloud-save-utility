@@ -3,8 +3,8 @@
 
 #include "app/Messages.h"
 #include "json/Json.h"
-#include "log/DebugLog.h"
 #include "sync/Sync.h"
+#include "ui/CloudSaveText.h"
 
 #include <cstddef>
 #include <sstream>
@@ -47,8 +47,10 @@ Notice RunSync(const AppServices &services, const UserRun &run, RunListing &list
     dialog.Open();
     std::string folderId;
     std::size_t notResigned = 0;
+    std::size_t uploaded = 0;
+    std::size_t downloaded = 0;
+    std::size_t failed = 0;
     bool lost = false;
-    bool stateKept = true;
     bool done = FindBackupFolder(services.drive, true, folderId);
     listing.folderKnown = done;
     listing.folderId = folderId;
@@ -62,8 +64,11 @@ Notice RunSync(const AppServices &services, const UserRun &run, RunListing &list
         lost = sync.Lost();
         // The bars are done with, or a question took their place: the rest is a wait.
         dialog.ShowPleaseWait();
-        stateKept = records.state.Save();
+        records.state.Stage();
         notResigned = sync.NotResigned().size();
+        uploaded = sync.UploadCount();
+        downloaded = sync.DownloadCount();
+        failed = sync.FailedCount();
     }
     const bool full = done && services.drive.IsFull();
     if (full)
@@ -79,32 +84,44 @@ Notice RunSync(const AppServices &services, const UserRun &run, RunListing &list
     {
         return Problem(saveOutOfPlaceMessage);
     }
-    if (!stateKept)
-    {
-        debugPrintf("RunSync: the sync state cannot be kept\n");
-        return Problem(localFileMessage);
-    }
+    // Its dialog has told it already.
     if (full)
     {
-        return Result("The sync stopped: the Google storage is full.");
+        return Result(std::string());
     }
     if (dialog.Cancelled())
     {
-        return Result("The sync was stopped.");
+        return Result("Sync cancelled.");
+    }
+    std::ostringstream text;
+    text << "Sync completed: ";
+    if (uploaded == 0 && downloaded == 0 && failed == 0)
+    {
+        text << "nothing to transfer.";
+    }
+    else
+    {
+        text << SaveCount(uploaded) << " uploaded, " << downloaded << " downloaded.";
+    }
+    if (notResigned == 0 && failed == 0)
+    {
+        return Result(text.str());
+    }
+    // The user must not miss a save that did not move, nor one a game may refuse.
+    if (failed > 0)
+    {
+        text << "\n" << SaveCount(failed) << " could not be transferred; sync again.";
     }
     if (notResigned == 1)
     {
-        return Result("The sync is done; a save of another user was downloaded as it was, and "
-                      "the game may refuse it.");
+        text << "\nA save of another user was downloaded as it was, and the game may refuse it.";
     }
-    if (notResigned > 1)
+    else if (notResigned > 1)
     {
-        std::ostringstream text;
-        text << "The sync is done; " << notResigned
+        text << "\n"
+             << notResigned
              << " saves of other users were downloaded as they were, and the games may refuse "
                 "them.";
-        return Result(text.str());
     }
-    return Result("The sync is done.",
-                  "{explore_plugin:msg_sync_with_server}: {explore_plugin:msg_completed_count}");
+    return Problem(text.str());
 }

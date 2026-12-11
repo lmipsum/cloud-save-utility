@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The VSH's vshcommon library, whose option menu, dialogs, button hints and size texts the plugin
 # modules use; the NIDs are the system's.
 library: vshcommon

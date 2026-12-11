@@ -118,12 +118,12 @@ std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
  *        are listed
  * @param rowsRun whether the rows' scripts can run: Cobra loads the launcher, which has webMAN MOD
  *        or the app's proxy run them
- * @param freeSpace the Google storage's free space and size (ShownFreeSpace), shown under the saves
- *        in the cloud and on their Information; empty when not known
+ * @param freeSpace the Google storage's free space and size (ShownFreeSpace()), shown under the
+ *        saves in the cloud and on their Information; empty when not known
  * @param games the games in the cloud by title, with their saves newest first
  * @param chosen the view the user chose last, which the files of the lists' own names hold
  * @param account the signed-in Google account as the sign-out row shows it under its title
- *        (ShownAccount); empty for none
+ *        (ShownAccount()); empty for none
  * @return the files' content
  */
 XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool rowsRun,
@@ -134,8 +134,8 @@ XmbLists MakeXmbLists(const XmbPlace &place, bool signedIn, bool rowsRun,
  * The folder row's own list file (xmbFolderFile), whose folder opens the menu of a set of lists.
  * @param place where the file's picture is
  * @param listsDirectory the set's folder: CSU_CURRENT_DIR, which Cobra maps to the logged-in
- *                       user's lists or to the signed-out ones (MapCurrentLists()), or one set's
- *                       own without Cobra
+ *        user's lists or to the signed-out ones (MapCurrentLists() in console/Cobra.h), or one
+ *        set's own without Cobra
  * @return the file's content
  */
 std::string XmbFolderFile(const XmbPlace &place, const std::string &listsDirectory);

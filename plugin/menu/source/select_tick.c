@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) lays its button panel out once its labels are measured
-// (0x2374c): the panel at x = half the screen's width (metric 9) - half of a button's padding
-// (metric 0x1cc) and the widest label - metric 0xd0d, y = metric 0x1c7, anchored by 3; each button
-// as wide as the widest label (metrics 0x1cc, 0x101cd, 0x10000); then each placed by its index
-// (0x24e94: metrics 0x101ca, 0x1c01cb, 0x10000, a row further per index) with style 0x22 on its
-// parts 0, 2 and 3. The focused row's detail is as wide as the room left of the panel, from its
-// texts' x (metric 0xcff), at least 1 (kept at 0x7c8f4 for 0x23f94).
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) lays its button panel out once its labels are
+ * measured (0x2374c): the panel at x = half the screen's width (metric 9) - half of a button's
+ * padding (metric 0x1cc) and the widest label - metric 0xd0d, y = metric 0x1c7, anchored by 3; each
+ * button as wide as the widest label (metrics 0x1cc, 0x101cd, 0x10000); then each placed by its
+ * index (0x24e94: metrics 0x101ca, 0x1c01cb, 0x10000, a row further per index) with style 0x22 on
+ * its parts 0, 2 and 3. The focused row's detail is as wide as the room left of the panel, from its
+ * texts' x (metric 0xcff), at least 1 (kept at 0x7c8f4 for 0x23f94).
+ */
 #include "select_tick.h"
 
 #include <stddef.h>
@@ -38,11 +41,11 @@
 #define BUTTON_POSITION_Y 0x1c01cb
 #define BUTTON_POSITION_Z 0x10000
 #define BUTTON_STYLE 0x22
-// The focused row's line, as the app's rows show a save's date and size.
+/** The focused row's line, as the app's rows show a save's date and size. */
 #define LINE_SEPARATOR "   "
 #define LINE_BYTES 96
 
-// The panel's buttons in the order of the index ps3_savedata_plugin places them by.
+/** The panel's buttons in the order of the index ps3_savedata_plugin places them by. */
 static const char *const kButtonsByIndex[] = {LIST_PAGE_OK, LIST_PAGE_CLEAR_ALL,
                                               LIST_PAGE_SELECT_ALL};
 #define BUTTONS (sizeof kButtonsByIndex / sizeof kButtonsByIndex[0])

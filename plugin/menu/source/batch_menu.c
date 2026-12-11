@@ -5,37 +5,43 @@
 #include <stdint.h>
 
 #include "app_action.h"
+#include "batch_flow_start.h"
 #include "batch_question.h"
 #include "batch_tick.h"
 #include "button_hints.h"
 #include "conflict_page.h"
 #include "copy_conflict.h"
-#include "destination_user.h"
-#include "destination_page.h"
-#include "list_page.h"
-#include "local_saves.h"
-#include "menu_text.h"
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
 #include "csu_text.h"
+#include "destination_page.h"
+#include "destination_user.h"
+#include "list_page.h"
+#include "local_saves.h"
+#include "menu_text.h"
 #include "overwrite_dialog.h"
 #include "pad.h"
 #include "paf.h"
 #include "question_dialog.h"
 #include "select_page.h"
+#include "sys_prx_for_user.h"
 #include "vshcommon.h"
 #include "xmb_backdrop.h"
 
-// The copy action's first line: "copy:user:" and 8 digits.
+/** Room for the copy action's first line, the longest being "copy:user:" and 8 digits. */
 #define ACTION_LINE_BYTES 32
 
-// The Saved Data Utility's texts, which the XMB's plugins have none like; the save menu's RCO has
-// a copy under their labels.
+/**
+ * @name The Saved Data Utility's texts
+ * The XMB's plugins have no texts like them, so the save menu's RCO has a copy under their labels.
+ * @{
+ */
 static const menu_label kDeleteQuestion = {"msg_savedata_delete_plural_ask", 0};
 static const menu_label kCopyQuestion = {"msg_savedata_copy_ask2", 0};
 static const menu_label kCancelQuestion = {"msg_copy_cancel_ask", 0};
 static const menu_label kRefusal = {"msg_error_same_savedata_cannot_copy", 0};
 static const menu_label kCopyError = {"msg_error_copy", 0};
+/** @} */
 
 /**
  * The copy action's first line for the flow's destination: the cloud's, for the saves' place.
@@ -97,8 +103,9 @@ static void show_destinations(batch_flow *flow)
 }
 
 /**
- * The delete question's answer, as the Saved Data Utility takes it (its 0x1e8d0): Yes leaves the
- * delete for the app, O returns to the selection, No ends.
+ * The delete question's answer, as the Saved Data Utility takes it (ps3_savedata_plugin, ELF
+ * 0x1e8d0; firmware not recorded): Yes leaves the delete for the app, O returns to the selection,
+ * No ends.
  */
 static void on_delete_answer(int result, void *data)
 {
@@ -202,8 +209,9 @@ static void on_cancel_answer(int result, void *data)
 }
 
 /**
- * The question whether to overwrite, as the Saved Data Utility takes it (its 0x18bdc): Yes answers
- * the conflict page with Overwrite and Save, anything else shows the page for the save again.
+ * The question whether to overwrite, as the Saved Data Utility takes it (ps3_savedata_plugin,
+ * 4.82/4.88, ELF 0x18bdc): Yes answers the conflict page with Overwrite and Save, anything else
+ * shows the page for the save again.
  */
 static void on_overwrite_answer(int result, void *data)
 {
@@ -242,8 +250,9 @@ static batch_flow *start(int view, enum batch_kind kind, save_batch *saves)
 
 enum menu_end batch_menu_copy_save(int view, const menu_target *target)
 {
-    batch_flow *flow = start(view, BATCH_COPY_SAVE,
-                             save_batch_of_save(menu_target_field(target, ROW_FIELD_SAVE_NAME)));
+    batch_flow *flow =
+        start(view, BATCH_COPY_SAVE,
+              save_batch_of_save(menu_target_field(target, ROW_INDEX_RECORD_FIELD_SAVE_NAME)));
     if (flow == NULL)
     {
         return MENU_END_CLOSE;
@@ -254,8 +263,9 @@ enum menu_end batch_menu_copy_save(int view, const menu_target *target)
 
 enum menu_end batch_menu_copy_game(int view, const menu_target *target)
 {
-    batch_flow *flow = start(view, BATCH_COPY_GAME,
-                             save_batch_of_game(menu_target_field(target, ROW_FIELD_GAME_ID)));
+    batch_flow *flow =
+        start(view, BATCH_COPY_GAME,
+              save_batch_of_game(menu_target_field(target, ROW_INDEX_RECORD_FIELD_GAME_ID)));
     if (flow == NULL)
     {
         return MENU_END_CLOSE;
@@ -274,7 +284,7 @@ static size_t selection_view(const menu_target *target, char *view_id, size_t ro
     const char sort =
         xmb_view_is_sort(target->head.shown.sort) ? target->head.shown.sort : xmb_view_read().sort;
     const char *game_id = target->head.place == MENU_PLACE_GAME_FOLDER
-                              ? menu_target_field(target, ROW_FIELD_SAVE_GAME_ID)
+                              ? menu_target_field(target, ROW_INDEX_RECORD_FIELD_SAVE_GAME_ID)
                               : NULL;
     return save_batch_view_id(sort, game_id, view_id, room);
 }
@@ -293,7 +303,8 @@ enum menu_end batch_menu_select(int view, enum batch_kind kind, const menu_targe
         return MENU_END_CLOSE;
     }
     csu_text_append(flow->select_view, 0, sizeof flow->select_view, view_id);
-    flow->start_row = save_batch_index(flow->saves, menu_target_field(target, ROW_FIELD_SAVE_NAME));
+    flow->start_row =
+        save_batch_index(flow->saves, menu_target_field(target, ROW_INDEX_RECORD_FIELD_SAVE_NAME));
     show_selection(flow);
     return MENU_END_PAGE_OPEN;
 }
@@ -407,7 +418,7 @@ enum menu_end batch_menu_upload_save(int view, const destination *source, const 
     // Unread, the cloud's saves cannot tell whether the copy replaces one: the app asks then.
     flow->chosen = (destination){DESTINATION_CLOUD, 0, save_batch_of_cloud()};
     flow->source = *source;
-    if (csu_text_length(device) < sizeof flow->source_device)
+    if (_sys_strlen(device) < sizeof flow->source_device)
     {
         csu_text_append(flow->source_device, 0, sizeof flow->source_device, device);
     }
@@ -437,7 +448,7 @@ static save_batch *place_saves(const destination *source)
 enum menu_end batch_menu_upload(int view, const destination *source, const char *query,
                                 const char *device)
 {
-    if (csu_text_length(query) + 1 > BATCH_QUERY_BYTES || query[0] == '\0')
+    if (_sys_strlen(query) + 1 > BATCH_QUERY_BYTES || query[0] == '\0')
     {
         csu_log("no query of the saves");
         return MENU_END_CLOSE;
@@ -451,7 +462,7 @@ enum menu_end batch_menu_upload(int view, const destination *source, const char 
     flow->chosen = (destination){DESTINATION_CLOUD, 0, NULL};
     flow->source = *source;
     csu_text_append(flow->source_query, 0, sizeof flow->source_query, query);
-    if (csu_text_length(device) < sizeof flow->source_device)
+    if (_sys_strlen(device) < sizeof flow->source_device)
     {
         csu_text_append(flow->source_device, 0, sizeof flow->source_device, device);
     }

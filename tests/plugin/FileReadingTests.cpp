@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The plugins' file reading on the PC: the app's row index and selection views, read a line and a
-// part at a time, whatever size the parts come in.
+/**
+ * @file
+ * The plugins' file reading on the PC: the app's row index and selection views, read a line and a
+ * part at a time, whatever size the parts come in.
+ */
 #include "../Check.h"
 #include "ConsoleFiles.h"
 #include "Fakes.h"
@@ -8,8 +11,8 @@
 extern "C"
 {
 #include "file_lines.h"
-#include "row_index.h"
-#include "list_row_key.h"
+#include "list_file_row_key.h"
+#include "row_index_find.h"
 #include "save_batch.h"
 #include "vsh_types.h"
 }
@@ -442,22 +445,22 @@ TEST(ListRowKeyIsTheKeyAtTheRowsPlaceInItsViewOrInItsFoldersView)
               "\t\t<Items>\n\t\t\t<Item class=\"c\" key=\"csu_save_4\" attr=\"csu_save_4\"/>\n"
               "\t\t\t<Item class=\"c\" key=\"csu_save_7\" attr=\"csu_save_7\"/>\n"
               "\t\t</Items>\n\t</View>\n</XMBML>\n");
-    char key[LIST_ROW_KEY_BYTES];
+    char key[LIST_FILE_ROW_KEY_BYTES];
     const std::string folder = "xmb://localhost" + saves + "#csu_saves_view.csu_game_0";
-    CHECK(list_row_key(folder.c_str(), 1, key) && std::string(key) == "csu_save_7");
-    CHECK(list_row_key(folder.c_str(), 0, key) && std::string(key) == "csu_save_4");
-    CHECK(!list_row_key(folder.c_str(), 2, key));
-    CHECK(!list_row_key(folder.c_str(), -1, key));
+    CHECK(list_file_row_key(folder.c_str(), 1, key) && std::string(key) == "csu_save_7");
+    CHECK(list_file_row_key(folder.c_str(), 0, key) && std::string(key) == "csu_save_4");
+    CHECK(!list_file_row_key(folder.c_str(), 2, key));
+    CHECK(!list_file_row_key(folder.c_str(), -1, key));
     const std::string view = "xmb://localhost" + saves + "#csu_saves_view";
-    CHECK(list_row_key(view.c_str(), 0, key) && std::string(key) == "csu_game_0");
-    CHECK(
-        !list_row_key(("xmb://localhost" + saves + "#csu_saves_view.csu_game_5").c_str(), 0, key));
-    CHECK(!list_row_key(("xmb://localhost" + saves + "#none").c_str(), 0, key));
-    CHECK(!list_row_key("xcb://localhost/query?x", 0, key));
+    CHECK(list_file_row_key(view.c_str(), 0, key) && std::string(key) == "csu_game_0");
+    CHECK(!list_file_row_key(("xmb://localhost" + saves + "#csu_saves_view.csu_game_5").c_str(), 0,
+                             key));
+    CHECK(!list_file_row_key(("xmb://localhost" + saves + "#none").c_str(), 0, key));
+    CHECK(!list_file_row_key("xcb://localhost/query?x", 0, key));
     // The rows a list has, as explore_plugin's list should have them.
-    CHECK_EQUAL(2, list_row_count(folder.c_str()));
-    CHECK_EQUAL(1, list_row_count(view.c_str()));
-    CHECK_EQUAL(-1, list_row_count(("xmb://localhost" + saves + "#none").c_str()));
+    CHECK_EQUAL(2, list_file_row_key_count(folder.c_str()));
+    CHECK_EQUAL(1, list_file_row_key_count(view.c_str()));
+    CHECK_EQUAL(-1, list_file_row_key_count(("xmb://localhost" + saves + "#none").c_str()));
     CHECK(files.LeftNothing());
 }
 

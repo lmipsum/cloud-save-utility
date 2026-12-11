@@ -2,7 +2,6 @@
 #include "app/XmbRun.h"
 
 #include "app/ListsFolder.h"
-#include "app/Messages.h"
 #include "app/SignInFlow.h"
 #include "console/Cobra.h"
 #include "console/ConsoleIdentity.h"
@@ -65,7 +64,8 @@ Notice RunBatchAction(SyncDialog &dialog, const UserRun &run, UserCloudBrowser &
                           usb ? static_cast<SaveRegistry *>(&usbRegistry) : &cloud.records.registry,
                           usb};
     bool copied = false;
-    const Notice notice = CopyXmbSaves(browser, batch.names, place, dialog, &copied);
+    const char *where = usb ? "the USB device" : own ? "your saved data" : "another user";
+    const Notice notice = CopyXmbSaves(browser, batch.names, place, where, dialog, &copied);
     // The lists show how each save is on this user's part of the console only.
     changed = own && copied;
     return notice;
@@ -81,8 +81,7 @@ Notice RunXmbAction(const AppServices &services, const UserRun &run, Config &con
     }
     if (config.refreshToken.empty())
     {
-        return Result("Sign in to Google Drive first.",
-                      "{explore_plugin:msg_error_cannot_operate_signin_pls}");
+        return Result("Sign in to Google Drive first.");
     }
     if (action == xmbSignOut)
     {
@@ -109,7 +108,7 @@ Notice RunXmbAction(const AppServices &services, const UserRun &run, Config &con
     UserCloudBrowser cloud(services.drive, run, services.launcher, folderId);
     if (folderId.empty())
     {
-        return Result("There are no saves in the cloud.", "{explore_plugin:msg_error_no_savedata}");
+        return Result("There are no saves in the cloud.");
     }
     if (!cloud.browser.Refresh())
     {
@@ -118,11 +117,7 @@ Notice RunXmbAction(const AppServices &services, const UserRun &run, Config &con
     bool changed = false;
     bool listed = true;
     const Notice picked = RunBatchAction(services.dialog, run, cloud, batch, changed, listed);
-    if (!cloud.records.state.Save())
-    {
-        debugPrintf("RunXmbAction: the sync state cannot be kept\n");
-        return Problem(localFileMessage);
-    }
+    cloud.records.state.Stage();
     // Nothing copied to this user, moved to the trash or copied to the cloud: the saves show as the
     // lists have them.
     if (!changed)
@@ -143,7 +138,7 @@ Notice RunXmbAction(const AppServices &services, const UserRun &run, Config &con
     return picked;
 }
 
-void RefreshXmb(const AppServices &services, const UserRun &run, const XmbPlace &userPlace,
+bool RefreshXmb(const AppServices &services, const UserRun &run, const XmbPlace &userPlace,
                 bool signedIn, const RunListing &listing)
 {
     // How long it takes is logged, to tell what keeps the user waiting.
@@ -154,13 +149,13 @@ void RefreshXmb(const AppServices &services, const UserRun &run, const XmbPlace 
         std::string folderId = listing.folderId;
         if (!listing.folderKnown && !FindBackupFolder(services.drive, false, folderId))
         {
-            return;
+            return run.save.Commit();
         }
         UserCloudBrowser cloud(services.drive, run, services.launcher, folderId);
         // A user who has never synced has no backup folder, and so no saves to list.
         if (!folderId.empty() && !cloud.browser.Refresh())
         {
-            return;
+            return run.save.Commit();
         }
         games = XmbGames(cloud.browser, run.storage, run.savedata, ReadDateStyle());
     }
@@ -182,11 +177,16 @@ void RefreshXmb(const AppServices &services, const UserRun &run, const XmbPlace 
     const XmbView chosen = ParseXmbView(view);
     WriteXmbLists(run.storage, signedOutPlace,
                   MakeXmbLists(signedOutPlace, false, rowsRun, std::string(), {}, chosen));
+    if (signedIn)
+    {
+        WriteUserXmbLists(
+            run.save, MakeXmbLists(userPlace, true, rowsRun, freeSpace, games, chosen, account));
+    }
+    // One commit for the lists and all the run staged before, as each takes the system seconds.
+    const bool kept = run.save.Commit();
     // The folder row opens the user's lists only once they are written, and only from a folder the
     // launcher plugin knows for a list folder: it knows them by their length (list_files.h).
-    const bool userLists =
-        signedIn && WriteUserXmbLists(run.save, MakeXmbLists(userPlace, true, rowsRun, freeSpace,
-                                                             games, chosen, account));
+    const bool userLists = signedIn && kept;
     const bool listFolder = userPlace.directory.size() == CSU_LIST_FOLDER_LENGTH;
     if (!listFolder)
     {
@@ -198,4 +198,5 @@ void RefreshXmb(const AppServices &services, const UserRun &run, const XmbPlace 
                       userLists && listFolder ? userPlace.directory : signedOutPlace.directory);
     debugPrintf("RefreshXmb: the lists took %ld s\n",
                 static_cast<long>(services.clock.Seconds() - started));
+    return kept;
 }

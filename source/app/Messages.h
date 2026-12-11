@@ -21,11 +21,11 @@ const char unknownUserMessage[] = "Cloud Save Utility cannot tell which user is 
 const char saveOutOfPlaceMessage[] =
     "The sync stopped: a save could not be put back. Start Cloud Save Utility again to restore it.";
 
-/**
- * What the app asks before it takes its part of the system off the console, and before a restart.
- */
+/** What the app asks before it takes its part of the system off the console. */
 const char uninstallQuestion[] =
     "Remove Cloud Save Utility's XMB entries and helper from this PS3? You "
     "can then delete the application.";
+/** What the app asks before it restarts the console. */
 const char restartQuestion[] = "Restart the PS3 now?";
+/** What the restart question starts with once the launcher plugin was put in place. */
 const char launcherSetUp[] = "Cloud Save Utility has set up its XMB helper. ";

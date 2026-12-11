@@ -29,9 +29,8 @@ std::vector<std::string> SaveScanner::Names() const
 {
     std::vector<std::string> names = m_storage.List(m_savedata);
     // The app's own save, the user's sign-in and lists, is no save of the user's to back up.
-    names.erase(std::remove_if(names.begin(), names.end(), [](const std::string &name)
-                               { return save_folder_is_app_save(name.data(), name.size()); }),
-                names.end());
+    std::erase_if(names, [](const std::string &name)
+                  { return save_folder_is_app_save(name.data(), name.size()); });
     std::sort(names.begin(), names.end());
     return names;
 }

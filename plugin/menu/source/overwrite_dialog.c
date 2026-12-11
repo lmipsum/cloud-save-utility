@@ -1,68 +1,83 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) asks whether to overwrite through 0x3b480: after "Overwrite and
-// Save" (its 0x18304, 0x1845c) with msg_if_overwrite_savedata_will_lost_sure_ask, or its
-// _plural_ask when "Apply to All" is ticked, "%1" the destination's name (0x3b3fc); as its copy of
-// one save finds the save at the destination (its copy job's kind 1, 0x843c and 0x86d8) with
-// msg_same_savedata_overwrite_ask. Its dialog has type 0xa with Yes and No; as it lays out
-// (0x3cdf4) it adds the source's and the destination's medium and name and an arrow between them to
-// the dialog's base plane, as the constants below place them. Its media table (0x7ae40) gives this
-// PS3's saves item_tex_ps3_icon and msg_ps3, a USB device's explore_plugin's
-// item_tex_usb_connection and msg_usb_id, "%1" the device's title as its row has it (0x3b29c),
-// Online Storage explore_plugin's item_tex_online_storage; ours, the cloud, has the app's picture
-// of the cloud (CSU_CLOUD_PICTURE), decoded at its own size as the save plugin decodes a
-// thumbnail (image_surface.h), and CLOUD_STORAGE_NAME. explore_plugin's textures are its loaded
-// view's, as the system takes them; the save plugin's are read from its RCO (sdu_images.h). The
-// planes are paf::PhPlane, as the system's, which draws a texture whole at the plane's size. The
-// system adds the PS Plus icon beside Online Storage's (0x3d0e8); the cloud here has none. Its
-// texts' scrolls are never deleted: they go with no reference kept, as the system's do. Its
-// widgets' names (0x1127c) are left out, as nothing finds them. It hides the base plane first, as
-// its own dialog lays out before it shows; vsh::MessageDialog has shown itself once it is open, and
-// hidden then, its plane hid the dialog and the page's other dialogs for good (measured on RPCS3),
-// so that is left out. Its dialog is its own (0x5aca0, through 0x55814 with no room), with Yes and
-// No under its text and the widgets under them. vsh::MessageDialog has Yes and No at its foot,
-// under the room it leaves for the widgets; so the question opens with room of the widgets' height
-// (vsh::MessageDialog's open with room, as explore_plugin's 0x5fb60), and its layout function
-// moves Yes and No up to the room's place (overwrite_layout.h) each time the dialog lays itself
-// out, as that puts them back at its foot. The widgets go where the system places them, by the
-// metrics alone, on the base plane, whose middle stays put however many lines the text has
-// (measured on RPCS3), as the system's dialog's.
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) asks whether to overwrite through 0x3b480:
+ * - after "Overwrite and Save" (its 0x18304, 0x1845c) with
+ *   msg_if_overwrite_savedata_will_lost_sure_ask, or its _plural_ask when "Apply to All" is
+ *   ticked, "%1" the destination's name (0x3b3fc);
+ * - as its copy of one save finds the save at the destination (its copy job's kind 1, 0x843c and
+ *   0x86d8), with msg_same_savedata_overwrite_ask.
+ *
+ * Its dialog has type 0xa with Yes and No. As the dialog lays out (0x3cdf4), the plugin adds the
+ * source's and the destination's medium and name, and an arrow between them, to the dialog's base
+ * plane, as the constants below place them. Its media table (0x7ae40) gives:
+ * - this PS3's saves item_tex_ps3_icon and msg_ps3;
+ * - a USB device explore_plugin's item_tex_usb_connection and msg_usb_id, "%1" the device's title
+ *   as its row has it (0x3b29c);
+ * - Online Storage explore_plugin's item_tex_online_storage.
+ * Here the cloud has the app's picture of the cloud (CSU_CLOUD_PICTURE), decoded at its own size as
+ * the save plugin decodes a thumbnail (image_surface.h), and CLOUD_STORAGE_NAME. explore_plugin's
+ * textures are taken from its loaded view, as the system takes them; the save plugin's are read
+ * from its RCO (sdu_images.h). The planes are paf::PhPlane, as the system's, which draws a texture
+ * whole at the plane's size. The system adds the PS Plus icon beside Online Storage's (0x3d0e8);
+ * the cloud here has none.
+ *
+ * The system never deletes the scrolls of its names: they go with no reference kept, and so do
+ * the scrolls here. The names the system gives its widgets (0x1127c) are left out, as nothing
+ * finds them. The system hides the base plane first, as its own dialog lays out before it shows.
+ * vsh::MessageDialog has already shown itself once it is open, and hiding its base plane then hid
+ * the dialog and the page's other dialogs for good (measured on RPCS3), so that step is left out.
+ *
+ * The system's dialog is its own (0x5aca0, through 0x55814 with no room), with Yes and No under
+ * its text and the widgets under them. vsh::MessageDialog has Yes and No at its foot, under the
+ * room it leaves for the widgets. So the question opens with room of the widgets' height
+ * (vsh::MessageDialog's open with room, as explore_plugin's ELF 0x5fb60 opens it), and its layout
+ * function moves Yes and No up to the room's place (overwrite_layout.h) each time the dialog lays
+ * itself out, as each layout puts them back at its foot. The widgets go where the system places
+ * them, by the metrics alone, on the base plane, whose middle stays put however many lines the
+ * text has (measured on RPCS3), as the system's dialog's does.
+ */
 #include "overwrite_dialog.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
 #include "cloud_storage_name.h"
-#include "heap_address.h"
+#include "csu_log.h"
+#include "csu_plugin_paths.h"
+#include "csu_text.h"
+#include "flow_images.h"
+#include "heap_address_file.h"
 #include "image_surface.h"
 #include "layout_metric.h"
 #include "menu_text.h"
-#include "csu_log.h"
-#include "csu_text.h"
 #include "overwrite_layout.h"
-#include "csu_plugin_paths.h"
 #include "paf.h"
 #include "paf_surface.h"
-#include "flow_images.h"
 #include "save_thumbnail.h"
 #include "sdu_images.h"
 #include "utf8.h"
+#include "vsh_plugins.h"
 #include "vsh_types.h"
-#include "vtable.h"
 #include "vshcommon.h"
+#include "vtable.h"
 #include "widget_look.h"
 #include "widget_text.h"
-#include "vsh_plugins.h"
 
-// The widgets as the system's layout (0x3cdf4) adds them, each placed by layout word 3 on all three
-// axes and an offset by the layout metrics:
-// - the source's and the destination's medium, each a plane (0x290 bytes from paf_new) of its
-//   medium's texture in slot 0, sized by words 0xd0f and 0xd10, at (-/+ metric 0xd13, 0xd0e);
-// - the source's name at (-0xd13, 0xd11), "Save Destination: " (msg_save_destination) at
-//   (+0xd13, 0xd11) and the destination's name a line under it, at 0xd11 less the metrics of the
-//   texts' height word and of 0xa0; each a text (0x2a4 bytes) sized by words 0xd12 and 0x14,
-//   style 0 at 0x14 and 0.0, styles 0x12 at 0x40 and 0x31 at 0, style flags 0x2e at 0 and 0x30 at
-//   1, style 0x2d at 0xa0; the names scroll (vsh::ScrollText, on the base plane, started);
-// - the arrow, tex_backup_arrow, sized by words 0xd16 and 0xd17, at (0, 0xd0e).
+/**
+ * @name The widgets' layout
+ * The widgets as the system's layout (ps3_savedata_plugin ELF 0x3cdf4) adds them, each placed by
+ * layout word 3 on all three axes and an offset by the layout metrics:
+ * - the source's and the destination's medium, each a plane (0x290 bytes from paf_new) of its
+ *   medium's texture in slot 0, sized by words 0xd0f and 0xd10, at (-/+ metric 0xd13, 0xd0e);
+ * - the source's name at (-0xd13, 0xd11), "Save Destination: " (msg_save_destination) at
+ *   (+0xd13, 0xd11) and the destination's name a line under it, at 0xd11 less the metrics of the
+ *   texts' height word and of 0xa0; each a text (0x2a4 bytes) sized by words 0xd12 and 0x14,
+ *   style 0 at 0x14 and 0.0, styles 0x12 at 0x40 and 0x31 at 0, style flags 0x2e at 0 and 0x30 at
+ *   1, style 0x2d at 0xa0; the names scroll (vsh::ScrollText, on the base plane, started);
+ * - the arrow, tex_backup_arrow, sized by words 0xd16 and 0xd17, at (0, 0xd0e).
+ * @{
+ */
 #define PLANE_BYTES 0x290
 #define TEXT_BYTES 0x2a4
 #define TEXTURE_SLOT 0
@@ -78,10 +93,15 @@
 #define LINE_GAP_METRIC 0xa0
 #define ARROW_WIDTH_WORD 0xd16
 #define ARROW_HEIGHT_WORD 0xd17
+/** @} */
 #define USB_TEXTURE "item_tex_usb_connection"
-// explore_plugin's album icon, for when the app's picture of the cloud cannot be decoded.
+/** explore_plugin's album icon, for when the app's picture of the cloud cannot be decoded. */
 #define CLOUD_TEXTURE "tex_album_icon"
-// The texts' styles, as the system sets them, in its order; what each does is not traced.
+/**
+ * @name The texts' styles
+ * The texts' styles, as the system sets them, in its order; what each does is not traced.
+ * @{
+ */
 #define TEXT_FLOAT_STYLE 0
 #define TEXT_FLOAT_STYLE_VALUE 0x14
 #define TEXT_STYLE_FIRST 0x12
@@ -94,15 +114,22 @@
 #define TEXT_FLAG_SECOND_VALUE 1
 #define TEXT_STYLE_LAST 0x2d
 #define TEXT_STYLE_LAST_VALUE 0xa0
+/** @} */
 #define NAME_UNITS 64
-// A USB device's name holds its title: BATCH_DEVICE_BYTES of UTF-8 take as many units at most.
+/** A USB device's name holds its title: BATCH_DEVICE_BYTES of UTF-8 take as many units at most. */
 #define SOURCE_NAME_UNITS (NAME_UNITS + BATCH_DEVICE_BYTES)
 #define USB_NUMBER_BYTES (DESTINATION_USB_DIGITS + 1)
-// vsh::MessageDialog (vsh.self): the dialog keeps its mbox at +0 (0x344df0), 0x108 bytes
-// (0x3899d8); the mbox the height of the dialog's text, room and buttons at +0xc (0x386ebc), its
-// buttons' widgets from +0xa8 to +0xac (0x3863cc, 0x3870a8) and its style at +0xec, whose word
-// +0x14 is the layout word of the gap between two buttons (0x386468). Its buttons are placed from
-// the top of that height (0x38708c), the room's place from its middle (0x38658c).
+/**
+ * @name vsh::MessageDialog's mbox
+ * vsh::MessageDialog, as vsh.self uses it. vsh.self is a fixed-address executable, so the
+ * addresses are run-time addresses; the firmware version they were traced on is not recorded. The
+ * dialog keeps its mbox at +0 (0x344df0); the mbox is 0x108 bytes (0x3899d8). The mbox keeps the
+ * height of the dialog's text, room and buttons at +0xc (0x386ebc), its buttons' widgets from
+ * +0xa8 to +0xac (0x3863cc, 0x3870a8) and its style at +0xec. The style's word +0x14 is the layout
+ * word of the gap between two buttons (0x386468). The dialog places its buttons from the top of
+ * that height (0x38708c), and the room from the middle of it (0x38658c).
+ * @{
+ */
 #define DIALOG_MBOX 0
 #define MBOX_BYTES 0x108
 #define MBOX_HEIGHT 0xc
@@ -110,6 +137,7 @@
 #define MBOX_BUTTONS_END 0xac
 #define MBOX_STYLE 0xec
 #define STYLE_BUTTON_GAP 0x14
+/** @} */
 #define BUTTONS 2
 #define FIRST_BUTTON 0
 
@@ -365,7 +393,7 @@ typedef struct
 static int dialog_row_find(const void *dialog, dialog_row *row)
 {
     const uint32_t mbox = object_word(dialog, DIALOG_MBOX);
-    if (!heap_address_valid(mbox, MBOX_BYTES))
+    if (!heap_address_file_valid(mbox, MBOX_BYTES))
     {
         return 0;
     }
@@ -374,7 +402,7 @@ static int dialog_row_find(const void *dialog, dialog_row *row)
     const uint32_t end = object_word(box, MBOX_BUTTONS_END);
     const uint32_t style = object_word(box, MBOX_STYLE);
     // The style may be the VSH's own data, not its heap: only its alignment is checked.
-    if (end - begin != BUTTONS * sizeof(uint32_t) || !heap_address_valid(begin, end - begin) ||
+    if (end - begin != BUTTONS * sizeof(uint32_t) || !heap_address_file_valid(begin, end - begin) ||
         style == 0 || (style & (sizeof(uint32_t) - 1)) != 0)
     {
         return 0;
@@ -382,7 +410,7 @@ static int dialog_row_find(const void *dialog, dialog_row *row)
     for (int i = 0; i < BUTTONS; ++i)
     {
         const uint32_t button = object_word((const void *)(uintptr_t)begin, (uint32_t)i * 4);
-        if (!heap_address_valid(button, sizeof(uint32_t)))
+        if (!heap_address_file_valid(button, sizeof(uint32_t)))
         {
             return 0;
         }

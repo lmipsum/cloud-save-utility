@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The app's Copy and Copy Multiple on a save of the console's own, which the system's Saved Data
-// Utility lists in the Local Storage folder: its Options menu has them in place of its own
-// (sdu_options_hook.h), and the launcher leaves the save as the save menu's target (an L record,
-// row_record.h) before it loads the menu's view for them.
+/**
+ * @file
+ * The app's Copy and Copy Multiple on a save of the console's own, which the system's Saved Data
+ * Utility lists in the Local Storage folder: its Options menu has them in place of its own
+ * (sdu_options_hook.h), and the launcher leaves the save as the save menu's target (an L record,
+ * row_index_record.h) before it loads the menu's view for them. Runs in paf's job, from the save
+ * menu's events.
+ */
 
 #ifndef CSU_LOCAL_MENU_H
 #define CSU_LOCAL_MENU_H

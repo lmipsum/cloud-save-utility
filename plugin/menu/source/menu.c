@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The module of the save menu's plugin view, which paf loads with csu_menu.rco when the launcher
-// asks for it. It registers itself the way the system's plugins (xmb_plugin, xai_plugin) do:
-// module_start hands paf the module's interface 1, {init, start, stop, exit}; init gets the new
-// view and binds the RCO's "native:/Csu::*" events to the handlers here.
-//
-// The module's only segment is read-only once loaded, so nothing here writes to a global; what
-// the menu acts on is read from the launcher's target as each event needs it.
+/**
+ * @file
+ * The module of the save menu's plugin view, which paf loads with csu_menu.rco when the launcher
+ * asks for it. module_start registers the module's interface 1 with paf (paf.h,
+ * Module_SetInterface); its init binds the RCO's "native:/Csu::*" events to the handlers here,
+ * which paf calls in its job, and sets the view's own interface (menu_interface.h).
+ *
+ * The handlers follow explore_plugin's Menu handlers, whose addresses below are ELF addresses of
+ * its sprx (relocated when loaded); their firmware is not recorded.
+ *
+ * The module's only segment is read-only once loaded, so nothing here writes to a global; what
+ * the menu acts on is read from the launcher's target as each event needs it.
+ */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -14,37 +20,38 @@
 
 #include "batch_flow.h"
 #include "batch_menu.h"
-#include "save_query.h"
-#include "conflict_page.h"
 #include "cloud_menu.h"
+#include "conflict_page.h"
+#include "csu_log.h"
+#include "csu_plugin_paths.h"
 #include "game_menu.h"
 #include "local_menu.h"
 #include "menu_finish.h"
 #include "menu_interface.h"
+#include "menu_row_labels.h"
 #include "menu_rows.h"
 #include "menu_target.h"
 #include "option_menu_close.h"
-#include "csu_log.h"
-#include "csu_plugin_paths.h"
 #include "paf.h"
-#include "row_labels.h"
 #include "save_menu.h"
+#include "save_query.h"
 #include "select_page.h"
 #include "submenu.h"
 #include "view_choice.h"
 
-// The row a cbScrollIn brings in, as explore_plugin's Menu reads it (the event's +0xc).
+/** The event's offset of the row a cbScrollIn brings in, as explore_plugin's Menu reads it. */
 #define EVENT_ROW 0xc
-// explore_plugin's Menu and Info handlers take no event whose flags (+8) have bit 0 set.
+/** The event's offset of its flags byte. */
 #define EVENT_FLAGS 8
+/** The flag of an event that explore_plugin's Menu and Info handlers take no action on. */
 #define EVENT_FLAG_IGNORED 1
 
 /** paf::EventFunctionEntry: a handler for an RCO event; a NULL name ends a table. */
 typedef struct
 {
-    const char *name;
-    void (*handler)(void *widget, void *event, void *data);
-    uint32_t zero;
+    const char *name; ///< The event's name, without "native:/".
+    void (*handler)(void *widget, void *event, void *data); ///< Called in paf's job.
+    uint32_t zero; ///< Always 0 here; its meaning is not known.
 } vsh_event_entry;
 
 /** Whether an event is one explore_plugin's Menu and Info handlers ignore. */
@@ -84,9 +91,9 @@ static void push_action(int view, enum menu_action action)
     // The view stays for a page, which ends the menu itself when it closes.
     option_menu_close(view);
     const enum menu_end end =
-        target.head.kind == ROW_RECORD_SAVE   ? save_menu_run(view, action, &target)
-        : target.head.kind == ROW_RECORD_GAME ? game_menu_run(view, action, &target)
-                                              : cloud_menu_run(view, action, &target);
+        target.head.kind == ROW_INDEX_RECORD_SAVE   ? save_menu_run(view, action, &target)
+        : target.head.kind == ROW_INDEX_RECORD_GAME ? game_menu_run(view, action, &target)
+                                                    : cloud_menu_run(view, action, &target);
     menu_target_free(&target);
     menu_end_closed(end);
 }
@@ -142,7 +149,7 @@ static void on_push(void *widget, void *event, void *data)
     }
 }
 
-/** O (explore_plugin's Menu::cbCancel, 0x5ead4): closes a submenu, else the menu. */
+/** O (explore_plugin's Menu::cbCancel at 0x5ead4): closes a submenu, else the menu. */
 static void on_cancel(void *widget, void *event, void *data)
 {
     (void)widget;
@@ -240,8 +247,8 @@ static void on_scroll_in(void *widget, void *event, void *data)
         read_context(&context))
     {
         const enum menu_section section = level > 0 ? open_section(&context) : MENU_SECTIONS;
-        row_labels_set(widget, level, upper, section, &context,
-                       *(const uint32_t *)((uintptr_t)event + EVENT_ROW));
+        menu_row_labels_set(widget, level, upper, section, &context,
+                            *(const uint32_t *)((uintptr_t)event + EVENT_ROW));
     }
 }
 
@@ -379,7 +386,7 @@ static void on_other_event(void *widget, void *event, void *data)
     (void)data;
 }
 
-// The pages' events by name, without "native:/", as View_SetEventHandler takes them.
+/** The pages' events by name, as View_SetEventHandler takes them. */
 static const vsh_event_entry kEvents[] = {
     {"Csu::cbPush", on_push, 0},
     {"Csu::cbCancel", on_cancel, 0},
@@ -410,14 +417,17 @@ static const vsh_event_entry kEvents[] = {
 };
 
 /**
- * The view's own interface's entry: the launcher loaded the view for the app's Copy or Copy
- * Multiple in the Options menu of a save of the system's Saved Data Utility, which closed, and
- * saved the XMB's state. A page's flow ends the menu itself.
+ * The view's own interface's entry (menu_interface_open), in paf's job. The launcher loaded the
+ * view for the app's Copy or Copy Multiple in the Options menu of a save of the system's Saved Data
+ * Utility; that menu has closed, and the launcher saved the XMB's state. The page's flow ends the
+ * menu itself.
+ * @param view the save menu's view
+ * @return 1 always: the view has taken the request over, also when the target could not be read
  */
 static int open_local(int view)
 {
     menu_target target;
-    if (!menu_target_read(&target) || target.head.kind != ROW_RECORD_LOCAL)
+    if (!menu_target_read(&target) || target.head.kind != ROW_INDEX_RECORD_LOCAL)
     {
         csu_log("no target of a save of the console's own");
         menu_target_free(&target);
@@ -430,34 +440,31 @@ static int open_local(int view)
     return 1;
 }
 
-// The view's own interface (menu_interface.h), which the launcher gets from the view by its id.
+/** The view's own interface (menu_interface.h), which the launcher gets from the view by its id. */
 static const void *const kMenuInterface[MENU_INTERFACE_ENTRIES] = {
     (const void *)open_local,
 };
 
-/** Interface 1, entry 0: paf calls it with the new view once the module is started. */
+/** Interface 1's init: paf calls it with the new view once the module is started. */
 static void view_init(int view)
 {
     View_SetEventHandler(view, kEvents);
     View_SetInterface(view, MENU_INTERFACE_ID, kMenuInterface);
 }
 
-/** Interface 1, entry 1. */
 static int view_start(void)
 {
     return 0;
 }
 
-/** Interface 1, entry 2. */
 static int view_stop(void)
 {
     return 0;
 }
 
-/** Interface 1, entry 3. */
 static void view_exit(void) {}
 
-// What paf::Module::SetInterface(module, 1, ...) gets from the system's plugins.
+/** The module's interface 1, as paf.h's Module_SetInterface describes it. */
 static const void *const kInterface[] = {
     (const void *)view_init,
     (const void *)view_start,
@@ -465,12 +472,20 @@ static const void *const kInterface[] = {
     (const void *)view_exit,
 };
 
+/**
+ * Starts the module: registers its interface 1 with paf, which then calls view_init.
+ *
+ * paf calls it through Module::Start as it loads the module for the view the launcher asked for,
+ * in the job it loads views in (View_LoadAsync). xmb_plugin and xai_plugin hand the paf::Module
+ * straight to Module::SetInterface as well.
+ * @param args the bytes at argp: 4, the paf::Module
+ * @param argp points to the paf::Module
+ * @return SYS_PRX_RESIDENT always, so that the module stays loaded with its view
+ */
 int module_start(size_t args, void *argp)
 {
-    // paf's Module::Start passes 4 bytes: the paf::Module, which xmb_plugin and xai_plugin hand
-    // straight to Module::SetInterface.
     const int module = (args >= 4 && argp != NULL) ? *(const int *)argp : 0;
-    // Without it the view has no interface; the module stays, as paf still holds it.
+    // Without the paf::Module the view gets no interface; the module stays, as paf holds it.
     if (module != 0)
     {
         Module_SetInterface(module, 1, kInterface);
@@ -479,10 +494,14 @@ int module_start(size_t args, void *argp)
 }
 
 /**
- * The module's code goes with its stop: a query's worker, which runs it, is waited for first,
- * whichever way its flow ended (save_query.h). One that does not end leaves the module's stop
- * failed, which asks for the module to be kept rather than its code going under the worker; the
- * query's address stays kept for the next query or stop.
+ * Stops the module as paf unloads its view. The module's code goes with the stop, and a query's
+ * worker runs that code, so the worker is waited for first, a bounded time, whichever way its flow
+ * ended (save_query.h).
+ * @param args unused
+ * @param argp unused
+ * @return SYS_PRX_STOP_OK once no worker is left; SYS_PRX_STOP_FAIL while one still runs, which
+ *         asks for the module to be kept rather than its code going under the worker. The query's
+ *         address then stays kept for the next query or stop.
  */
 int module_stop(size_t args, void *argp)
 {

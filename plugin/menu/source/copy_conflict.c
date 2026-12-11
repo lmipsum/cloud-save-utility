@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) gives a copy to another user conflict type 1, the refusal
-// (0x12394), whether or not the save is that user's or copy-protected, as it does when run.
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88) gives a copy to another user conflict type 1, the refusal (ELF
+ * 0x12394), whether or not the save is that user's or copy-protected, as it does when run.
+ */
 #include "copy_conflict.h"
 
 #include "destination.h"

@@ -16,24 +16,28 @@ typedef struct
     int field;
 } save_row;
 
-// The rows explore_plugin's Information shows for a save.
+/** The rows explore_plugin's Information shows for a save. */
 static const save_row kSaveRows[] = {
-    {{"msg_title", 1}, ROW_FIELD_TITLE},          {{"msg_subtitle", 1}, ROW_FIELD_SUBTITLE},
-    {{"msg_updated_date", 1}, ROW_FIELD_UPDATED}, {{"msg_size", 1}, ROW_FIELD_SIZE},
-    {{"msg_info_detail", 1}, ROW_FIELD_DETAIL},
+    {{"msg_title", 1}, ROW_INDEX_RECORD_FIELD_TITLE},
+    {{"msg_subtitle", 1}, ROW_INDEX_RECORD_FIELD_SUBTITLE},
+    {{"msg_updated_date", 1}, ROW_INDEX_RECORD_FIELD_UPDATED},
+    {{"msg_size", 1}, ROW_INDEX_RECORD_FIELD_SIZE},
+    {{"msg_info_detail", 1}, ROW_INDEX_RECORD_FIELD_DETAIL},
 };
 
 #define SAVE_ROWS ((int)(sizeof kSaveRows / sizeof kSaveRows[0]))
 
-// The record's fields the delete question shows, in its page's texts.
+/** The record's fields the delete question shows, in its page's texts. */
 static const int kDeleteFields[CONFIRM_TEXTS] = {
-    [CONFIRM_TITLE] = ROW_FIELD_TITLE,
-    [CONFIRM_DATE] = ROW_FIELD_UPDATED,
-    [CONFIRM_SIZE] = ROW_FIELD_SIZE,
+    [CONFIRM_TITLE] = ROW_INDEX_RECORD_FIELD_TITLE,
+    [CONFIRM_DATE] = ROW_INDEX_RECORD_FIELD_UPDATED,
+    [CONFIRM_SIZE] = ROW_INDEX_RECORD_FIELD_SIZE,
 };
 
-// The delete question, which the Saved Data Utility (ps3_savedata_plugin) asks; that plugin is not
-// loaded on the XMB, so the save menu's RCO has a copy under its label.
+/**
+ * The delete question, which the Saved Data Utility (ps3_savedata_plugin) asks; that plugin is not
+ * loaded on the XMB, so the save menu's RCO has a copy under its label.
+ */
 static const menu_label kDeleteQuestion = {"msg_savedata_delete_ask", 0};
 
 /** Opens the save's information page, its rows' values from the target; 0 when it did not open. */
@@ -52,7 +56,8 @@ static int show_information(int view, const menu_target *target)
 /** The delete question's answer: Yes has the app delete the save. */
 static void on_delete_answer(int result, void *data)
 {
-    confirm_page_finish((int)(uintptr_t)data, result, save_batch_of_save, ROW_FIELD_SAVE_NAME);
+    confirm_page_finish((int)(uintptr_t)data, result, save_batch_of_save,
+                        ROW_INDEX_RECORD_FIELD_SAVE_NAME);
 }
 
 /** Asks whether to delete the save, its texts on the delete page. */

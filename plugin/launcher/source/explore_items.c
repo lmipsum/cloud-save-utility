@@ -7,18 +7,29 @@
 #include "vsh_memory.h"
 #include "vtable_hook.h"
 
+/** A made save item's vtable (ELF address; explore_data_delta moves it to the loaded one). */
 #define ITEM_VTABLE_ELF 0x285058u
-// An item data object's attribute source, as 0x722cc reads it; the savedata item's is its delegate.
+/**
+ * An item data object's attribute source, as 0x722cc reads it; a made save item's source is its
+ * delegate.
+ */
 #define ITEM_DELEGATE 8u
+/** A savedata-ps3 delegate's vtable (ELF address, as ITEM_VTABLE_ELF). */
 #define DELEGATE_VTABLE_ELF 0x284b60u
+/** Where a list keeps its holders' vector, begin and end words. */
 #define LIST_HOLDERS 0x28u
-// Where a holder keeps its object.
+/** Where a holder keeps its object. */
 #define HOLDER_OBJECT 0x1cu
-// A list holds a holder per row: up to the Saved Data Utility's query limit of saves.
+/** A list holds a holder per row: up to the Saved Data Utility's query limit of saves. */
 #define LIST_HOLDERS_MAX 2048u
-// The focus source's item getter (+0x1c) and the item's attribute getter (+0x08), by slot.
+/**
+ * @name Getters by vtable slot
+ * The focus source's item getter (+0x1c) and the item's attribute getter (+0x08).
+ * @{
+ */
 #define SOURCE_ITEM_SLOT 7
 #define ITEM_VALUE_SLOT 2
+/** @} */
 
 const char *explore_item_attribute(uint32_t object, const char *key)
 {

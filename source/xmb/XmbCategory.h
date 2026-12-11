@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <string>
 
-// The key of the app's folder in category_game.xml, by which its line is told from the system's.
+/**
+ * The key of the app's folder in category_game.xml, by which its line is told from the system's.
+ */
 const char xmbCategoryKey[] = "csu_root";
 
 /**

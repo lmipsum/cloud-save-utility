@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "game_front_rule.h"
 
-#include <stddef.h>
+#include "sys_prx_for_user.h"
 
-#include "csu_text.h"
+#include <stddef.h>
 
 void game_front_init(game_front_watch *watch)
 {
@@ -29,7 +29,7 @@ enum game_front game_front_step(game_front_watch *watch, uint32_t running_mode, 
     {
         watch->known = 1;
         watch->front =
-            (uint8_t)(csu_text_equals(title, app_title) ? GAME_FRONT_APP : GAME_FRONT_OTHER);
+            (uint8_t)(_sys_strcmp(title, app_title) == 0 ? GAME_FRONT_APP : GAME_FRONT_OTHER);
     }
     // Until its title ID is known, a game is taken for another one.
     return watch->known ? (enum game_front)watch->front : GAME_FRONT_OTHER;

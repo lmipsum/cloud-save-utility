@@ -4,11 +4,12 @@
 #include <cell/fs/cell_fs_file_api.h>
 #include <stddef.h>
 
+#include "csu_file.h"
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
-#include "csu_file.h"
 #include "csu_text.h"
 #include "save_folder_name.h"
+#include "sys_prx_for_user.h"
 #include "vsh_types.h"
 
 /**
@@ -25,7 +26,11 @@ static int name_valid(const char *name)
     return save_folder_name_valid(name, length);
 }
 
-/** Replaces the action file with a text, as a row's script deletes an older action first. */
+/**
+ * Replaces the action file with a text. The older file is deleted first, as a row's script does
+ * it, and a failed write leaves no file.
+ * @return 1 when written
+ */
 static int write_action(const char *text)
 {
     cellFsUnlink(CSU_ACTION_FILE);
@@ -45,7 +50,7 @@ size_t app_action_copy_line(const destination *where, char *text, size_t room)
     const int digits = usb ? DESTINATION_USB_DIGITS : DESTINATION_USER_DIGITS;
     const size_t length = csu_text_append(text, 0, room, action);
     const size_t whole = csu_text_put_decimal(text, length, room, where->number, digits);
-    return length == csu_text_length(action) && whole == length + (size_t)digits ? whole : 0;
+    return length == _sys_strlen(action) && whole == length + (size_t)digits ? whole : 0;
 }
 
 size_t app_action_upload_line(const destination *source, char *text, size_t room)
@@ -53,12 +58,12 @@ size_t app_action_upload_line(const destination *source, char *text, size_t room
     if (source->kind != DESTINATION_USB)
     {
         const size_t length = csu_text_append(text, 0, room, APP_ACTION_UPLOAD_SAVES);
-        return length == csu_text_length(APP_ACTION_UPLOAD_SAVES) ? length : 0;
+        return length == _sys_strlen(APP_ACTION_UPLOAD_SAVES) ? length : 0;
     }
     const size_t length = csu_text_append(text, 0, room, APP_ACTION_UPLOAD_FROM_USB);
     const size_t whole =
         csu_text_put_decimal(text, length, room, source->number, DESTINATION_USB_DIGITS);
-    return length == csu_text_length(APP_ACTION_UPLOAD_FROM_USB) &&
+    return length == _sys_strlen(APP_ACTION_UPLOAD_FROM_USB) &&
                    whole == length + DESTINATION_USB_DIGITS
                ? whole
                : 0;
@@ -66,7 +71,7 @@ size_t app_action_upload_line(const destination *source, char *text, size_t room
 
 int app_action_write_batch(const char *first_line, const save_batch *saves)
 {
-    size_t room = csu_text_length(first_line) + 1;
+    size_t room = _sys_strlen(first_line) + 1;
     for (uint32_t i = 0; i < saves->count; ++i)
     {
         if (saves->saves[i].selected && !name_valid(saves->saves[i].name))

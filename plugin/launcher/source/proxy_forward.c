@@ -9,10 +9,13 @@
 #include "vsh_plugins.h"
 #include "webman_proxy.h"
 
-// The resources the XMB loads idle_plugin with; webMAN's proxy uses none of its own.
+/** The resources the XMB loads idle_plugin with; webMAN's proxy uses none of its own. */
 #define IDLE_PLUGIN_RCO "/dev_flash/vsh/resource/idle_plugin.rco"
 
-/** paf's handler once the view is up, or not: a failed load is not asked for again. */
+/**
+ * paf's handler once the view is up, or not, in paf's job: a failed load is not asked for again.
+ * @param view the loaded view; NULL when the load failed
+ */
 static void on_loaded(void *view)
 {
     if (view == NULL)
@@ -27,7 +30,10 @@ static void on_loaded(void *view)
     launcher_state_handler_ran(state);
 }
 
-/** paf's handler once the view is gone. */
+/**
+ * paf's handler once the view is gone, in paf's job.
+ * @param name the view's name; unused
+ */
 static void on_unloaded(const char *name)
 {
     (void)name;

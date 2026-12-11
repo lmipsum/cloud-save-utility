@@ -12,20 +12,23 @@
 std::string TitleId(const std::string &save);
 
 /**
- * A game's title as the user sees it, cleaned as GameLabel() cleans it; its ID when the title is
- * not known.
+ * A game's title as the user sees it, cleaned as GameLabel() cleans it.
  * @param titleId the game's ID
  * @param title the game's title; may be empty
+ * @return the cleaned title; the ID as it is when the cleaned title is empty
  */
 std::string GameName(const std::string &titleId, const std::string &title);
 
 /**
- * How the user sees a game named: its title and ID, or its ID alone when the title is not known.
- * A title from the cloud may be anything, so it is cut to the length a PARAM.SFO allows, where a
- * UTF-8 character starts, and loses its control characters and the spaces around it.
- * @param titleId the game's ID
+ * How the user sees a game named. A title from the cloud may be anything, so it is cleaned first:
+ * its control characters (bytes below 0x20, and 0x7F) go, then the spaces at either end, then it
+ * is cut to 127 bytes, the longest TITLE a PARAM.SFO holds, where a UTF-8 character starts
+ * (CutText()), and spaces the cut leaves at its end go too. Other bytes, UTF-8 or not, stay as
+ * they are.
+ * @param titleId the game's ID, used as it is
  * @param title the game's title; may be empty
- * @return such as "Heavenly Sword (BCES00078)"
+ * @return the cleaned title, a space and the ID in brackets, such as
+ *         "Heavenly Sword (BCES00078)"; the ID alone when the cleaned title is empty
  */
 std::string GameLabel(const std::string &titleId, const std::string &title);
 

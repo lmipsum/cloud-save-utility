@@ -8,18 +8,21 @@
 #include "csu_paths.h"
 #include "paf.h"
 #include "vsh_plugins.h"
+#include "vshmain.h"
 
-// game_plugin's interface 1, whose entry 8 fills a block with the game's info: its title ID at
-// +4, the title at +0x14, as webMAN MOD's get_game_info reads them (include/init/vsh.h) with
-// Mysis' game_plugin.h. A title ID has 9 characters; what follows them in its room is not known.
+/**
+ * @name game_plugin's game info
+ * game_plugin's interface 1, whose entry 8 fills a block with the game's info: its title ID at +4,
+ * the title at +0x14, as webMAN MOD's get_game_info reads them (include/init/vsh.h) with Mysis'
+ * game_plugin.h. A title ID has 9 characters; what follows them in its room is not known.
+ * @{
+ */
 #define GAME_INTERFACE 1
 #define GAME_INFO_ENTRY 8
 #define GAME_INFO_BYTES 0x120
 #define GAME_INFO_TITLE_ID 4
 #define TITLE_ID_CHARS 9
-
-/** vsh::GetCooperationMode (vshmain_EB757101): 0 while the XMB runs, else a game runs. */
-uint32_t vsh_cooperation_mode(void);
+/** @} */
 
 /**
  * The title ID of the game in front, as game_plugin has it.

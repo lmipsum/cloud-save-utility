@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// explore_plugin's Menu (4.82/4.88) opens a submenu (0x5ecf0) with OptionMenu's OpenChild and
-// OptionMenu_Open's arguments, sets the child's rows on its upper list and none on its lower one
-// (0x5e694), and focuses the upper list (0x10f55c); closing it (0x5e7f8) gives the parent's upper
-// list the input again. Right after opening one (0x507d4), it turns the arrow of the row that
-// opened it: lays it out by the metrics 0x4c0/0x4c1 (widget slot 0x5c) and sets its style 0x1e to
-// 2, which shows it pointing left at the submenu's edge.
+/**
+ * @file
+ * explore_plugin's Menu (4.82/4.88, ELF addresses) opens a submenu (0x5ecf0) with OptionMenu's
+ * OpenChild and OptionMenu_Open's arguments, sets the child's rows on its upper list and none on
+ * its lower one (0x5e694), and focuses the upper list (0x10f55c); closing it (0x5e7f8) gives the
+ * parent's upper list the input again. Right after opening one (0x507d4), it turns the arrow of the
+ * row that opened it: lays it out by the metrics 0x4c0/0x4c1 (widget slot 0x5c) and sets its style
+ * 0x1e to 2, which shows it pointing left at the submenu's edge.
+ */
 #include "submenu.h"
 
 #include <stddef.h>
@@ -16,20 +19,31 @@
 #include "vtable.h"
 #include "widget_look.h"
 
-// The option menu's levels (plane_menu0..2), OptionMenu_Open's arguments again, the row cbPush
-// pushed (the list's +0x510).
+/**
+ * @name The option menu
+ * The option menu's levels (plane_menu0..2), OptionMenu_Open's arguments again, and the row
+ * cbPush pushed (the list's +0x510).
+ * @{
+ */
 #define MENU_LEVELS 3
 #define OPEN_STYLE 0x4b4
 #define OPEN_LAYOUT_FLAG 0
 #define OPEN_LABEL_TYPE 0x100
 #define LIST_SELECTED_ROW 0x510
-// The row's arrow part, explore_plugin's layout metrics and style for it while its submenu is open.
+/** @} */
+/**
+ * @name The turned arrow
+ * The row's arrow part, and explore_plugin's layout metrics and style for it while its submenu is
+ * open.
+ * @{
+ */
 #define ROW_ARROW_PART 0xc9
 #define ROW_PART_SHIFT 16
 #define TURNED_ARROW_X_METRIC 0x4c0
 #define TURNED_ARROW_Y_METRIC 0x4c1
 #define ARROW_TURN_STYLE 0x1e
 #define ARROW_TURNED 2
+/** @} */
 
 uint32_t submenu_level(void)
 {

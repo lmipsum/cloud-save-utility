@@ -1,24 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The XMB's rows start Cloud Save Utility through this VSH plugin, the way its own icon starts it;
-// it puts the app's proxy in their way, on the app's lists always and elsewhere without webMAN MOD
-// to run their scripts (proxy_map_rule.h), with webMAN's proxy beside it for webMAN's own rows
-// once webMAN left its slot (proxy_forward_rule.h).
-// The app's results show through it too, as the XMB's notifications, and the saves it downloaded
-// are registered through it in the system's saved data list; its copy and delete bars get the
-// system's "Cancel" from it. And Triangle on one of the app's rows with options opens the save
-// menu, whose view (plugin/menu) the plugin loads and unloads; a save row the focus rests on gets
-// the system's info panel (row_panel.h). In the app's Local Storage folder, the system's Saved Data
-// Utility, it gives a save's Options menu the app's Copy and Copy Multiple (sdu_hook.h).
-//
-// The module's only segment is read-only once loaded, as the PS3 refuses to load a segment that
-// is both writable and executable; so nothing here writes to a global. Cobra starts the module
-// while the VSH mounts /dev_hdd0, before the VSH's heap and files can be counted on: the start
-// makes only the launcher's event flag, which the stop finds by its key (launcher_flag.h), and the
-// thread, which waits for the XMB and the disk before it does anything else. Cobra unloads the
-// module as soon as its stop returns, whatever it answers: so the stop has the thread tear all
-// down through the flag, and returns only once it joined the thread. The app's uninstall has the
-// same teardown run; the thread then waits until the stop, or the restart, ends it. While another
-// game than the app is in front, the thread keeps quiet (game_front_rule.h).
+/**
+ * @file
+ * The XMB's rows start Cloud Save Utility through this VSH plugin, the way its own icon starts it;
+ * it puts the app's proxy in their way, on the app's lists always and elsewhere without webMAN MOD
+ * to run their scripts (proxy_map_rule.h), with webMAN's proxy beside it for webMAN's own rows
+ * once webMAN left its slot (proxy_forward_rule.h).
+ * The app's results show through it too, as the XMB's notifications, and the saves it downloaded
+ * are registered through it in the system's saved data list; its copy and delete bars get the
+ * system's "Cancel" from it. And Triangle on one of the app's rows with options opens the save
+ * menu, whose view (plugin/menu) the plugin loads and unloads; a save row the focus rests on gets
+ * the system's info panel (xmb_row_panel.h). In the app's Local Storage folder, the system's Saved
+ * Data Utility, it gives a save's Options menu the app's Copy and Copy Multiple (sdu_hook.h).
+ *
+ * The module's only segment is read-only once loaded, as the PS3 refuses to load a segment that
+ * is both writable and executable; so nothing here writes to a global. Cobra starts the module
+ * while the VSH mounts /dev_hdd0, before the VSH's heap and files can be counted on: the start
+ * makes only the launcher's event flag, which the stop finds by its key (launcher_flag.h), and the
+ * thread, which waits for the XMB and the disk before it does anything else. Cobra unloads the
+ * module as soon as its stop returns, whatever it answers: so the stop has the thread tear all
+ * down through the flag, and returns only once it joined the thread. The app's uninstall has the
+ * same teardown run; the thread then waits until the stop, or the restart, ends it. While another
+ * game than the app is in front, the thread keeps quiet (game_front_rule.h).
+ */
 
 #include <cell/fs/cell_fs_file_api.h>
 #include <stddef.h>
@@ -28,68 +31,128 @@
 #include <sys/systime.h>
 #include <sys/thread.h>
 
+#include "app_cancel_hint.h"
+#include "app_notices.h"
 #include "app_start.h"
 #include "batch_flow.h"
-#include "cancel_hint.h"
-#include "heap_address.h"
+#include "csu_file.h"
+#include "csu_log.h"
+#include "csu_plugin_paths.h"
+#include "current_lists.h"
+#include "game_front.h"
+#include "heap_address_file.h"
 #include "item_menu.h"
 #include "launcher_flag.h"
 #include "launcher_flag_rule.h"
+#include "launcher_loaded_stamp.h"
 #include "launcher_state.h"
 #include "launcher_teardown.h"
-#include "loaded_stamp.h"
-#include "uninstall_watch.h"
+#include "login_hook.h"
 #include "menu_recovery.h"
 #include "menu_view.h"
-#include "notices.h"
-#include "csu_log.h"
-#include "csu_file.h"
-#include "current_lists.h"
-#include "game_front.h"
-#include "login_hook.h"
-#include "csu_plugin_paths.h"
 #include "pad.h"
+#include "paf.h"
 #include "proxy_forward.h"
 #include "proxy_map.h"
-#include "webman_proxy.h"
-#include "paf.h"
-#include "row_panel.h"
+#include "round_files.h"
 #include "save_register.h"
 #include "sdu_hook.h"
-#include "vsh_types.h"
-#include "vsh_plugins.h"
+#include "uninstall_watch.h"
 #include "user_lists.h"
+#include "vsh_plugins.h"
+#include "vsh_types.h"
+#include "webman_proxy.h"
+#include "xmb_row_panel.h"
 
-// Triangle is polled about 30 times a second, so a short press is not missed; the request files
-// are looked at every ninth poll, about every 0.3 s.
+/**
+ * The pause between two looks at Triangle: about 30 looks a second, so that a short press is not
+ * missed.
+ */
 static const unsigned int kPadPollMicroseconds = 33333;
+/**
+ * The looks at Triangle in one round. A round reads CSU_TMP_DIR once and then polls Triangle this
+ * many times, so the request files are read about every 0.3 s.
+ */
 static const int kPadPollsPerRound = 9;
-// While another game is in front, the thread looks as often as it polls otherwise.
+/**
+ * The pause between two rounds while another game is in front: as long as a normal round's
+ * Triangle polls take together (kPadPollsPerRound * kPadPollMicroseconds).
+ */
 static const unsigned int kQuietRoundMicroseconds = 300000;
-// The teardown looks again every 20 ms; the stop at the flag every 10 ms.
+/** The pause between two rounds of the teardown. */
 static const unsigned int kTeardownPollMicroseconds = 20000;
+/** The pause between two looks of module_stop at the launcher's event flag. */
 static const unsigned int kStopPollMicroseconds = 10000;
-// A handler of paf's that counted itself as run still returns from the module's code: 50 ms.
+/**
+ * How long a paf handler that already counted itself as run may still need to return through the
+ * module's code before the module may be unloaded.
+ */
 static const unsigned int kHandlerGraceMicroseconds = 50000;
-// Until the XMB and the disk are there, the thread looks once a second.
+/** The pause between two looks for the XMB and the disk at the console's start. */
 static const uint64_t kVshWaitMicroseconds = 1000000;
-// The flag's wait without an end.
+/** The timeout that makes launcher_flag_wait_for_stop wait without end. */
 static const uint64_t kNoTimeout = 0;
-// The disk the thread looks at before it writes anything.
+/** The folder whose stat tells that /dev_hdd0 is mounted, before the thread writes anything. */
 static const char kDiskProbe[] = "/dev_hdd0/tmp";
-// The watching thread waits most of the time; its stack holds an item's texts and a list's URL,
-// which the save menu reads.
+/**
+ * The lv2 priority of the launcher's thread, low (a higher number runs later), as the thread waits
+ * most of the time.
+ */
 static const s32 kThreadPriority = 3000;
+/**
+ * The launcher thread's stack. It holds the watch's state (watch_context, with the results not
+ * shown yet) and the buffers of the calls the thread makes, such as the focused row's list folder
+ * that item_menu_open_for_focused_item reads before it writes the save menu's target.
+ */
 static const u64 kThreadStackBytes = 0x8000;
+
+/**
+ * Frees the flows that ended before the last round, from the round's look at the folder. A
+ * recovery in this round may have ended its flow since that look: then the folder is read again,
+ * so that the flow is marked in this round, as the round always did.
+ * @param files what the round's look at CSU_TMP_DIR found
+ * @param recovered whether this round ran menu_recover
+ */
+static void free_ended_flows(const round_files *files, int recovered)
+{
+    if (recovered)
+    {
+        batch_flow_free_ended();
+    }
+    else
+    {
+        batch_flow_free_listed(&files->batch);
+    }
+}
+
+/**
+ * Takes the save menu view's release, when the round's look found it asked for.
+ * @param state the launcher's state
+ * @param files what the round's look at CSU_TMP_DIR found
+ * @return 1 when it was taken (menu_view_take_release)
+ */
+static int take_release(launcher_state *state, const round_files *files)
+{
+    return round_files_has(files, ROUND_FILE_MENU_RELEASE) && menu_view_take_release(state);
+}
 
 /**
  * One round of the teardown: its step's work, then what it waits for. The hook and the panel are
  * asked to stop from the first round on; the steps end in their order.
+ * @param teardown the teardown, moved on by launcher_teardown_step
+ * @param state the launcher's state
+ * @param hook the Saved Data Utility's hook, asked to release; may be NULL
+ * @param panel the info panel, asked to stop its timer
+ * @param forward where webMAN's proxy is as the launcher's view; released at TEARDOWN_MENU_UNLOAD
+ * @param files what the round's look at CSU_TMP_DIR found
+ * @return the teardown's step after this round
  */
 static enum teardown_step teardown_round(launcher_teardown *teardown, launcher_state *state,
-                                         sdu_hook *hook, row_panel *panel,
-                                         enum proxy_forward_state *forward)
+                                         sdu_hook *hook, xmb_row_panel *panel,
+                                         enum proxy_forward_state *forward,
+                                         const round_files *files)
 {
+    int recovered = 0;
     switch (teardown->step)
     {
     case TEARDOWN_MENU_CLOSE:
@@ -97,10 +160,11 @@ static enum teardown_step teardown_round(launcher_teardown *teardown, launcher_s
         if (menu_view_loaded() && !menu_view_unloading(state))
         {
             menu_recover();
+            recovered = 1;
         }
         break;
     case TEARDOWN_MENU_UNLOAD:
-        if (!menu_view_take_release(state))
+        if (!take_release(state, files))
         {
             menu_view_unload(state);
         }
@@ -110,11 +174,11 @@ static enum teardown_step teardown_round(launcher_teardown *teardown, launcher_s
     default:
         break;
     }
-    batch_flow_free_ended();
-    // The handlers' count takes the cancel hint's calls in too (cancel_hint.c).
-    const teardown_seen seen = {(uint8_t)menu_view_loaded(), launcher_state_busy(state),
-                                (uint8_t)sdu_hook_round(hook, 1),
-                                (uint8_t)(row_panel_stop(panel) && cancel_hint_idle(state))};
+    free_ended_flows(files, recovered);
+    // The handlers' count takes the cancel hint's calls in too (app_cancel_hint.c).
+    const teardown_seen seen = {
+        (uint8_t)menu_view_loaded(), launcher_state_busy(state), (uint8_t)sdu_hook_round(hook, 1),
+        (uint8_t)(xmb_row_panel_stop(panel) && app_cancel_hint_idle(state))};
     int slow = 0;
     const enum teardown_step step =
         launcher_teardown_step(teardown, &seen, (uint64_t)sysGetSystemTime(), &slow);
@@ -153,10 +217,12 @@ static void forget_stale_files(void)
 }
 
 /**
- * What the watch keeps between its rounds: the thread's own, as nothing here writes to a global.
+ * What the watch keeps between its rounds. It lives on the launcher thread's stack, as the
+ * module's read-only segment allows no writable global.
  */
 typedef struct
 {
+    /** The launcher's state on the VSH's heap, which paf's handlers find too (launcher_state.h). */
     launcher_state *state;
     /** The Saved Data Utility's hook; NULL when it could not be made. */
     sdu_hook *hook;
@@ -164,13 +230,16 @@ typedef struct
      * The info panel's state, which its timer in paf's job keeps once armed: the thread outlives
      * every page the timer may be on, until the teardown stopped the timer.
      */
-    row_panel panel;
+    xmb_row_panel panel;
+    /** The registration of the saves the app downloaded, in the system's saved data list. */
     save_register registry;
-    /** The VSH's pad state and Triangle's last state. */
+    /** The VSH's pad state. */
     vsh_pad pad;
+    /** Whether Triangle was down at the last poll; a press is a change from up to down. */
     int triangle_was_down;
-    /** The results taken but not shown yet. */
-    char notices[NOTICES_BYTES];
+    /** The app's results taken from CSU_NOTIFY_REQUEST but not shown yet. */
+    char notices[APP_NOTICES_BYTES];
+    /** The number of bytes of notices in use; 0 when nothing waits to be shown. */
     uint64_t taken;
     /** idle_plugin's place: the app's proxy in it or not (proxy_map_rule.h). */
     proxy_place proxy;
@@ -182,8 +251,10 @@ typedef struct
  * One round of serving the XMB: the proxy the rows run through, the rows' requests, the app's
  * results and downloaded saves, the save menu's release and recovery, the timers' rounds and
  * Triangle, which it polls for the rest of the round.
+ * @param watch what the watch keeps between rounds
+ * @param files what the round's look at CSU_TMP_DIR found: the requests it serves
  */
-static void serve_round(watch_context *watch)
+static void serve_round(watch_context *watch, const round_files *files)
 {
     launcher_state *state = watch->state;
     const int webman_proxy_there = csu_file_exists(WEBMAN_PROXY_SPRX);
@@ -194,47 +265,54 @@ static void serve_round(watch_context *watch)
         &watch->forward);
     sdu_hook_round(watch->hook, 0);
     // The view's unload is asked for before the app a menu row asked for starts.
-    const int released = menu_view_take_release(state);
+    const int released = take_release(state, files);
     if (released)
     {
         sdu_hook_refocus(watch->hook);
     }
-    CellFsStat status;
     // The request waits a round after the save menu's view was released, and while it is
     // still loaded: game_ext_plugin is only asked for once paf is done with the view.
-    if (!released && cellFsStat(CSU_LAUNCH_REQUEST, &status) == 0 && !menu_view_loaded())
+    if (!released && round_files_has(files, ROUND_FILE_LAUNCH) && !menu_view_loaded())
     {
         cellFsUnlink(CSU_LAUNCH_REQUEST);
         app_start(state);
     }
-    if (cellFsStat(CSU_MENU_REFOCUS, &status) == 0)
+    int recovered = 0;
+    if (round_files_has(files, ROUND_FILE_MENU_REFOCUS))
     {
         cellFsUnlink(CSU_MENU_REFOCUS);
         // A view paf unloads already has nothing left to recover.
         if (!menu_view_unloading(state))
         {
             menu_recover();
+            recovered = 1;
         }
     }
-    batch_flow_free_ended();
-    cancel_hint_round(state);
-    row_panel_round(&watch->panel);
-    if (cellFsStat(CSU_NOTIFY_REQUEST, &status) == 0)
+    free_ended_flows(files, recovered);
+    if (round_files_has(files, ROUND_FILE_CANCEL_HINT))
     {
-        notices_take(watch->notices, &watch->taken);
+        app_cancel_hint_round(state);
     }
-    // They show once the user is back on the XMB, with explore_plugin loaded, whose texts they
-    // use; while the app runs they would show without them.
+    xmb_row_panel_round(&watch->panel);
+    if (round_files_has(files, ROUND_FILE_NOTIFY))
+    {
+        app_notices_take(watch->notices, &watch->taken);
+    }
+    // They show once the user is back on the XMB, with explore_plugin loaded, where the user
+    // sees them.
     if (watch->taken > 0 && View_Find(VSH_EXPLORE_PLUGIN) != 0)
     {
-        notices_show(watch->notices, watch->taken);
+        app_notices_show(watch->notices, watch->taken);
         watch->taken = 0;
     }
     // The app's downloads are registered on the XMB too, as explore_plugin runs the commands;
     // not while a game runs, as the in-game XMB loads explore_plugin while the app may still
     // write the request, nor while the save menu is open, whose commands they would hold up.
-    if (save_register_waiting(&watch->registry) && View_Find(VSH_EXPLORE_PLUGIN) != 0 &&
-        View_Find(VSH_GAME_PLUGIN) == 0 && !menu_view_loaded())
+    const int register_request = round_files_has(files, ROUND_FILE_REGISTER) ||
+                                 round_files_has(files, ROUND_FILE_REGISTER_TAKING);
+    if (save_register_waiting(&watch->registry, register_request) &&
+        View_Find(VSH_EXPLORE_PLUGIN) != 0 && View_Find(VSH_GAME_PLUGIN) == 0 &&
+        !menu_view_loaded())
     {
         save_register_round(&watch->registry);
     }
@@ -261,7 +339,7 @@ static void watch(launcher_flag flag, launcher_state *state)
 {
     forget_stale_files();
     // Without the note the app offers a restart each time it starts.
-    if (!loaded_stamp_note())
+    if (!launcher_loaded_stamp_note())
     {
         csu_log("launcher's file not noted");
     }
@@ -284,7 +362,7 @@ static void watch(launcher_flag flag, launcher_state *state)
         csu_log("pad state not kept");
     }
     context.triangle_was_down = 0;
-    row_panel_init(&context.panel);
+    xmb_row_panel_init(&context.panel);
     // A timer keeps it in paf's job, like the panel; it is on the heap, as hooked objects use it.
     context.hook = sdu_hook_make(state);
     if (context.hook == NULL)
@@ -313,7 +391,7 @@ static void watch(launcher_flag flag, launcher_state *state)
         {
             quiet = now_quiet;
             sdu_hook_game_in_front(context.hook, quiet);
-            row_panel_game_in_front(&context.panel, quiet);
+            xmb_row_panel_game_in_front(&context.panel, quiet);
             // A Triangle held as the game ends is no press.
             context.triangle_was_down = 1;
         }
@@ -322,8 +400,11 @@ static void watch(launcher_flag flag, launcher_state *state)
             sysUsleep(kQuietRoundMicroseconds);
             continue;
         }
+        // One look at the folder answers the round's every request (round_files_rule.h).
+        round_files files;
+        round_files_read(&files);
         const int uninstalled = uninstall_watch_step(&app_watch, csu_file_exists(CSU_APP_ROOT),
-                                                     csu_file_exists(CSU_UNINSTALL_REQUEST));
+                                                     round_files_has(&files, ROUND_FILE_UNINSTALL));
         if (!tearing_down && (stop || uninstalled))
         {
             csu_log(stop ? "stop: tearing down" : "uninstalled: tearing down");
@@ -337,11 +418,11 @@ static void watch(launcher_flag flag, launcher_state *state)
         }
         if (!tearing_down)
         {
-            serve_round(&context);
+            serve_round(&context, &files);
             continue;
         }
-        if (teardown_round(&teardown, state, context.hook, &context.panel, &context.forward) ==
-            TEARDOWN_DONE)
+        if (teardown_round(&teardown, state, context.hook, &context.panel, &context.forward,
+                           &files) == TEARDOWN_DONE)
         {
             break;
         }
@@ -372,7 +453,8 @@ static void watch(launcher_flag flag, launcher_state *state)
  * Waits until the XMB is up and the disk can be written, as Cobra starts the module before both.
  * Nothing else is called meanwhile: Cobra loads the module as the hard disk mounts, before the
  * VSH's users are set up.
- * @return 0 when the stop asked meanwhile
+ * @param flag the launcher's event flag, whose stop bit ends the wait
+ * @return 1 once both are there, 0 when module_stop asked meanwhile
  */
 static int wait_for_vsh(launcher_flag flag)
 {
@@ -409,7 +491,7 @@ static launcher_state *make_state(void)
         return NULL;
     }
     launcher_state_init(state);
-    if (!heap_address_write(CSU_LAUNCHER_STATE, state))
+    if (!heap_address_file_write(CSU_LAUNCHER_STATE, state))
     {
         launcher_state_forget(state);
         vsh_delete(state);
@@ -420,9 +502,11 @@ static launcher_state *make_state(void)
 }
 
 /**
- * The launcher's thread. It ends only once the stop asked, which holds the flag itself until it
- * joined the thread: so the thread gives its own hold up, and the flag goes with the stop's.
- * @param argument the launcher's event flag, the start's handle, which the thread takes over
+ * The launcher's thread: waits for the XMB and the disk, then serves the XMB until the stop or the
+ * app's uninstall tears all down. It returns only once module_stop asked it to. module_stop keeps
+ * its own handle to the event flag until it joined the thread, so the thread drops its handle as
+ * it ends, and the flag is destroyed with module_stop's handle.
+ * @param argument the launcher's event flag, made by module_start; the thread owns this handle
  */
 static void run(void *argument)
 {
@@ -441,8 +525,9 @@ static void run(void *argument)
             watch(flag, state);
         }
     }
-    // Torn down after the app's uninstall, or doing nothing: it waits until the stop, or the
-    // restart, ends it.
+    // The thread gets here after the uninstall's teardown, or when the VSH or the state never came
+    // up. The module stays loaded either way, so the thread waits until module_stop asks it to
+    // end, or the console's restart ends it.
     while (!launcher_stop_asked(launcher_flag_pattern(flag)))
     {
         launcher_flag_wait_for_stop(flag, kNoTimeout);
@@ -453,8 +538,15 @@ static void run(void *argument)
 }
 
 /**
- * Cobra calls it on a thread of its own as the VSH mounts /dev_hdd0: it makes the flag and the
- * thread, by system calls alone, and nothing that needs the VSH's heap or its files.
+ * Starts the launcher: makes its event flag and its thread, by system calls alone.
+ *
+ * Cobra calls it on a thread of its own as the VSH mounts /dev_hdd0, before the VSH's heap and
+ * files can be used, so it calls nothing that needs them. It joins the thread only when the
+ * thread's id does not fit the flag (LAUNCHER_START_STOP_THREAD); the thread then sees the stop
+ * before anything else and ends at once.
+ * @param args unused
+ * @param argp unused
+ * @return SYS_PRX_RESIDENT always, so that the module stays loaded for module_stop
  */
 int module_start(size_t args, void *argp)
 {
@@ -497,11 +589,17 @@ int module_start(size_t args, void *argp)
 }
 
 /**
- * Cobra calls it on a thread of its own, with a small stack, only once the start returned, and
- * unloads the module as soon as it returns, whatever it answers: it returns only once the thread
- * tore all down and left the module's code, however long that takes, as while the system's Options
- * menu stays open over a hooked save. Without the flag no thread of this load runs: the start made
- * none, as the flag stays until the stop joined the thread.
+ * Stops the launcher: asks its thread to tear all down through the event flag and joins it.
+ *
+ * Cobra calls it on a thread of its own, with a small stack, only after module_start returned.
+ * Cobra unloads the module as soon as this returns, whatever it answers, so it returns only once
+ * the thread tore all down and left the module's code. That can take long, for example while the
+ * system's Options menu stays open over a hooked save. When the flag cannot be found, no thread of
+ * this load runs: module_start made none, because the flag is only destroyed after the stop joined
+ * the thread.
+ * @param args unused
+ * @param argp unused
+ * @return SYS_PRX_STOP_OK always
  */
 int module_stop(size_t args, void *argp)
 {

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The VSH's allocator library (operator new and delete), which paf's strings use; the NIDs are the
 # system's.
 library: allocator

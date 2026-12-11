@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/Tar.h"
 
+#include "text/ParseNumber.h"
+
 #include <algorithm>
+#include <optional>
+#include <string_view>
 #include <stdio.h>
 
 namespace
 {
-// Where the ustar header keeps each field, and how long it is.
+// Where the ustar header keeps each field, and how long it is, as the POSIX pax utility defines
+// the ustar interchange format (the checksum rule included):
+// https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pax.html
 const std::size_t kNameOffset = 0;
 const std::size_t kNameLength = 100;
 const std::size_t kModeOffset = 100;
@@ -26,6 +32,9 @@ const char kVersion[] = "00";
 const char kRegularFile = '0';
 // Read and write for the owner, read for everyone.
 const unsigned int kFileMode = 0644;
+// A number field is octal and ends in a NUL or a space; tars write either.
+const int kOctal = 8;
+const std::string_view kFieldEnds("\0 ", 2);
 
 /** Writes a number in octal, zero-padded, ending in a NUL, into a header field. */
 void PutOctal(std::string &header, std::size_t offset, std::size_t length, unsigned long long value)
@@ -36,19 +45,21 @@ void PutOctal(std::string &header, std::size_t offset, std::size_t length, unsig
     header.replace(offset, length - 1, text, length - 1);
 }
 
-/** Reads an octal header field; false when it holds anything else. */
+/**
+ * Reads an octal header field, which ends at its first NUL or space.
+ * @return false when the field holds no digits or anything else before its end
+ */
 bool GetOctal(const std::string &block, std::size_t offset, std::size_t length,
               unsigned long long &value)
 {
-    value = 0;
-    for (std::size_t i = offset; i < offset + length && block[i] != '\0' && block[i] != ' '; ++i)
+    const std::string_view field = std::string_view(block).substr(offset, length);
+    const std::optional<unsigned long long> read =
+        ParseNumber<unsigned long long>(field.substr(0, field.find_first_of(kFieldEnds)), kOctal);
+    if (!read)
     {
-        if (block[i] < '0' || block[i] > '7')
-        {
-            return false;
-        }
-        value = value * 8 + static_cast<unsigned long long>(block[i] - '0');
+        return false;
     }
+    value = *read;
     return true;
 }
 

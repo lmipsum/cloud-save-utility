@@ -41,6 +41,12 @@ class TestCloud : public CloudStorage
     int Downloads() const;
     /** How many stored files were overwritten. */
     int Updates() const;
+    /** How many queued files were uploaded from their local file rather than from memory. */
+    int UploadsFromFiles() const;
+    /** How many queued files came in memory though larger than one request takes. */
+    int OversizedInMemory() const;
+    /** How many times the queue was run. */
+    int QueueRuns() const;
     /** What the cloud shows about a file; empty when nothing was given. */
     std::string Description(const std::string &id) const;
     /** Whether a file carries the mark of a save kept in the cloud only. */
@@ -59,7 +65,10 @@ class TestCloud : public CloudStorage
      * @return the listing
      */
     std::string Tree(const std::string &parentId) const;
-    /** Stores a file directly, as another program would. */
+    /**
+     * Stores a file directly, as another program would.
+     * @return its id
+     */
     std::string Store(const TestCloudItem &item);
     /** Stores a file directly under an id, as an item that was there before would be. */
     void Store(const std::string &id, const TestCloudItem &item);
@@ -78,6 +87,7 @@ class TestCloud : public CloudStorage
      */
     bool TrashFile(const std::string &fileId) override;
     void QueueFile(const std::string &path, const PrepareFile &prepare, const Done &done) override;
+    void QueueTrash(const std::string &fileId, const Trashed &done) override;
     void RunQueue(const Stop &stop) override;
     bool IsFull() const override;
     Failure LastFailure() const override;
@@ -85,6 +95,8 @@ class TestCloud : public CloudStorage
   private:
     /** What the cloud answers about an item. */
     Json Describe(const std::string &id) const;
+    /** Stores content as an upload does: a new file, or over the file it names. */
+    Json Upload(const std::string &content, const FileToStore &file, const std::string &mimeType);
     /** Adds an item; its answer is lost when LoseAnswerOfCreate() says so. */
     Json Create(const TestCloudItem &item, const std::string &description, bool cloudOnly);
     /** Dates a stored file as an upload of it would. */
@@ -103,4 +115,7 @@ class TestCloud : public CloudStorage
     int m_updates;
     int m_downloads;
     int m_nextId;
+    int m_uploadsFromFiles = 0;
+    int m_oversizedInMemory = 0;
+    int m_queueRuns = 0;
 };

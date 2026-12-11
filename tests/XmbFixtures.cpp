@@ -53,3 +53,36 @@ std::vector<XmbGame> SortableGames()
                 "BLUS00002",
                 {ListedSave("BLUS00002-C", "beta", "Alpha", false, "2026-02-01T10:00:00.000Z")}}};
 }
+
+std::string GameColumn(const std::string &end, bool utility)
+{
+    const std::string query = utility ? "\t\t\t<Query" + end +
+                                            "\t\t\t\tclass=\"type:x-xmb/folder-pixmap\"" + end +
+                                            "\t\t\t\tkey=\"seg_sdps3\"" + end +
+                                            "\t\t\t\tsrc=\"#seg_sdps3\"" + end + "\t\t\t\t/>" + end
+                                      : std::string();
+    const std::string view = "\t\t<Items>" + end + "\t\t\t<Query" + end +
+                             "\t\t\t\tkey=\"seg_gamedata\"" + end + "\t\t\t\t/>" + end + query +
+                             "\t\t\t<Query key=\"seg_welcome\" attr=\"seg_welcome\"/>" + end +
+                             "\t\t</Items>" + end + "\t</View>" + end;
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + end + end + "<XMBML version=\"1.0\">" +
+           end + "\t<View id=\"root\">" + end + view + "\t<View id=\"root_for_BDU\">" + end + view +
+           "\t<View id=\"seg_sdps3\">" + end + "\t\t<Items>" + end + "\t\t</Items>" + end +
+           "\t</View>" + end + "</XMBML>" + end;
+}
+
+std::string WithAfter(const std::string &text, const std::string &after, const std::string &added)
+{
+    std::string with = text;
+    const std::size_t at = with.find(after);
+    if (at != std::string::npos)
+    {
+        with.insert(at + after.size(), added);
+    }
+    return with;
+}
+
+CategoryEdit InsertFolder(const std::string &category)
+{
+    return InsertXmbCategoryEntry(category, XmbCategoryEntry(kXmbPlace));
+}

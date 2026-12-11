@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "launcher_flag_rule.h"
 
-// "CSUL", the key's high half.
+/** "CSUL" in ASCII, the key's high half. */
 #define FLAG_KEY_MARK 0x4353554cull
 
 uint64_t launcher_flag_key(uint32_t process)

@@ -4,7 +4,9 @@
 #include "sync/SaveBrowser.h"
 #include "ui/Notice.h"
 
+#include <cstddef>
 #include <string>
+#include <vector>
 
 /** The order of a date's parts, as the console's settings choose it. */
 enum class DateOrder
@@ -47,9 +49,11 @@ std::string ShownFreeSpace(unsigned long long used, unsigned long long total);
 std::string MaskedEmail(const std::string &address);
 
 /**
- * The signed-in Google account as the app's folder row shows it under its title: the account's
- * name and its masked address, "Name (m•••l@gmail.com)"; the masked address alone without a
- * name; the name alone without an address.
+ * The signed-in Google account as the app's folder row shows it under its title.
+ * @param displayName the account's name; may be empty
+ * @param address the account's address, masked as MaskedEmail() does; may be empty
+ * @return the name and the masked address, "Name (m•••l@gmail.com)"; the masked address alone
+ *         without a name; the name alone without an address
  */
 std::string ShownAccount(const std::string &displayName, const std::string &address);
 
@@ -69,15 +73,20 @@ std::string SaveCount(std::size_t count);
 std::string ShownDetail(const std::string &detail);
 
 /**
- * A text short enough for the system dialog, which takes fewer than 512 bytes: the middle part
- * gives way, cut where a UTF-8 character starts, so the head and the tail stay readable.
+ * A text short enough for the system dialog, which takes fewer than 512 bytes.
+ * @param head the text's start, kept whole
+ * @param middle the part that gives way, cut where a UTF-8 character starts
+ * @param tail the text's end, kept whole
  * @return head, middle and tail together
  */
 std::string FitInDialog(const std::string &head, const std::string &middle,
                         const std::string &tail);
 
-/** The system's words for saves deleted: explore_plugin's msg_deleted, "Delete completed.". */
-const char deletedNotice[] = "{explore_plugin:msg_deleted}";
-
-/** What deleting a save from the cloud came to, as the user reads it. */
-Notice ShownResult(const std::string &name, RemoveResult result);
+/**
+ * Why saves were not deleted from the cloud: the console has them, so the next sync would only
+ * upload them again. The reason is said once, then the saves a line each, as many as a dialog
+ * has room for and a count of the rest.
+ * @param head what is said first, such as the count of those deleted; empty for nothing
+ * @param names the saves kept, at least one
+ */
+std::string KeptOnConsoleText(const std::string &head, const std::vector<std::string> &names);

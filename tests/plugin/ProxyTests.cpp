@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The proxy the XMB's rows run through without webMAN MOD: the scripts the app writes, as the
-// proxy runs them, and when the launcher puts the proxy in idle_plugin's place.
+/**
+ * @file
+ * The proxy the XMB's rows run through without webMAN MOD: the scripts the app writes, as the
+ * proxy runs them, and when the launcher puts the proxy in idle_plugin's place.
+ */
 #include "../Check.h"
 #include "ConsoleFiles.h"
 #include "Fakes.h"

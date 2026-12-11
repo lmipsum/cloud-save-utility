@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The VSH's vshtask library, whose notifications the launcher shows; the NID is the system's.
 library: vshtask
 module: vshtask

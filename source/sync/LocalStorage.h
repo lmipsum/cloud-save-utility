@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "log/DebugLog.h"
-
 #include <cstddef>
 #include <ctime>
 #include <string>
@@ -123,7 +121,7 @@ class LocalStorage
 /**
  * Whether a file or directory is there.
  * @param storage the disk
- * @param path the file
+ * @param path the file or directory
  */
 inline bool FileExists(const LocalStorage &storage, const std::string &path)
 {
@@ -137,36 +135,14 @@ inline bool FileExists(const LocalStorage &storage, const std::string &path)
  * @param paths the files
  * @return false when one of them is still there
  */
-inline bool RemoveFiles(LocalStorage &storage, const std::vector<std::string> &paths)
-{
-    bool removed = true;
-    for (const std::string &path : paths)
-    {
-        storage.Remove(path);
-        if (FileExists(storage, path))
-        {
-            debugPrintf("RemoveFiles: %s cannot be deleted\n", path.c_str());
-            removed = false;
-        }
-    }
-    return removed;
-}
+bool RemoveFiles(LocalStorage &storage, const std::vector<std::string> &paths);
 
 /**
  * Deletes a file, or a directory with everything in it; one that is not there is fine.
  * @param storage the disk
  * @param path the file or directory
  */
-inline void RemoveTree(LocalStorage &storage, const std::string &path)
-{
-    // A file lists no names, and a directory is not removed as a file: one call takes either.
-    for (const std::string &name : storage.List(path))
-    {
-        RemoveTree(storage, path + "/" + name);
-    }
-    storage.Remove(path);
-    storage.RemoveDirectory(path);
-}
+void RemoveTree(LocalStorage &storage, const std::string &path);
 
 /**
  * A directory's path as MakeDirectory() and RemoveDirectory() take it.

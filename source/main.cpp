@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
-# Playstation 3 Cloud Drive
-# Copyright (C) 2013-2014 Mohammad Haseeb aka MHAQS
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, either version 3 of the License, or
-# (at your option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program. If not, see <http://www.gnu.org/licenses/>.
-#
-*/
+ * Playstation 3 Cloud Drive
+ * Copyright (C) 2013-2014 Mohammad Haseeb aka MHAQS
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
 
 #include <cstdio>
 #include <string.h>
@@ -51,6 +51,7 @@
 #include "app/XmbRun.h"
 #include "auth/ClientCredentials.h"
 #include "auth/GoogleDeviceAuth.h"
+#include "auth/PublishedClient.h"
 #include "console/Cobra.h"
 #include "console/ConsoleIdentity.h"
 #include "console/ConsoleSaveStore.h"
@@ -58,12 +59,12 @@
 #include "console/GameData.h"
 #include "console/NetworkStart.h"
 #include "console/Profile.h"
+#include "console/SystemClock.h"
 #include "drive/GoogleDrive.h"
 #include "image/ZlibCompress.h"
 #include "launcher/CancelHintRequest.h"
 #include "log/DebugLog.h"
 #include "net/HttpClient.h"
-#include "sync/Clock.h"
 #include "sync/SaveArchives.h"
 #include "sync/SaveScanner.h"
 #include "sync/UserSave.h"
@@ -86,6 +87,27 @@ const unsigned int parallelUploads = 8;
 HttpClient http;
 GoogleDeviceAuth googleAuth(http);
 GoogleDrive drive(http, googleAuth, parallelUploads, MakeTransferBar());
+
+/**
+ * Fetches the published Google client file.
+ * @param file receives it
+ * @return false when it could not be fetched
+ */
+bool fetchPublishedClient(std::string &file)
+{
+    const long status = http.Get(publishedClientUrl, HttpClient::Headers(), file);
+    if (!HttpClient::Succeeded(status))
+    {
+        debugPrintf("The published client could not be fetched: %ld\n", status);
+        return false;
+    }
+    return true;
+}
+
+/** The hard disk the published client is kept on (PublishedClient). */
+ConsoleStorage clientStorage;
+PublishedClient publishedClient(clientStorage, CSU_PUBLISHED_CLIENT_FILE, "google",
+                                fetchPublishedClient);
 
 /** The app thread and the main thread both use this flag. */
 std::atomic<int> exitapp(0);
@@ -138,45 +160,56 @@ void stopWith(const std::string &message)
 }
 
 /**
- * Finds the logged-in user, does what the XMB's row asked for and lists the saves in the cloud for
- * the XMB anew. Started from its own icon, it only lists them, or signs the user in first.
- * @param consoleStorage the console's hard disk
- * @param requested what the XMB's row asked for (TakeXmbAction()); empty when started from the
- *        icon
+ * Sees that the console is online and gives the sign-in its Google client: the user's own, else
+ * the published one, kept from an earlier launch, and fetched anew when Google no longer knows it.
+ * @return false when the run cannot reach Google, which the user was told
  */
-void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &requested)
+bool reachGoogle()
 {
     if (!networkStart.Connect())
     {
         stopWith("Cloud Save Utility needs a network connection.");
-        return;
+        return false;
     }
     // Until a dialog of its own comes, the user sees the run at work, not an empty screen.
     syncDialog.ShowPleaseWait();
-    ClientCredentials client = LoadUserCredentials(CSU_CLIENT_FILE, "google");
-    if (!client.IsComplete())
+    const ClientCredentials own = LoadUserCredentials(CSU_CLIENT_FILE, "google");
+    if (own.IsComplete())
     {
-        client = FetchPublishedCredentials(http, "google");
+        googleAuth.SetClient(own);
+        return true;
     }
+    const ClientCredentials client = publishedClient.Get();
     if (!client.IsComplete())
     {
         stopWith("Cannot reach the Cloud Save Utility configuration. Check the network.");
-        return;
+        return false;
     }
-    googleAuth.SetClient(client);
+    googleAuth.SetClient(client,
+                         [](ClientCredentials &renewed) { return publishedClient.Renew(renewed); });
+    return true;
+}
 
+/**
+ * Finds the logged-in user, does what the XMB's row asked for and lists the saves in the cloud for
+ * the XMB anew. Started from its own icon, it only lists them, or signs the user in first. What
+ * the run changes of the user's save is committed once, at its end, as each commit takes the
+ * system seconds.
+ * @param consoleStorage the console's hard disk
+ * @param requested what the XMB's row asked for (TakeXmbAction()); empty when started from the
+ *        icon
+ * @param restartFollows whether the run ends in the question to restart the PS3
+ * @return a sign-in's result held back for the restart question; empty when there is none
+ */
+std::string runActionAndLists(ConsoleStorage &consoleStorage, const std::string &requested,
+                              bool restartFollows)
+{
     const std::optional<std::string> user = FindLoggedInUser();
     if (!user)
     {
         stopWith(unknownUserMessage);
-        return;
+        return std::string();
     }
-    const std::string work = MakeUserDirectory(consoleStorage, CSU_WORK_DIR, *user);
-    const std::string savedata = SavedataDirectory(*user);
-    const XmbPlace userPlace = MakeXmbPlace(savedata + "/" CSU_USER_SAVE_FOLDER "/");
-    CleanUpSaveWrites(consoleStorage, savedata, work);
-    // Saves of another user or console are made this user's as they are downloaded.
-    const std::optional<SaveTarget> target = ReadSaveTarget(*user);
     // A save that is missing or broken holds no sign-in: the user is signed out for this run. One
     // that cannot be read may hold a sign-in that a write would lose, so the run stops before any.
     ConsoleSaveStore saveStore;
@@ -184,11 +217,26 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
     if (save.Load() == SaveLoad::Unknown)
     {
         stopWith(localFileMessage);
-        return;
+        return std::string();
     }
-    const UserRun run{consoleStorage, save, work, savedata, target ? &*target : nullptr};
     Config config;
     LoadConfig(save, config);
+    // Without a sign-in the XMB has nothing to list.
+    const std::string action =
+        requested.empty() && config.refreshToken.empty() ? std::string(xmbSignIn) : requested;
+    // A sign-out needs neither the network nor the Google client, so it is done offline too.
+    if (action != xmbSignOut && !reachGoogle())
+    {
+        return std::string();
+    }
+    syncDialog.ShowPleaseWait();
+    const std::string work = MakeUserDirectory(consoleStorage, CSU_WORK_DIR, *user);
+    const std::string savedata = SavedataDirectory(*user);
+    const XmbPlace userPlace = MakeXmbPlace(savedata + "/" CSU_USER_SAVE_FOLDER "/");
+    CleanUpSaveWrites(consoleStorage, savedata, work);
+    // Saves of another user or console are made this user's as they are downloaded.
+    const std::optional<SaveTarget> target = ReadSaveTarget(*user);
+    const UserRun run{consoleStorage, save, work, savedata, target ? &*target : nullptr};
     // The first request finds the access token missing and gets one with this.
     googleAuth.SetRefreshToken(config.refreshToken);
 
@@ -203,31 +251,54 @@ void runActionAndLists(ConsoleStorage &consoleStorage, const std::string &reques
     {
         RefreshXmb(services, run, userPlace, false, RunListing());
     }
-    // Without a sign-in the XMB has nothing to list.
-    const std::string action =
-        requested.empty() && config.refreshToken.empty() ? std::string(xmbSignIn) : requested;
     RunListing listing;
+    std::string heldBack;
     if (!action.empty())
     {
-        Tell(services, consoleStorage, RunXmbAction(services, run, config, action, listing));
+        const Notice notice = RunXmbAction(services, run, config, action, listing);
+        // A sign-in that went through is said in the restart question that ends the first run, so
+        // the wait goes on to that one stop; a sign-in that did not go through stops it at once.
+        if (restartFollows && action == xmbSignIn && !notice.problem)
+        {
+            heldBack = notice.text + " ";
+        }
+        else
+        {
+            Tell(services, consoleStorage, notice);
+        }
     }
-    // A quit from the XMB leaves the lists as they are: the system may end the app any time.
+    // A quit from the XMB leaves the lists as they are: the system may end the app any time. What
+    // the action staged is kept all the same.
     if (exitapp != 0)
     {
-        return;
+        if (!save.Commit())
+        {
+            debugPrintf("runActionAndLists: the user's save cannot be written at the quit\n");
+        }
+        return std::string();
     }
     // Still signed out, the lists written at the start are the ones.
-    if (!listing.listsCurrent && (!startedSignedOut || !config.refreshToken.empty()))
+    const bool refresh =
+        !listing.listsCurrent && (!startedSignedOut || !config.refreshToken.empty());
+    if (refresh)
     {
         // Shown already, it stays without a blink.
         syncDialog.ShowPleaseWait();
-        RefreshXmb(services, run, userPlace, !config.refreshToken.empty(), listing);
+    }
+    const bool kept =
+        refresh ? RefreshXmb(services, run, userPlace, !config.refreshToken.empty(), listing)
+                : save.Commit();
+    if (!kept)
+    {
+        debugPrintf("runActionAndLists: the user's save cannot be written\n");
+        Tell(services, consoleStorage, Problem(localFileMessage));
     }
     if (run.target == nullptr)
     {
-        Tell(services, consoleStorage, Result(targetUnknownMessage));
+        Tell(services, consoleStorage, Problem(targetUnknownMessage));
     }
     syncDialog.Close();
+    return heldBack;
 }
 
 /**
@@ -271,19 +342,20 @@ void runApp()
         return;
     }
     // They need no network or user, so a run that stops early does them too.
-    MakeFolderIcons(consoleStorage, systemFolderRco, systemFolderTexture, folderIcons,
-                    ZlibCompress);
+    RefreshFolderIcons(consoleStorage, systemFolderRco, systemFolderTexture, folderIcons,
+                       ZlibCompress, FolderIconStamp{CSU_APP_PROGRAM, CSU_FOLDER_ICONS_STAMP});
     // The rows' scripts name the requests this version's launcher and proxy take; written before
     // anything that may stop the run, so an update's first run leaves no row without a way in.
     WriteXmbScripts(consoleStorage, signedOutPlace);
     const bool launcherChanged = PutLauncherInPlace(services, consoleStorage);
+    std::string signInResult;
     if (exitapp == 0)
     {
-        runActionAndLists(consoleStorage, action);
+        signInResult = runActionAndLists(consoleStorage, action, launcherChanged);
     }
     // A quit from the XMB ends the app without a question: the system may end it any time.
     if (launcherChanged && exitapp == 0 &&
-        syncDialog.Ask(std::string(launcherSetUp) + restartQuestion) == Answer::Yes)
+        syncDialog.Ask(signInResult + launcherSetUp + restartQuestion) == Answer::Yes)
     {
         RestartConsole();
     }

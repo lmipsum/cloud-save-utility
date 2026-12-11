@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "console/ConsoleStorage.h"
 
-#include "console/Files.h"
+#include "console/ReadWholeFile.h"
+#include "text/Hex.h"
 
 #include <algorithm>
 #include <cstring>
 #include <fstream>
-#include <stdio.h>
+#include <string_view>
 
 #include <mbedtls/md.h>
 #include <sys/file.h>
@@ -108,15 +109,7 @@ std::string ConsoleStorage::Md5(const std::string &path) const
     {
         return "";
     }
-    std::string hex;
-    char digits[3];
-    for (unsigned char byte : digest)
-    {
-        // The console's C++ library offers snprintf only outside std.
-        snprintf(digits, sizeof digits, "%02x", byte);
-        hex += digits;
-    }
-    return hex;
+    return HexDigits(std::string_view(reinterpret_cast<const char *>(digest), sizeof digest));
 }
 
 bool ConsoleStorage::Read(const std::string &path, std::string &content) const

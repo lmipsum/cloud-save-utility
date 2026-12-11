@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// explore_plugin (4.88) makes its vsh::ContentInfo on 0x104 bytes of the VSH's heap with the flags
-// 0x100 and its pages expage_explore_bg and expage_explore_fg (0x73b9c); its save rows' delegate
-// sets layout 4 on it (0x11e1f8) and clears the images of parts 4, 1 and 0 before it shows the
-// texts (0x11ed04..0x11ed8c); it deletes the panel telling whether expage_explore_fg is still
-// there (0x73ad8).
+/**
+ * @file
+ * explore_plugin (4.88, ELF addresses) makes its vsh::ContentInfo on 0x104 bytes of the VSH's heap
+ * with the flags 0x100 and its pages expage_explore_bg and expage_explore_fg (0x73b9c). Its save
+ * rows' delegate sets layout 4 on the panel (0x11e1f8) and clears the images of parts 4, 1 and 0
+ * before it shows the texts (0x11ed04..0x11ed8c). explore_plugin deletes the panel telling whether
+ * expage_explore_fg is still there (0x73ad8).
+ */
 #include "content_info.h"
 
 #include <stddef.h>

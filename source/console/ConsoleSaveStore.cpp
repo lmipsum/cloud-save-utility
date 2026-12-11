@@ -126,6 +126,7 @@ struct LoadRun
     bool missing = false;
 };
 
+/** The save API's status callback of a load: lists the app's files to read. */
 void LoadStatus(sysSaveCallbackResult *result, sysSaveStatusIn *in, sysSaveStatusOut *out)
 {
     LoadRun &run = *static_cast<LoadRun *>(result->user_data);
@@ -153,6 +154,7 @@ void LoadStatus(sysSaveCallbackResult *result, sysSaveStatusIn *in, sysSaveStatu
     result->result = SYS_SAVE_CALLBACK_RESULT_CONTINUE;
 }
 
+/** The save API's file callback of a load: keeps the file last read, then asks for the next. */
 void LoadFile(sysSaveCallbackResult *result, sysSaveFileIn *in, sysSaveFileOut *out)
 {
     LoadRun &run = *static_cast<LoadRun *>(result->user_data);
@@ -205,6 +207,10 @@ struct StoreRun
     std::string last{};
 };
 
+/**
+ * The save API's status callback of a store: notes the files the save has and whether it lacks
+ * its icon, and sets its parameters.
+ */
 void StoreStatus(sysSaveCallbackResult *result, sysSaveStatusIn *in, sysSaveStatusOut *out)
 {
     StoreRun &run = *static_cast<StoreRun *>(result->user_data);
@@ -247,6 +253,7 @@ void WriteStep(sysSaveFileOut *out, sysSaveFileType type, const std::string &nam
     out->buffer = const_cast<char *>(content.data());
 }
 
+/** The save API's file callback of a store: hands the system the next step. */
 void StoreFile(sysSaveCallbackResult *result, sysSaveFileIn *, sysSaveFileOut *out)
 {
     StoreRun &run = *static_cast<StoreRun *>(result->user_data);

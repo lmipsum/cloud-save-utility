@@ -8,7 +8,7 @@
 #include "utf8.h"
 #include "vsh_plugins.h"
 
-// Room for a number's digits, a 32-bit number's at most.
+/** Room for a number's digits, a 32-bit number's at most. */
 #define NUMBER_UNITS 12
 
 /** A plugin's text by its RCO label; NULL when the plugin is not loaded or lacks it. */

@@ -2,8 +2,9 @@
 /**
  * @file
  * The views the XMB lists the saves in the cloud in, and how the list files that hold each view are
- * named. The launcher plugin switches views by these names alone (plugin/common/xmb_view.h), so
- * their rule is kept apart from what the files hold.
+ * named. The launcher plugin switches views by these names alone
+ * (plugin/launcher/source/list_files.h, plugin/launcher/source/list_switch.h), so their rule is
+ * kept apart from what the files hold.
  */
 #pragma once
 
@@ -23,7 +24,9 @@ enum class XmbSort
 /** Whether the XMB lists the saves in the cloud in a folder per game, or all in one list. */
 enum class XmbGroup
 {
+    /** A folder per game, by the game's title. */
     ByTitle,
+    /** Every save in one list. */
     All,
 };
 
@@ -45,9 +48,9 @@ const XmbGroup xmbGroups[] = {XmbGroup::ByTitle, XmbGroup::All};
  * Reads the view the launcher plugin keeps (XmbPlace::viewFile): two letters, the sort's
  * (d newest first, t title) and the group's (t by title, a all).
  * @param text the file's content; a line end after the letters is allowed
- * @return the view; newest first by title when the text is no two letters, as before the user
- *         chose one. A letter that is none of its kind's, as of a sort no longer offered, gives
- *         way to that default, and the other letter is kept.
+ * @return the view; newest first in a folder per game when the text is not two letters, as
+ *         before the user chose one. A letter that is none of its kind's, as of a sort no longer
+ *         offered, gives way to that default, and the other letter is kept.
  */
 XmbView ParseXmbView(const std::string &text);
 
@@ -63,8 +66,9 @@ const char xmbGamesFile[] = CSU_GAMES_LIST_FILE;
 /**
  * The list file of the menu, which opens the saves in the cloud in a view, named as long as
  * xmbMenuFile: the launcher plugin switches views by changing the name in the XMB's stored address,
- * and the XMB keeps each file it read by its name, so each view needs a file of its own. The view's
- * letters are in capitals, as the save API names a save's files.
+ * and the XMB keeps each file it read by its name, so each view needs a file of its own
+ * (plugin/launcher/source/list_switch.h). The view's letters are in capitals, as the save API names
+ * a save's files.
  * @return such as "M_DT.XML"
  */
 std::string XmbMenuVariant(const XmbView &view);

@@ -6,6 +6,11 @@
 #include <ctime>
 #include <string>
 
+/** When the tests' files were written: before the first sync. */
+extern const std::time_t kWritten;
+/** A later change on the console. */
+extern const std::time_t kChanged;
+
 /**
  * A console's disks in a fresh temporary directory: every /dev_ path, of the hard disk or a USB
  * drive, lands under it; other paths stay as they are.
@@ -32,7 +37,9 @@ class TestConsole : public LocalStorage
     void ForgetFreeBytes();
     /**
      * Makes every write under a directory fail after a number of them, as a disk that fails
-     * halfway; an empty directory makes writes work again.
+     * halfway.
+     * @param directory where writes fail; empty makes writes work again
+     * @param writesBefore how many writes under it still work first
      */
     void FailWritesIn(const std::string &directory, int writesBefore);
     /** Makes every rename to a path fail, as a disk that refuses it; empty for none. */

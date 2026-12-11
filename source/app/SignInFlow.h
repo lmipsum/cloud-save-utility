@@ -14,8 +14,9 @@
 #include "ui/Notice.h"
 
 /**
- * Signs the user in with a code to enter on another device, and keeps the sign-in for the next
- * runs. The user may close the code's message to stop; the app closing stops it too.
+ * Signs the user in with a code to enter on another device, and stages the sign-in in the user's
+ * save for the next runs, which the run commits at its end. The user may close the code's message
+ * to stop; the app closing stops it too.
  * @param services the run's services: the sign-in takes the token, the dialog shows the code
  * @param save the user's save, where the sign-in is kept
  * @param config receives the sign-in

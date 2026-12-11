@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Writes the published clients file the app fetches at run time.
 
 The Google client comes from GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; the values are

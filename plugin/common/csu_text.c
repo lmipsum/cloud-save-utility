@@ -1,15 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "csu_text.h"
 
-size_t csu_text_length(const char *text)
-{
-    size_t length = 0;
-    while (text[length] != '\0')
-    {
-        ++length;
-    }
-    return length;
-}
+#include "sys_prx_for_user.h"
 
 size_t csu_text_append(char *text, size_t length, size_t room, const char *part)
 {
@@ -21,29 +13,9 @@ size_t csu_text_append(char *text, size_t length, size_t room, const char *part)
     return length;
 }
 
-int csu_text_order(const char *a, const char *b)
-{
-    while (*a != '\0' && *a == *b)
-    {
-        ++a;
-        ++b;
-    }
-    return (unsigned char)*a - (unsigned char)*b;
-}
-
-int csu_text_equals(const char *a, const char *b)
-{
-    return csu_text_order(a, b) == 0;
-}
-
 int csu_text_equals_n(const char *text, size_t length, const char *expected)
 {
-    size_t i = 0;
-    while (i < length && expected[i] != '\0' && text[i] == expected[i])
-    {
-        ++i;
-    }
-    return i == length && expected[i] == '\0';
+    return _sys_strlen(expected) == length && _sys_memcmp(text, expected, length) == 0;
 }
 
 const char *csu_text_find(const char *text, const char *part)
@@ -103,23 +75,6 @@ size_t csu_text_put_decimal(char *text, size_t length, size_t room, uint32_t val
     }
     text[length] = '\0';
     return length;
-}
-
-int csu_text_starts_with(const char *text, const char *start, size_t *length)
-{
-    size_t at = 0;
-    for (; start[at] != '\0'; ++at)
-    {
-        if (text[at] != start[at])
-        {
-            return 0;
-        }
-    }
-    if (length != NULL)
-    {
-        *length = at;
-    }
-    return 1;
 }
 
 uint32_t csu_text_get_hex(const char *text, int *valid)

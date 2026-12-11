@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The launcher's start and stop on the PC: its module's start and stop as their event flag decides
-// them, and the teardown that both its stop and the app's uninstall go through.
+/**
+ * @file
+ * The launcher's start and stop on the PC: its module's start and stop as their event flag decides
+ * them, the teardown that both its stop and the app's uninstall go through, and the look at the
+ * tmp folder that answers a round's requests.
+ */
 #include "../Check.h"
 
 extern "C"
@@ -8,11 +12,16 @@ extern "C"
 #include "launcher_flag_rule.h"
 #include "launcher_state.h"
 #include "launcher_teardown.h"
+#include "csu_plugin_paths.h"
 #include "panel_stop_rule.h"
+#include "round_files_rule.h"
 #include "uninstall_watch.h"
 }
 
 #include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -326,4 +335,55 @@ TEST(TheFlagsKeyIsTheVshProcesssOwnSoARestartedVshNeverMeetsTheOldOnesFlag)
     // The VSH a game's exit starts anew has another id, and so another key.
     CHECK(launcher_flag_key(0x01000500u) != launcher_flag_key(0x01000600u));
     CHECK_EQUAL(0x4353554cffffffffull, launcher_flag_key(0xffffffffu));
+}
+
+TEST(OneLookAtTheTmpFolderAnswersEachRequestByItsWholeName)
+{
+    const std::vector<std::pair<const char *, enum round_file>> requests{
+        {CSU_MENU_RELEASE, ROUND_FILE_MENU_RELEASE},
+        {CSU_LAUNCH_REQUEST, ROUND_FILE_LAUNCH},
+        {CSU_MENU_REFOCUS, ROUND_FILE_MENU_REFOCUS},
+        {CSU_CANCEL_HINT_REQUEST, ROUND_FILE_CANCEL_HINT},
+        {CSU_NOTIFY_REQUEST, ROUND_FILE_NOTIFY},
+        {CSU_REGISTER_REQUEST, ROUND_FILE_REGISTER},
+        {CSU_REGISTER_TAKING, ROUND_FILE_REGISTER_TAKING},
+        {CSU_UNINSTALL_REQUEST, ROUND_FILE_UNINSTALL}};
+    for (const auto &request : requests)
+    {
+        const std::string path = request.first;
+        CHECK_EQUAL(std::string(CSU_TMP_DIR), path.substr(0, sizeof CSU_TMP_DIR - 1));
+        round_files files;
+        round_files_clear(&files);
+        round_files_note(&files, path.c_str() + sizeof CSU_TMP_DIR - 1);
+        for (int file = 0; file < ROUND_FILE_COUNT; ++file)
+        {
+            CHECK_EQUAL(file == request.second,
+                        bool(round_files_has(&files, static_cast<enum round_file>(file))));
+        }
+        CHECK_EQUAL(0, int(files.batch.seen.count + files.batch.ended.count));
+    }
+}
+
+TEST(TheLookTakesNoOtherNameForARequestAndListsTheEndedFlows)
+{
+    round_files files;
+    round_files_clear(&files);
+    // The app's and the menu's other files, a name a request's starts, one that starts it.
+    for (const char *name : {"launcher_state", "pad_state", "menu_target", "launc", "launch.tmp",
+                             "notify_", "register.taking.old", ".", ".."})
+    {
+        round_files_note(&files, name);
+    }
+    CHECK_EQUAL(0u, files.present);
+    round_files_note(&files, "batch_seen_2abc0010");
+    round_files_note(&files, "batch_ended_2abc0020");
+    round_files_note(&files, "notify");
+    CHECK_EQUAL(1, int(files.batch.seen.count));
+    CHECK_EQUAL(1, int(files.batch.ended.count));
+    CHECK(round_files_has(&files, ROUND_FILE_NOTIFY));
+    CHECK(!round_files_has(&files, ROUND_FILE_LAUNCH));
+    // A look that cannot read the folder finds nothing.
+    round_files_clear(&files);
+    CHECK_EQUAL(0u, files.present);
+    CHECK_EQUAL(0, int(files.batch.seen.count + files.batch.ended.count));
 }

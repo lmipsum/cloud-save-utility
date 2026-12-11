@@ -12,12 +12,21 @@
 /** What switch_url did. */
 enum url_switch
 {
+    /** Nothing was written: the URL names none of the app's lists, another kind, or changed. */
     URL_REFUSED,
+    /** Nothing was written: the URL names the view's file already. */
     URL_SAME,
+    /** The view's file name was written over the URL's. */
     URL_WRITTEN,
 };
 
-/** Whether explore_plugin's URL still has a text at an offset. */
+/**
+ * Whether explore_plugin's URL, as its memory holds it now, has a text at an offset.
+ * @param url the URL in explore_plugin's memory
+ * @param at the offset, in bytes
+ * @param text the text; need not be NUL-ended
+ * @param length the text's bytes
+ */
 static int url_has(const explore_url *url, size_t at, const char *text, size_t length)
 {
     const volatile char *bytes = (const volatile char *)(uintptr_t)url->address;
@@ -35,7 +44,9 @@ static int url_has(const explore_url *url, size_t at, const char *text, size_t l
  * Writes the name of a view's file over the list file a query URL names. Nothing is written
  * unless the URL names one of the app's list files, of the expected kind when one is given, and
  * the view's file name is as long and another.
- * @param expected LIST_FILE_NONE for any of the app's
+ * @param url the query's URL in explore_plugin's memory
+ * @param expected the kind of list the URL must name; LIST_FILE_NONE for any of the app's
+ * @param view the view to switch to
  */
 static enum url_switch switch_url(const explore_url *url, enum list_file expected, xmb_view view)
 {
@@ -71,7 +82,10 @@ static enum url_switch switch_url(const explore_url *url, enum list_file expecte
     return URL_WRITTEN;
 }
 
-/** Whether a list is the deepest open one. */
+/**
+ * Whether a list is the deepest open one.
+ * @param list the list, as explore_query_lists() names it
+ */
 static int is_deepest(uint32_t list)
 {
     uint32_t lists[EXPLORE_LISTS_MAX];
@@ -79,7 +93,12 @@ static int is_deepest(uint32_t list)
     return count > 0 && lists[count - 1] == list;
 }
 
-/** Waits until a list is the deepest open one again, as long as a command is waited for. */
+/**
+ * Waits until a list is the deepest open one again, as long as explore_command_wait waits for a
+ * command: up to EXPLORE_WAIT_ROUNDS checks.
+ * @param list the list, as explore_query_lists() names it
+ * @return 1 once it is the deepest; 0 when the wait ran out
+ */
 static int wait_deepest(uint32_t list)
 {
     for (int round = 0; round < EXPLORE_WAIT_ROUNDS; ++round)
@@ -99,6 +118,8 @@ static int wait_deepest(uint32_t list)
  * switches to the menu's file of the view, then the folder closes, which a list of all saves has
  * no place for, and the parent reloads.
  * @param folder the game folder's list, the deepest open one
+ * @param view the view to switch to
+ * @return 1 when the folder closed and the parent was reloaded, else 0
  */
 static int leave_game_folder(uint32_t folder, xmb_view view)
 {

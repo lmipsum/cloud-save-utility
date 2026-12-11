@@ -28,7 +28,8 @@ const std::uint32_t kFlipCommandRoom = 0x800;
 /**
  * Calls the context's callback, which hands the filled command buffer to the RSX and starts over.
  * librsx's rsxContextCallback does the same but does not put the context and the count in r3 and
- * r4. After SplinterGU/BennuGD2 ps3-psl1ght-patch/sdl2_psl1ght-cmdbuf-wrap.patch.
+ * r4. After PSL1GHT_ContextCallback of SplinterGU's BennuGD2,
+ * https://github.com/SplinterGU/BennuGD2/blob/master/ps3-psl1ght-patch/sdl2_psl1ght-cmdbuf-wrap.patch
  */
 s32 ContextCallback(gcmContextData *context, u32 count)
 {

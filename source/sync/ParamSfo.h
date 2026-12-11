@@ -40,9 +40,9 @@ struct SaveTexts
     /** The game's title. */
     std::string title;
     /** The save's own title, such as the chapter it was made in. */
-    std::string subtitle;
+    std::string subtitle{};
     /** What the game says of the save, such as the progress; may run over several lines. */
-    std::string detail;
+    std::string detail{};
 };
 
 /**

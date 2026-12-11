@@ -28,7 +28,11 @@ class BlankScreen
   private:
     static const int kBuffers = 2;
 
-    /** Fills a frame of the display's size with the dark colour and gives it to the display. */
+    /**
+     * Fills a frame of the display's size with the dark colour and gives it to the display.
+     * @param id the frame's number, below kBuffers
+     * @return false when there is no room for it or the display does not take it
+     */
     bool MakeBuffer(int id, std::uint16_t width, std::uint16_t height);
 
     void *m_host = nullptr;

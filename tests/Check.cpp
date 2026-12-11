@@ -25,7 +25,7 @@ void ReportFailure(const char *file, int line, const std::string &what)
     ++failures;
 }
 
-/** Runs every test and prints which failed; the exit code is the number of failed checks. */
+/** Runs every test and prints which failed; the exit code is 1 when any check failed. */
 int main()
 {
     for (const TestCase &test : AllTests())

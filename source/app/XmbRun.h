@@ -18,7 +18,9 @@
 #include <string>
 
 /**
- * Does what a row of the XMB asked for; what it changed of the sync state is kept once it ends.
+ * Does what a row of the XMB asked for; what it changed of the sync state and the sign-in is staged
+ * in the user's save for the run's one commit (RefreshXmb()), except a sign-out, which commits its
+ * own.
  * @param services the run's services
  * @param run the user's part of the run; its save is where the sign-in and the sync state are kept
  * @param config the user's values, which a sign-in or sign-out changes
@@ -33,12 +35,13 @@ Notice RunXmbAction(const AppServices &services, const UserRun &run, Config &con
  * Lists the saves in the cloud for the XMB anew: the signed-out lists, which every run writes, and
  * the user's own when signed in. The folder row then opens the user's, once written, or the
  * signed-out ones. When the saves cannot be listed the XMB keeps the lists it has, which are better
- * than none.
+ * than none. Either way the user's save is committed, with what the run staged in it before.
  * @param services the run's services
  * @param run the user's part of the run; its save holds the user's lists
  * @param userPlace where the user's lists are
  * @param signedIn whether the user is signed in, without which only the sign-in row is listed
  * @param listing what the run's action found in the cloud already
+ * @return false when the user's save could not be written
  */
-void RefreshXmb(const AppServices &services, const UserRun &run, const XmbPlace &userPlace,
+bool RefreshXmb(const AppServices &services, const UserRun &run, const XmbPlace &userPlace,
                 bool signedIn, const RunListing &listing);

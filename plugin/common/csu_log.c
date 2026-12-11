@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Built only with CSU_PLUGIN_LOG; see csu_log.h.
+/**
+ * @file
+ * Built only with CSU_PLUGIN_LOG; see csu_log.h.
+ */
 #include "csu_log.h"
 
 #include <cell/fs/cell_fs_file_api.h>
@@ -7,20 +10,21 @@
 
 #include "csu_plugin_paths.h"
 #include "csu_text.h"
+#include "sys_prx_for_user.h"
 
-// A line's bytes; a longer text is cut, so that the value and the line end still fit.
+/** A line's bytes; a longer text is cut, so that the value and the line end still fit. */
 #define LINE_BYTES 160
+/** The room kept for the value: a space and CSU_HEX_DIGITS digits, with a byte to spare. */
 #define VALUE_BYTES 10
 
 /** Appends a line to the log file: the text, then the value in hex when with_value is set. */
 static void append_line(const char *text, uint32_t value, int with_value)
 {
     char line[LINE_BYTES];
-    size_t length = 0;
-    for (; text[length] != '\0' && length < sizeof line - VALUE_BYTES - 1; ++length)
-    {
-        line[length] = text[length];
-    }
+    const size_t most = sizeof line - VALUE_BYTES - 1;
+    size_t length = _sys_strlen(text);
+    length = length < most ? length : most;
+    _sys_memcpy(line, text, length);
     if (with_value)
     {
         line[length++] = ' ';

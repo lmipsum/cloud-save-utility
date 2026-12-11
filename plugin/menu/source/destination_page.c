@@ -1,28 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The chooser's rows are the system's own, as the Saved Data Utility's chooser has them (its
-// 0x14b7c, selection_dst_dialog: Online Storage, the memory cards' and the USB devices' storage
-// media queries, then "user://localhost/others"): the USB devices first, from the system's database
-// of storage media present, whose rows explore_plugin draws as the Saved Data Utility's and whose
-// row's data tells the device's folder (StorageMedia:Common.dirPath, as its push handler reads it);
-// then the users, "user://localhost/users", which explore_plugin fills with each user's name and
-// avatar and whose row's data tells its user.id. Every user of this PS3 is one the cloud's saves
-// may go to; Online Storage and the memory cards are none.
+/**
+ * @file
+ * The chooser's rows are the system's own, as the Saved Data Utility's chooser has them
+ * (ps3_savedata_plugin, ELF 0x14b7c, firmware not recorded; selection_dst_dialog: Online Storage,
+ * the memory cards' and the USB devices' storage media queries, then "user://localhost/others"):
+ * the USB devices first, from the system's database of storage media present, whose rows
+ * explore_plugin draws as the Saved Data Utility's and whose row's data tells the device's folder
+ * (StorageMedia:Common.dirPath, as its push handler reads it); then the users,
+ * "user://localhost/users", which explore_plugin fills with each user's name and avatar and whose
+ * row's data tells its user.id. Every user of this PS3 is one the cloud's saves may go to; Online
+ * Storage and the memory cards are none.
+ */
 #include "destination_page.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
 #include "batch_menu.h"
+#include "csu_log.h"
+#include "db_row_data.h"
 #include "destination_user.h"
 #include "list_page.h"
 #include "menu_text.h"
-#include "csu_log.h"
-#include "row_data.h"
 #include "sdu_queries.h"
 
+/** @name The users' list, a user row's key, and a USB device row's key (see above) @{ */
 #define USERS_URI "user://localhost/users"
 #define USER_ID_KEY "user.id"
 #define DEVICE_FOLDER_KEY "StorageMedia:Common.dirPath"
+/** @} */
 
 static const menu_label kPrompt = {"msg_save_destination_select", 1};
 
@@ -40,14 +46,14 @@ static void on_push(void *item_data, void *user, void *unused)
     }
     int32_t number = 0;
     const char *device = NULL;
-    if (row_data_word(item_data, USER_ID_KEY, &number))
+    if (db_row_data_word(item_data, USER_ID_KEY, &number))
     {
         if (!destination_user(number, &flow->chosen))
         {
             return;
         }
     }
-    else if ((device = row_data_text(item_data, DEVICE_FOLDER_KEY)) == NULL ||
+    else if ((device = db_row_data_text(item_data, DEVICE_FOLDER_KEY)) == NULL ||
              !destination_usb_device(device, &flow->chosen))
     {
         csu_log("destination row of no user and no USB device");

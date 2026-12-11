@@ -8,8 +8,10 @@
 
 namespace
 {
-/** Creates each folder of a path that ends in a slash, as the game data lacks them before the
- * first lists. */
+/**
+ * Creates each folder of a path that ends in a slash, as the game data lacks them before the
+ * first lists.
+ */
 void MakeDirectories(LocalStorage &storage, const std::string &path)
 {
     for (std::size_t slash = path.find('/', 1); slash != std::string::npos;
@@ -39,7 +41,7 @@ bool WriteXmbLists(LocalStorage &storage, const XmbPlace &place, const XmbLists 
     return written;
 }
 
-bool WriteUserXmbLists(UserSave &save, const XmbLists &lists)
+void WriteUserXmbLists(UserSave &save, const XmbLists &lists)
 {
     for (const XmbFile &file : lists.files)
     {
@@ -49,10 +51,9 @@ bool WriteUserXmbLists(UserSave &save, const XmbLists &lists)
     {
         save.Remove(old);
     }
-    return save.Commit();
 }
 
-bool RemoveUserXmbLists(UserSave &save)
+void RemoveUserXmbLists(UserSave &save)
 {
     for (const std::string &name : save.Names())
     {
@@ -61,7 +62,6 @@ bool RemoveUserXmbLists(UserSave &save)
             save.Remove(name);
         }
     }
-    return save.Commit();
 }
 
 bool WriteXmbScripts(LocalStorage &storage, const XmbPlace &place)

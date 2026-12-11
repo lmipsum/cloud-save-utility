@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/GameName.h"
 
+#include "text/Utf8.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -8,8 +10,9 @@
 namespace
 {
 const std::size_t kTitleIdLength = 9;
-// The longest title a PARAM.SFO holds; the system dialog refuses a text that is too long.
-const std::size_t kMaxTitleLength = 128;
+// The longest title a PARAM.SFO holds: its TITLE is at most 128 bytes, the closing NUL among them
+// (https://www.psdevwiki.com/ps3/PARAM.SFO). The system dialog refuses a text that is too long.
+const std::size_t kMaxTitleLength = 127;
 
 /** The text without spaces at either end. */
 std::string Trim(const std::string &text)
@@ -58,13 +61,8 @@ std::string CutText(const std::string &text, std::size_t bytes)
     {
         return text;
     }
-    std::size_t end = bytes;
-    // Bytes 10xxxxxx continue a character; the cut goes before the byte that starts it.
-    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80)
-    {
-        --end;
-    }
-    return text.substr(0, end);
+    // The cut goes before the character that the first byte left out belongs to.
+    return text.substr(0, CharacterStart(text, bytes));
 }
 
 bool LessIgnoringCase(const std::string &a, const std::string &b)

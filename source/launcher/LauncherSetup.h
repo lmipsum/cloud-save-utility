@@ -9,13 +9,17 @@
 /** Where the XMB's launcher plugin is and what the app keeps of it. */
 struct LauncherPlace
 {
-    /** The plugin as the app's package brings it, where Cobra loads it from, as its line in the
-     * boot list names it: deleting the app takes it along. */
+    /**
+     * The plugin as the app's package brings it, where Cobra loads it from, as its line in the
+     * boot list names it: deleting the app takes it along.
+     */
     std::string bundled;
     /** Cobra's list of the plugins it loads as the console starts. */
     std::string bootList;
-    /** Where the copies of the boot list go, as it was each time before the app added its line
-     * (KeepCopy()). */
+    /**
+     * Where the copies of the boot list go, as it was each time before the app added its line
+     * (KeepCopy()).
+     */
     std::string backupDirectory;
     /** Which plugin file runs, as the launcher noted it as it started (LauncherStamp()). */
     std::string loadedFile;
@@ -33,8 +37,8 @@ enum class LauncherSetup
 };
 
 /**
- * A file's stamp, as the launcher notes the file it was loaded from (loaded_stamp.h): the low words
- * of its size and of its change time, in hex.
+ * A file's stamp, as the launcher notes the file it was loaded from (launcher_loaded_stamp.h): the
+ * low words of its size and of its change time, in hex.
  */
 std::string LauncherStamp(const FileStatus &status);
 

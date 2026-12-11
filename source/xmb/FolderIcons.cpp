@@ -86,7 +86,8 @@ bool InCloud(double x, double y)
 
 /**
  * Turns a line of squared distances into the squared distances to their nearest zero, along the
- * line (Felzenszwalb and Huttenlocher's lower envelope of parabolas).
+ * line: the lower envelope of parabolas of Felzenszwalb and Huttenlocher, "Distance Transforms of
+ * Sampled Functions", https://theoryofcomputing.org/articles/v008a019/.
  */
 void LineDistances(std::vector<double> &line)
 {
@@ -288,7 +289,10 @@ void PutCloudOn(const CloudCells &cloud, long cell, CloudLook look, double rim, 
     alpha = kPressedAlpha;
 }
 
-/** A file of the storage's, as the C reader reads it. */
+/**
+ * A file of the storage's, as the C reader reads it: ReadRcoPart(), AllocateRcoPart() and
+ * ReleaseRcoPart() are its rco_source (rco_image.h).
+ */
 struct RcoFile
 {
     const LocalStorage *storage;
@@ -448,5 +452,48 @@ void MakeFolderIcons(LocalStorage &storage, const std::string &rco, const std::s
         {
             WriteChanged(storage, icon.file, png);
         }
+    }
+}
+
+namespace
+{
+/**
+ * A file's size and time as a line of the stamp.
+ * @param line receives it
+ * @return false when the file's status cannot be read
+ */
+bool StampLine(const LocalStorage &storage, const std::string &path, std::string &line)
+{
+    FileStatus status;
+    if (!storage.Status(path, status))
+    {
+        return false;
+    }
+    line = std::to_string(status.size) + ' ' +
+           std::to_string(static_cast<long long>(status.modified)) + '\n';
+    return true;
+}
+} // namespace
+
+void RefreshFolderIcons(LocalStorage &storage, const std::string &rco, const std::string &label,
+                        const std::vector<FolderIcon> &icons, const Compress &compress,
+                        const FolderIconStamp &stamp)
+{
+    std::string rcoLine;
+    std::string programLine;
+    const bool stamped =
+        StampLine(storage, rco, rcoLine) && StampLine(storage, stamp.program, programLine);
+    const std::string now = rcoLine + programLine;
+    std::string kept;
+    const bool allThere = std::all_of(icons.begin(), icons.end(), [&storage](const FolderIcon &icon)
+                                      { return FileExists(storage, icon.file); });
+    if (stamped && allThere && storage.Read(stamp.file, kept) && kept == now)
+    {
+        return;
+    }
+    MakeFolderIcons(storage, rco, label, icons, compress);
+    if (!stamped || !storage.Write(stamp.file, now))
+    {
+        storage.Remove(stamp.file);
     }
 }

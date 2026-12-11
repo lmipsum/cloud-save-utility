@@ -31,13 +31,13 @@ int vtable_hook_as_traced(uint32_t vtable, uint32_t delta, uint32_t at, const ui
 }
 
 int vtable_hook_thunks_as_traced(uint32_t vtable, const int *slots, size_t count,
-                                 const traced_word *thunk)
+                                 const firmware_code_check_word *thunk)
 {
     for (size_t i = 0; i < count; ++i)
     {
         const uint32_t *code =
             (const uint32_t *)(uintptr_t)memory_word(memory_word(vtable + 4u * (uint32_t)slots[i]));
-        if (!traced_code_matches(code, thunk, 2))
+        if (!firmware_code_check_matches(code, thunk, 2))
         {
             return 0;
         }

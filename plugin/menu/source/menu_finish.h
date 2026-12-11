@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// How the save menu ends, whichever of its menu or pages is the last open: the XMB gets its input
-// back, the launcher unloads the view, and what the user chose follows.
+/**
+ * @file
+ * How the save menu ends, whichever of its menu or pages is the last open: the XMB gets its input
+ * back, the launcher unloads the view, and what the user chose follows. The functions close paf's
+ * menus and pages, so they run in paf's job.
+ */
 
 #ifndef CSU_MENU_FINISH_H
 #define CSU_MENU_FINISH_H
@@ -8,6 +12,7 @@
 /** What follows once the menu is gone. */
 enum menu_end
 {
+    /** Nothing follows: the XMB has the input again. */
     MENU_END_CLOSE,
     /** The app starts for the action left for it. */
     MENU_END_START_APP,

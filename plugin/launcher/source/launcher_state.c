@@ -4,10 +4,12 @@
 #include <stddef.h>
 
 #include "csu_log.h"
-#include "heap_address.h"
 #include "csu_plugin_paths.h"
+#include "heap_address_file.h"
 
+/** "CSUL" in ASCII: tells a launcher state from any other heap block. */
 #define LAUNCHER_STATE_MARK 0x4353554cu
+/** The reads of CSU_LAUNCHER_STATE launcher_state_find makes before it gives up. */
 #define FIND_TRIES 3
 
 void launcher_state_init(launcher_state *state)
@@ -26,10 +28,10 @@ void launcher_state_forget(launcher_state *state)
     state->mark = 0;
 }
 
-// The count goes up before the teardown's mark is read, and the teardown marks before it reads
-// the count: a handler handed meanwhile is either refused or counted.
 int launcher_state_hand_handler(launcher_state *state)
 {
+    // The count goes up before the teardown's mark is read, and the teardown marks before it reads
+    // the count: a handler handed meanwhile is either refused or counted.
     __atomic_add_fetch(&state->pending_handlers, 1u, __ATOMIC_SEQ_CST);
     if (__atomic_load_n(&state->tearing_down, __ATOMIC_SEQ_CST) != 0)
     {
@@ -115,7 +117,7 @@ launcher_state *launcher_state_find(void)
     for (int tries = 0; tries < FIND_TRIES; ++tries)
     {
         launcher_state *state =
-            (launcher_state *)heap_address_read(CSU_LAUNCHER_STATE, sizeof(launcher_state));
+            (launcher_state *)heap_address_file_read(CSU_LAUNCHER_STATE, sizeof(launcher_state));
         if (launcher_state_valid(state))
         {
             return state;

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The selection page of Copy Multiple and Delete Multiple, as the Saved Data Utility has it: the
-// saves of the list the user is on in the system's list dialog, where X ticks or clears a row's
-// box, and right of it the panel of Select All, Clear All and OK with the count and size ticked;
-// for a copy to the cloud the system's own rows of the user's saves. The flow's tick keeps the
-// rows' boxes and the focused row's date and size (select_tick.h).
+/**
+ * @file
+ * The selection page of Copy Multiple and Delete Multiple, as the Saved Data Utility has it: the
+ * saves of the list the user is on in the system's list dialog, where X ticks or clears a row's
+ * box, and right of it the panel of Select All, Clear All and OK with the count and size ticked;
+ * for a copy to the cloud the system's own rows of the user's saves. The flow's tick keeps the
+ * rows' boxes and the focused row's date and size (select_tick.h). Everything here runs in paf's
+ * job, where the page's widgets and the list dialog's callbacks are.
+ */
 
 #ifndef CSU_SELECT_PAGE_H
 #define CSU_SELECT_PAGE_H
@@ -19,7 +23,7 @@ int select_page_open(batch_flow *flow);
 
 /**
  * Shows the page again after the delete question, its list as it was left, the list with the
- * input, as the system's page after O on its question (0x1e938).
+ * input, as the system's page after O on its question (ps3_savedata_plugin ELF 0x1e938).
  */
 void select_page_resume(batch_flow *flow);
 
@@ -31,6 +35,8 @@ void select_page_back_to_list(batch_flow *flow);
 
 /**
  * Whether a row the selection list has made shows its box ticked.
+ * @param flow the flow whose page shows the list
+ * @param row the row's index on the list
  * @param item the row's PhXmItem
  * @return -1 when the row is none of the batch's saves or one that cannot be copied, and has no
  *     box to tick
@@ -55,6 +61,7 @@ void select_page_note_rows(batch_flow *flow, const void *list);
 /**
  * The rows of the selection list the list may have made: all of the batch's, or for the system's
  * rows of the user's saves those near the focus.
+ * @param flow the flow whose page shows the list
  * @param list the selection list; NULL gives none
  * @param first receives the first row
  * @param end receives the row after the last

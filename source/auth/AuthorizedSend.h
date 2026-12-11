@@ -23,8 +23,9 @@ enum class Retry
     OnlyRefused
 };
 
-/** How often a request is sent at most, and the wait before the first repeat (it doubles). */
+/** How often a request is sent at most. */
 const int kSendAttempts = 5;
+/** The wait before the first repeat of a request, which doubles for each repeat after it. */
 const unsigned long long kFirstRetryWaitMicroseconds = 1000000;
 /** The most a retry waits beyond its doubling wait, picked at random. */
 const unsigned long long kMaxRetryJitterMicroseconds = 1000000;
@@ -57,10 +58,14 @@ bool IsRetryable(long status, const std::string &reply, Retry retry);
 HttpClient::Headers AddToken(const HttpClient::Headers &headers, const std::string &token);
 
 /**
- * Sends request with headers plus the bearer token of auth, built anew for every attempt.
- * An expired token is refreshed and the request sent again once; the failures retry names get
- * a few more attempts with a doubling wait.
+ * Sends a request with the sign-in's bearer token, built anew for every attempt. Without a token,
+ * one is got first; an expired token is refreshed and the request sent again once; the failures
+ * retry names get a few more attempts with a doubling wait.
+ * @param auth the sign-in whose token the request carries
+ * @param headers the request's headers, without the token
+ * @param request sends one attempt
  * @param reply receives the response body of the last attempt
+ * @param retry which failures the request is sent again after
  * @return the status of the last attempt, or below zero when no answer came
  */
 long SendAuthorized(GoogleDeviceAuth &auth, const HttpClient::Headers &headers,

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Playstation 3 Cloud Drive
 # Copyright (C) 2013-2014 Mohammad Haseeb aka MHAQS
@@ -15,6 +16,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 #
+# The app, built with the ps3dev SDK (PSL1GHT): make, or make pkg for the installable package.
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
 #---------------------------------------------------------------------------------
@@ -31,12 +33,12 @@ include $(PSL1GHT)/ppu_rules
 # BUILD is the directory where object files & intermediate files will be placed
 # SOURCES is a list of directories containing source code
 # INCLUDES is a list of directories containing extra header files
+# STUBS is a list of the system libraries' import stubs the app links
 #---------------------------------------------------------------------------------
 TARGET		:=	cloud-save-utility
 BUILD		:=	build
 SOURCES		:=	source source/app source/auth source/console source/drive source/image source/json \
-			source/launcher source/log source/net source/sync source/ui source/xmb shared
-DATA		:=	data
+			source/launcher source/log source/net source/sync source/text source/ui source/xmb shared
 INCLUDES	:=	source shared
 
 # The import stubs of the system libraries PSL1GHT has none of: a folder each in stubs/, the
@@ -60,7 +62,7 @@ CFLAGS		=	-O2 -Wall -mcpu=cell $(MACHDEP) $(INCLUDE) -DAPP_ID=\"$(APPID)\"
 ifneq ($(strip $(LOG_HOST)),)
 CFLAGS		+=	-DLOG_HOST=\"$(LOG_HOST)\"
 endif
-CXXFLAGS	=	$(CFLAGS)
+CXXFLAGS	=	$(CFLAGS) -std=gnu++20
 
 LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map
 
@@ -77,16 +79,14 @@ LIBS	:=	-lcurl -lmbedtls -lmbedx509 -lmbedcrypto -ljson-c -lz \
 			-lrsx -lgcm_sys -lsysutil -lsysfs -lssl -lnetctl -lnet -lsysmodule -lrt -llv2 -lm
 
 #---------------------------------------------------------------------------------
-# no real need to edit anything past this point unless you need to add additional
-# rules for different file extensions
+# The build runs in BUILD: this part calls make again there, and the part after else runs there.
 #---------------------------------------------------------------------------------
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 #---------------------------------------------------------------------------------
 
 export OUTPUT	:=	$(CURDIR)/$(TARGET)
 
-export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
-					$(foreach dir,$(DATA),$(CURDIR)/$(dir))
+export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
 
 export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 
@@ -101,7 +101,6 @@ CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 sFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.S)))
-BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 
 #---------------------------------------------------------------------------------
 # use CXX for linking C++ projects, CC for standard C
@@ -112,8 +111,7 @@ else
 	export LD	:=	$(CXX)
 endif
 
-export OFILES	:=	$(addsuffix .o,$(BINFILES)) \
-					$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) \
+export OFILES	:=	$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) \
 					$(sFILES:.s=.o) $(SFILES:.S=.o)
 
 #---------------------------------------------------------------------------------
@@ -130,7 +128,6 @@ export INCLUDE	:=	$(foreach dir,$(INCLUDES), -I$(CURDIR)/$(dir)) \
 export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib) \
 					$(LIBPSL1GHT_LIB)
 
-export OUTPUT	:=	$(CURDIR)/$(TARGET)
 .PHONY: $(BUILD) clean
 
 #---------------------------------------------------------------------------------
@@ -142,10 +139,6 @@ $(BUILD):
 clean:
 	@echo clean ...
 	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).self
-
-#---------------------------------------------------------------------------------
-run:
-	ps3load $(OUTPUT).self
 
 #---------------------------------------------------------------------------------
 pkg:	$(BUILD) $(OUTPUT).pkg
@@ -181,14 +174,6 @@ $(STUBOBJECTS):	stubs/%/sprx.o:	$(STUBSDIR)/common/libexport.c $(STUBSDIR)/commo
 	@$(CC) -x assembler-with-cpp $(MACHDEP) -mregnames -mcpu=cell -D__ASSEMBLY__ -Wa,-mcell \
 		-iquote $(STUBSDIR)/$* -c $(STUBSDIR)/common/exports.S -o $(@D)/exports.o
 	@$(PREFIX)ld -r $(@D)/exports.o $(@D)/libexport.o -o $@
-
-#---------------------------------------------------------------------------------
-# This rule links in binary data with the .bin extension
-#---------------------------------------------------------------------------------
-%.bin.o	:	%.bin
-#---------------------------------------------------------------------------------
-	@echo $(notdir $<)
-	@$(bin2o)
 
 -include $(DEPENDS)
 

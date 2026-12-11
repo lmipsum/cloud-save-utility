@@ -52,6 +52,12 @@ class Sync
     bool Run();
     /** The saves the run downloaded as they were, as they could not be made the user's. */
     const std::vector<std::string> &NotResigned() const;
+    /** How many saves the run uploaded. */
+    std::size_t UploadCount() const;
+    /** How many saves the run downloaded, those of NotResigned() among them. */
+    std::size_t DownloadCount() const;
+    /** How many saves the run tried to upload or download and could not. */
+    std::size_t FailedCount() const;
     /**
      * True when the run stopped because a save folder it moved aside could not be put back: the
      * save waits in the work directory until the next run's CleanUpSaveWrites() puts it back
@@ -158,4 +164,7 @@ class Sync
     SaveArchives m_archives;
     const std::string m_rootFolderId;
     std::vector<std::string> m_notResigned;
+    std::size_t m_uploaded = 0;
+    std::size_t m_downloaded = 0;
+    std::size_t m_failed = 0;
 };

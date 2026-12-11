@@ -5,35 +5,39 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "focused_row.h"
+#include "csu_file.h"
+#include "csu_log.h"
+#include "csu_plugin_paths.h"
 #include "launcher_state.h"
 #include "list_switch.h"
 #include "menu_interface.h"
 #include "menu_release.h"
 #include "menu_target.h"
 #include "option_menu.h"
-#include "csu_log.h"
-#include "csu_plugin_paths.h"
-#include "csu_file.h"
 #include "paf.h"
-#include "xmb_state.h"
 #include "view_load.h"
+#include "xmb_focused_row.h"
+#include "xmb_state.h"
 
-// Below explore_plugin's 0x31, so the menu is drawn over the XMB, and above the clock's 0x14; at
-// the default 100 the XMB's background covers it.
+/**
+ * The view's draw priority: below explore_plugin's 0x31 (view_load.c), so the menu is drawn over
+ * the XMB, and above the clock's 0x14; at the default 100 the XMB's background covers it. On which
+ * firmware the clock's was read is not recorded.
+ */
 #define MENU_DRAW_PRIORITY 0x30
 
 /** Whether the target is a Saved Data Utility save, for the app's Copy or Copy Multiple. */
 static int target_is_local(void)
 {
     menu_head head;
-    return menu_target_peek(&head) && head.kind == ROW_RECORD_LOCAL;
+    return menu_target_peek(&head) && head.kind == ROW_INDEX_RECORD_LOCAL;
 }
 
 /**
  * The app's Copy or Copy Multiple on the target, through the view's own interface, as the system's
- * Options menu closed for it already.
- * @return 0 when it did not run
+ * Options menu closed for it already. In paf's job.
+ * @param view the save menu's view
+ * @return 1 once the view took the target over; 0 when it did not
  */
 static int open_local(int view)
 {
@@ -52,18 +56,20 @@ static int open_local(int view)
 
 /**
  * paf's handler once the view is up, in paf's job, where explore_plugin moves its lists too: opens
- * the menu, else gives it up again. explore_plugin opens its own menu at once; this view loads
+ * the menu, else gives the request up again (CSU_MENU_TARGET deleted, the view's release asked
+ * for). explore_plugin opens its own menu at once; this view loads
  * meanwhile, and the XMB may move on, as when Triangle came while a folder opened. So the menu
  * opens only while the XMB is still on the target's row, where Triangle found it. A save of the
  * Saved Data Utility's names itself in the target, so its copy runs wherever the XMB is. Once the
  * launcher tears down, the menu does not open.
+ * @param view the loaded view; NULL when the load failed
  */
 static void on_view_loaded(void *view)
 {
     launcher_state *state = launcher_state_find();
     const int tearing_down = state == NULL || launcher_state_tearing_down(state);
     const int local = target_is_local();
-    const int moved_on = view != NULL && !tearing_down && !local && !focused_row_is_target();
+    const int moved_on = view != NULL && !tearing_down && !local && !xmb_focused_row_is_target();
     if (moved_on)
     {
         csu_log("XMB moved on: menu not opened");
@@ -80,7 +86,10 @@ static void on_view_loaded(void *view)
     launcher_state_handler_ran(state);
 }
 
-/** paf's handler once the view is gone: gets its name; nothing is left to do then. */
+/**
+ * paf's handler once the view is gone, in paf's job: clears the launcher state's unloading mark.
+ * @param name the view's name; unused
+ */
 static void on_view_unloaded(const char *name)
 {
     (void)name;

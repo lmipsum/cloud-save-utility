@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Saved Data Utility's delete question (ps3_savedata_plugin, 4.82/4.88): the save's texts on
-// its page_plugin_delete, each set with SetText's part 0 (0x3059c), its looks (0x400, 0xc00)
-// behind it (0x1e7c8), and over it a vsh::MessageDialog with its question and Yes and No, opened
-// on an empty page of its own. The dialog answers through its callback, 0 for Yes, and goes by
-// itself; ps3_savedata_plugin only forgets it then. Before its texts are set, the title gets its
-// style 0x13 of 0x20 (0x1e694), which places its line as the system's.
+/**
+ * @file
+ * The Saved Data Utility's delete question (ps3_savedata_plugin, 4.82/4.88, ELF addresses): the
+ * save's texts on
+ * its page_plugin_delete, each set with SetText's part 0 (0x3059c), its looks (0x400, 0xc00)
+ * behind it (0x1e7c8), and over it a vsh::MessageDialog with its question and Yes and No, opened
+ * on an empty page of its own. The dialog answers through its callback, 0 for Yes, and goes by
+ * itself; ps3_savedata_plugin only forgets it then. Before its texts are set, the title gets its
+ * style 0x13 of 0x20 (0x1e694), which places its line as the system's.
+ */
 #include "confirm_page.h"
 
 #include <stddef.h>
@@ -22,13 +26,14 @@
 #include "widget_text.h"
 #include "xmb_backdrop.h"
 
-// A text widget's own text.
+/** A text widget's own text. */
 #define TEXT_PART 0
-// ps3_savedata_plugin's style of the delete page's title.
+/** @name ps3_savedata_plugin's style of the delete page's title, and its value @{ */
 #define TITLE_STYLE 0x13
 #define TITLE_STYLE_VALUE 0x20
+/** @} */
 
-// The page's text widgets, as csu_menu.json names them after ps3_savedata_plugin's.
+/** The page's text widgets, as csu_menu.json names them after ps3_savedata_plugin's. */
 static const char *const kTextWidgets[CONFIRM_TEXTS] = {
     [CONFIRM_TITLE] = "text_delete_title",
     [CONFIRM_DATE] = "text_delete_create_date",
@@ -86,7 +91,8 @@ void confirm_page_open(int view, const confirm_value *values, const unsigned sho
     }
 }
 
-void confirm_page_finish(int view, int result, confirm_batch batch_of, enum row_field field)
+void confirm_page_finish(int view, int result, confirm_batch batch_of,
+                         enum row_index_record_field field)
 {
     question_dialog_answered();
     enum menu_end end = MENU_END_CLOSE;

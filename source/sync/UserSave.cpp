@@ -49,7 +49,7 @@ void UserSave::Write(const std::string &name, const std::string &content, SaveFi
         return;
     }
     m_files[name] = SaveFile{content, kind};
-    m_removes.erase(std::remove(m_removes.begin(), m_removes.end(), name), m_removes.end());
+    std::erase(m_removes, name);
     const auto staged =
         std::find_if(m_writes.begin(), m_writes.end(),
                      [&name](const SaveFileWrite &write) { return write.name == name; });
@@ -68,10 +68,7 @@ void UserSave::Remove(const std::string &name)
     {
         return;
     }
-    m_writes.erase(std::remove_if(m_writes.begin(), m_writes.end(),
-                                  [&name](const SaveFileWrite &write)
-                                  { return write.name == name; }),
-                   m_writes.end());
+    std::erase_if(m_writes, [&name](const SaveFileWrite &write) { return write.name == name; });
     m_removes.push_back(name);
 }
 

@@ -12,13 +12,3 @@ class Clock
     /** The seconds since some fixed moment. */
     virtual std::time_t Seconds() const = 0;
 };
-
-/** The console's own clock. */
-class SystemClock : public Clock
-{
-  public:
-    std::time_t Seconds() const override
-    {
-        return std::time(nullptr);
-    }
-};

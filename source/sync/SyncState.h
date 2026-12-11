@@ -24,9 +24,9 @@ struct SaveBase
 /**
  * The base of every save: what it was like when the console and the cloud last held the same.
  * A change since then, on either side, is what the sync acts on. The state is kept in the user's
- * save. A change is kept in memory until Save() writes the whole state, once a sync or an action
- * ends: a run that ends before leaves the state of before, and the next sync finds out again what
- * changed since. For the app thread only.
+ * save. A change is kept in memory until Stage() stages the whole state, once a sync or an action
+ * ends, for the run's one commit of the save: a run that ends before leaves the state of before,
+ * and the next sync finds out again what changed since. For the app thread only.
  */
 class SyncState
 {
@@ -50,16 +50,15 @@ class SyncState
      * @return the base; null when the save has none
      */
     const SaveBase *Find(const std::string &name) const;
-    /** Sets the base of a save in memory; Save() keeps it. */
+    /** Sets the base of a save in memory; Stage() keeps it. */
     void Record(const std::string &name, const SaveBase &base);
-    /** Drops the base of a save in memory; Save() keeps that. */
+    /** Drops the base of a save in memory; Stage() keeps that. */
     void Forget(const std::string &name);
     /**
-     * Writes the state into the user's save, committing every change staged in the save with it
-     * (UserSave::Commit()).
-     * @return false when the save could not be written
+     * Stages the state in the user's save, which the run commits once, with the XMB's lists
+     * (UserSave::Commit()): each commit takes the system seconds.
      */
-    bool Save() const;
+    void Stage() const;
 
   private:
     UserSave &m_save;

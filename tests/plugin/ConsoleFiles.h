@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * @file
+ * The console's folders for a plugin test, made under a temporary folder of the PC's that the
+ * fakes map console paths to (Fakes.h).
+ */
 #pragma once
 
 #include "Fakes.h"
@@ -10,10 +15,12 @@
 #include <iterator>
 #include <string>
 
-// The app's lists and the plugins' state files, as the console has them: the logged-in user's
-// lists, those of a user signed out, and the folder row's own file. The folder the folder row opens
-// leads to the logged-in user's lists, as Cobra maps it once the user has them. The state files'
-// folder is there as the launcher made it once the XMB was up.
+/**
+ * The app's lists and the plugins' state files, as the console has them: the logged-in user's
+ * lists, those of a user signed out, and the folder row's own file. The folder the folder row opens
+ * leads to the logged-in user's lists, as Cobra maps it once the user has them. The state files'
+ * folder is there as the launcher made it once the XMB was up.
+ */
 #define TEST_USER_LISTS "/dev_hdd0/home/00000001/savedata/" CSU_USER_SAVE_FOLDER "/"
 constexpr char kLists[] = TEST_USER_LISTS;
 constexpr char kRows[] = TEST_USER_LISTS CSU_ROWS_FILE_NAME;

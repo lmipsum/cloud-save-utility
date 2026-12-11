@@ -58,7 +58,12 @@ class GoogleDrive : public CloudStorage
     Json CreateFolder(const std::string &title, const std::string &parentId) override;
     /**
      * Uploads up to 5 MB in one request, a bigger file (or one that holds the multipart boundary)
-     * in a resumable session.
+     * in a resumable session. A created file that brings a date gets it in a request of its own.
+     * @param path the local file
+     * @param file where and how to store it
+     * @param mimeType its type
+     * @return the stored file; an empty object when the file cannot be read or the upload failed,
+     *         and without "id" when Drive's answer had none
      */
     Json UploadFile(const std::string &path, const FileToStore &file,
                     const std::string &mimeType) override;
@@ -66,10 +71,16 @@ class GoogleDrive : public CloudStorage
     bool TrashFile(const std::string &fileId) override;
 
     /**
-     * Uploads the file as octetMime. A file that cannot go in one request waits until the queue is
-     * through and then is uploaded the resumable way.
+     * Uploads the file as octetMime. A file that cannot go in one request, its content made in
+     * memory or not, waits until the queue is through and then is uploaded the resumable way.
+     * @param path the local file, which holds the content unless prepare makes it in memory
+     * @param prepare fills in the rest when the file's turn comes
+     * @param done takes the stored file, without "id" when the upload failed, prepare refused or
+     *        content made in memory for a resumable upload could not be written to path; not
+     *        called when the queue stops before the file's turn
      */
     void QueueFile(const std::string &path, const PrepareFile &prepare, const Done &done) override;
+    void QueueTrash(const std::string &fileId, const Trashed &done) override;
     /** Forgets that Drive was full, then sends. */
     void RunQueue(const Stop &stop) override;
 
@@ -104,6 +115,20 @@ class GoogleDrive : public CloudStorage
      */
     QueuedRequest BuildMultipartRequest(const FileToStore &file, const std::string &mimeType,
                                         const std::string &content);
+    /**
+     * Builds the request that moves a stored file to the trash.
+     * @param fileId the stored file
+     * @return the request, without the bearer token
+     */
+    QueuedRequest BuildTrashRequest(const std::string &fileId);
+    /**
+     * Tells what came of a move to the trash, and notes why it failed.
+     * @param fileId the stored file
+     * @param status the HTTP status, or below zero when no answer came
+     * @param reply the body Drive answered with
+     * @return whether the file is out of the cloud (TrashLeftFileOut())
+     */
+    bool FinishTrash(const std::string &fileId, long status, const std::string &reply);
     /**
      * Builds the request that gives a created file its modifiedDate.
      * @param file how the file was stored
@@ -145,10 +170,24 @@ class GoogleDrive : public CloudStorage
      */
     bool FindFirst(const std::string &query, Json &item);
 
-    /** Uploads a file that fits in one request together with its metadata. */
+    /**
+     * Uploads a file that fits in one request together with its metadata.
+     * @param path the local file, as the display names it
+     * @param file where and how to store it
+     * @param mimeType its type
+     * @param content the whole file
+     * @return the stored file; an empty object when the upload failed
+     */
     Json UploadInOneRequest(const std::string &path, const FileToStore &file,
                             const std::string &mimeType, const std::string &content);
-    /** Uploads a file in a resumable session: the metadata first, then the content. */
+    /**
+     * Uploads a file in a resumable session: the metadata first, then the content.
+     * @param path the local file, read as it goes
+     * @param file where and how to store it
+     * @param mimeType its type
+     * @param size the file's size in bytes, which Drive is told first
+     * @return the stored file; an empty object when the upload failed
+     */
     Json UploadResumable(const std::string &path, const FileToStore &file,
                          const std::string &mimeType, long long size);
 
@@ -164,7 +203,7 @@ class GoogleDrive : public CloudStorage
         Done done;
     };
 
-    // The queued files that cannot go in one request, uploaded once the queue is through.
+    /** The queued files that cannot go in one request, uploaded once the queue is through. */
     std::vector<ResumableFile> m_resumable;
     bool m_full;
     long m_lastFailureStatus;

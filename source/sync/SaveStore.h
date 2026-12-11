@@ -63,6 +63,8 @@ class SaveStore
     /**
      * Writes files into the user's save and deletes others, in one go and in their order; a save
      * that is missing is made, and one that the last load found broken is made anew.
+     * @param writes the files to write, each replacing a file of its name
+     * @param removes the names of the files to delete
      * @return false when the save could not be written
      */
     virtual bool Store(const std::vector<SaveFileWrite> &writes,
