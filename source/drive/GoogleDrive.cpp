@@ -3,12 +3,15 @@
 
 #include "auth/AuthorizedSend.h"
 #include "auth/GoogleDeviceAuth.h"
-#include "console/Files.h"
+#include "console/ReadWholeFile.h"
 #include "drive/TrashAnswer.h"
 #include "log/DebugLog.h"
+#include "text/ParseNumber.h"
 
 #include <cstddef>
+#include <cstdio>
 #include <memory>
+#include <optional>
 #include <sstream>
 
 #include <sys/file.h>
@@ -27,19 +30,20 @@ const char kFoundItemFields[] =
 // What Drive answers about a file it has just stored.
 const char kStoredFileFields[] = "fileSize,id,md5Checksum,modifiedDate,parents/id";
 const char kCreatedFolderFields[] = "id,modifiedDate,parents/id";
-// What a listing gives of each file, and how many files one request may give.
+// What a listing gives of each file.
 const char kListedFields[] =
     "kind,items(description,fileSize,id,md5Checksum,modifiedDate,properties(key,value),title),"
     "nextPageToken";
 const char kTrashedFileFields[] = "id";
 // What a listing reply says it is; any other reply is not a listing, however it ends.
 const char kFileListKind[] = "drive#fileList";
+// How many files one listing request may give.
 const char kListPageSize[] = "1000";
 // Enough of an unexpected reply to recognise it in the debug log.
 const std::size_t kMaxLoggedReplyLength = 200;
 // Drive takes metadata and content in one request up to 5 MB; bigger files are uploaded in a
 // resumable session.
-const long kMultipartUploadLimit = 5 * 1024 * 1024;
+const long kMultipartUploadLimit = static_cast<long>(oneRequestBytes);
 // Separates metadata and content in a multipart upload; a file that holds it is uploaded resumable.
 const std::string kMultipartBoundary = "cloud_save_utility_part_7d1c4f0b9a2e";
 
@@ -159,18 +163,25 @@ std::string DescribeDriveError(const std::string &reply)
     return ReadErrorReason(reply) + ": " + error["message"].Str();
 }
 
-/** A count Drive gives as text; 0 when there is none. The console's library has no strtoull. */
-unsigned long long CountOf(const std::string &text)
+/**
+ * Writes content held in memory to a local file, for an upload that must read it from there.
+ * @return false when the file could not be written whole
+ */
+bool WriteLocalFile(const std::string &path, const std::string &content)
 {
-    unsigned long long count = 0;
-    std::istringstream(text) >> count;
-    return count;
+    FILE *file = std::fopen(path.c_str(), "wb");
+    if (file == nullptr)
+    {
+        return false;
+    }
+    const bool written = std::fwrite(content.data(), 1, content.size(), file) == content.size();
+    return std::fclose(file) == 0 && written;
 }
 } // namespace
 
 GoogleDrive::GoogleDrive(HttpClient &http, GoogleDeviceAuth &auth, unsigned int parallel,
                          const TransferDisplay &display)
-    : m_http(http), m_auth(auth), m_display(display), m_queue(auth, parallel), m_full(false),
+    : m_http(http), m_auth(auth), m_display(display), m_queue(auth, http, parallel), m_full(false),
       m_lastFailureStatus(0)
 {
 }
@@ -267,8 +278,7 @@ QueuedRequest GoogleDrive::BuildFolderRequest(const std::string &title, const st
     request.url = std::string(kFilesUrl) + "?fields=" + m_http.Escape(kCreatedFolderFields);
     request.headers.push_back("Content-Type: " + jsonMime);
     request.headers.push_back("Expect:");
-    request.body = BuildMetadata(FileToStore{title, std::string(), parentId, std::string(), false},
-                                 folderMime);
+    request.body = BuildMetadata(FileToStore{.title = title, .parentId = parentId}, folderMime);
     // A create sent twice makes two folders, so a lost answer is left to the next run, which
     // looks up the Cloud Save Utility folder at every start.
     request.retry = Retry::OnlyRefused;
@@ -329,11 +339,16 @@ QueuedRequest GoogleDrive::BuildMultipartRequest(const FileToStore &file,
                   "&fields=" + m_http.Escape(kStoredFileFields);
     request.headers.push_back("Content-Type: multipart/related; boundary=" + kMultipartBoundary);
     request.headers.push_back("Expect:");
-    request.body = "--" + kMultipartBoundary +
-                   "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" +
-                   BuildMetadata(file, mimeType) + "\r\n--" + kMultipartBoundary +
-                   "\r\nContent-Type: " + mimeType + "\r\n\r\n" + content + "\r\n--" +
-                   kMultipartBoundary + "--\r\n";
+    const std::string head = "--" + kMultipartBoundary +
+                             "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" +
+                             BuildMetadata(file, mimeType) + "\r\n--" + kMultipartBoundary +
+                             "\r\nContent-Type: " + mimeType + "\r\n\r\n";
+    const std::string tail = "\r\n--" + kMultipartBoundary + "--\r\n";
+    // Sized once, so the content, which may be megabytes, is copied once.
+    request.body.reserve(head.size() + content.size() + tail.size());
+    request.body += head;
+    request.body += content;
+    request.body += tail;
     // A create sent twice makes two files, so it is not sent again when it may have been done;
     // the caller looks for the file on the next run instead.
     request.retry = fileId.empty() ? Retry::OnlyRefused : Retry::AnyTransient;
@@ -436,31 +451,14 @@ Json GoogleDrive::UploadResumable(const std::string &path, const FileToStore &fi
 
 bool GoogleDrive::DownloadFile(const std::string &fileId, const std::string &localPath)
 {
-    const std::string url = std::string(kFilesUrl) + "/" + fileId + "?fields=downloadUrl";
-    std::string reply;
-    long status = SendAuthorized(
-        m_auth, HttpClient::Headers(), [&](const HttpClient::Headers &withToken, std::string &body)
-        { return m_http.Get(url, withToken, body); }, reply);
-    if (!HttpClient::Succeeded(status))
-    {
-        NoteFailure("DownloadFile: Could not get downloadUrl", status, reply);
-        return false;
-    }
-    const Json file = Json::Parse(reply);
-    if (!file.Has("downloadUrl"))
-    {
-        NoteFailure("DownloadFile: No downloadUrl", status, reply);
-        return false;
-    }
-    const std::string downloadUrl = file["downloadUrl"].Str();
-
+    // alt=media answers with the content itself, so one request is enough.
+    const std::string url = std::string(kFilesUrl) + "/" + fileId + "?alt=media";
     m_display.begin(localPath);
     // The content goes to the file, so this reply stays empty.
     std::string unusedReply;
-    status = SendAuthorized(
+    const long status = SendAuthorized(
         m_auth, HttpClient::Headers(), [&](const HttpClient::Headers &withToken, std::string &)
-        { return m_http.Download(downloadUrl, withToken, localPath, m_display.progress); },
-        unusedReply);
+        { return m_http.Download(url, withToken, localPath, m_display.progress); }, unusedReply);
     if (!HttpClient::Succeeded(status))
     {
         NoteFailure("DownloadFile: Could not download file", status, unusedReply);
@@ -471,14 +469,28 @@ bool GoogleDrive::DownloadFile(const std::string &fileId, const std::string &loc
 
 bool GoogleDrive::TrashFile(const std::string &fileId)
 {
-    const std::string url = std::string(kFilesUrl) + "/" + fileId +
-                            "/trash?fields=" + m_http.Escape(kTrashedFileFields);
+    const QueuedRequest request = BuildTrashRequest(fileId);
     std::string reply;
-    // Trashing twice leaves the file in the trash all the same, so it is safe to send again.
     const long status = SendAuthorized(
-        m_auth, HttpClient::Headers(1, "Expect:"),
-        [&](const HttpClient::Headers &withToken, std::string &body)
-        { return m_http.Post(url, std::string(), withToken, body); }, reply);
+        m_auth, request.headers, [&](const HttpClient::Headers &withToken, std::string &body)
+        { return m_http.Post(request.url, request.body, withToken, body); }, reply, request.retry);
+    return FinishTrash(fileId, status, reply);
+}
+
+QueuedRequest GoogleDrive::BuildTrashRequest(const std::string &fileId)
+{
+    QueuedRequest request;
+    request.method = "POST";
+    request.url = std::string(kFilesUrl) + "/" + fileId +
+                  "/trash?fields=" + m_http.Escape(kTrashedFileFields);
+    request.headers.push_back("Expect:");
+    // Trashing twice leaves the file in the trash all the same, so it is safe to send again.
+    request.retry = Retry::AnyTransient;
+    return request;
+}
+
+bool GoogleDrive::FinishTrash(const std::string &fileId, long status, const std::string &reply)
+{
     if (!TrashLeftFileOut(status))
     {
         NoteFailure("TrashFile: Could not trash file", status, reply);
@@ -488,6 +500,19 @@ bool GoogleDrive::TrashFile(const std::string &fileId)
     return true;
 }
 
+void GoogleDrive::QueueTrash(const std::string &fileId, const Trashed &done)
+{
+    const QueuedRequest trash = BuildTrashRequest(fileId);
+    m_queue.Add(
+        [trash](QueuedRequest &request)
+        {
+            request = trash;
+            return AuthorizedQueue::Prepared::Send;
+        },
+        [this, fileId, done](long status, const std::string &reply)
+        { done(FinishTrash(fileId, status, reply)); });
+}
+
 void GoogleDrive::QueueFile(const std::string &path, const PrepareFile &prepare, const Done &done)
 {
     // Filled in when the file's turn comes; its date may need a request of its own afterwards.
@@ -495,21 +520,35 @@ void GoogleDrive::QueueFile(const std::string &path, const PrepareFile &prepare,
     m_queue.Add(
         [this, path, prepare, done, file](QueuedRequest &request)
         {
-            if (!prepare(*file))
+            ContentToStore content;
+            if (!prepare(*file, content))
             {
-                return false;
+                return AuthorizedQueue::Prepared::Refused;
             }
-            sysFSStat entry;
-            std::string content;
-            if (sysFsStat(path.c_str(), &entry) != 0 || entry.st_size > kMultipartUploadLimit ||
-                !ReadWholeFile(path, content) ||
-                content.find(kMultipartBoundary) != std::string::npos)
+            if (!content.inMemory)
             {
+                sysFSStat entry;
+                content.inMemory = sysFsStat(path.c_str(), &entry) == 0 &&
+                                   entry.st_size <= kMultipartUploadLimit &&
+                                   ReadWholeFile(path, content.data);
+            }
+            // Drive takes at most oneRequestBytes in one request, content made in memory too.
+            const bool oneRequest = content.inMemory && content.data.size() <= oneRequestBytes &&
+                                    content.data.find(kMultipartBoundary) == std::string::npos;
+            if (!oneRequest)
+            {
+                // A resumable upload reads the file, which content made in memory must be written
+                // to.
+                if (content.inMemory && !WriteLocalFile(path, content.data))
+                {
+                    debugPrintf("QueueFile: %s cannot be written\n", path.c_str());
+                    return AuthorizedQueue::Prepared::Refused;
+                }
                 m_resumable.push_back(ResumableFile{path, *file, done});
-                return false;
+                return AuthorizedQueue::Prepared::Elsewhere;
             }
-            request = BuildMultipartRequest(*file, octetMime, content);
-            return true;
+            request = BuildMultipartRequest(*file, octetMime, content.data);
+            return AuthorizedQueue::Prepared::Send;
         },
         [this, done, file](long status, const std::string &reply)
         {
@@ -529,7 +568,7 @@ void GoogleDrive::QueueDate(const FileToStore &file, const std::string &fileId)
         [dated](QueuedRequest &request)
         {
             request = dated;
-            return true;
+            return AuthorizedQueue::Prepared::Send;
         },
         [](long status, const std::string &reply) { NoteDate(status, reply); });
 }
@@ -577,7 +616,7 @@ void GoogleDrive::NoteFailure(const char *what, long status, const std::string &
 
 bool GoogleDrive::Account(DriveAccount &account)
 {
-    account = DriveAccount{0, 0, std::string(), std::string()};
+    account = DriveAccount{};
     const std::string url = std::string(kAboutUrl) + "?fields=" + m_http.Escape(kAccountFields);
     std::string reply;
     const long status = SendAuthorized(
@@ -590,14 +629,20 @@ bool GoogleDrive::Account(DriveAccount &account)
     }
     // Drive gives the counts as text, as JSON numbers lose large ones.
     const Json about = Json::Parse(reply);
-    const std::string usedText = about["quotaBytesUsedAggregate"].Str();
-    if (usedText.empty())
+    const std::optional<unsigned long long> used =
+        ParseNumber<unsigned long long>(about["quotaBytesUsedAggregate"].Str());
+    // A storage without a limit has no total.
+    const std::string totalText = about["quotaBytesTotal"].Str();
+    const std::optional<unsigned long long> total =
+        totalText.empty() ? std::optional<unsigned long long>(0)
+                          : ParseNumber<unsigned long long>(totalText);
+    if (!used || !total)
     {
-        debugPrintf("Account: The reply has no use\n");
+        debugPrintf("Account: The reply has no use or size\n");
         return false;
     }
-    account.used = CountOf(usedText);
-    account.total = CountOf(about["quotaBytesTotal"].Str());
+    account.used = *used;
+    account.total = *total;
     // Never logged: the address is the user's own.
     account.displayName = about["user"]["displayName"].Str();
     account.emailAddress = about["user"]["emailAddress"].Str();

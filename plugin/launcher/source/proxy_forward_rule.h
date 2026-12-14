@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// When the launcher loads webMAN MOD's proxy as a view of its own, and when it unloads it. While
-// the app's proxy holds idle_plugin's place with webMAN out of its slot, as once webMAN unloaded
-// at its start, leaving its proxy to mount games alone, webMAN's rows reach it too; the app's
-// proxy hands those rows' actions to webMAN's through this view (plugin/proxy), so the view is
-// kept loaded as long as that lasts (proxy_map_forwards).
+/**
+ * @file
+ * When the launcher loads webMAN MOD's proxy as a view of its own, and when it unloads it. While
+ * the app's proxy holds idle_plugin's place with webMAN out of its slot, as once webMAN unloaded
+ * at its start, leaving its proxy to mount games alone, webMAN's rows reach it too; the app's
+ * proxy hands those rows' actions to webMAN's through this view (plugin/proxy), so the view is
+ * kept loaded as long as that lasts (proxy_map_forwards).
+ */
 
 #ifndef PROXY_FORWARD_RULE_H
 #define PROXY_FORWARD_RULE_H

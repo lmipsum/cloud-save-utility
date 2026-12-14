@@ -10,7 +10,7 @@
 #include "csu_plugin_paths.h"
 #include "select_tick.h"
 
-// Often enough that a row's box comes with the row, as the list scrolls.
+/** The tick's interval: often enough that a row's box comes with the row as the list scrolls. */
 #define TICK_MILLISECONDS 100.0f
 
 /** One tick of the flow, in paf's job. */

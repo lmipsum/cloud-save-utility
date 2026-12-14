@@ -16,8 +16,10 @@
 #include "widget_look.h"
 #include "widget_tree.h"
 
-// The ticks a flow waits for its answered dialog's deletion before it ends without it: far
-// longer than the dialog's fade.
+/**
+ * The ticks a flow waits for its answered dialog's deletion before it ends without it: 3 s at the
+ * tick's 100 ms (batch_tick.c), far longer than the dialog's fade.
+ */
 #define FINISH_WAIT_TICKS 30
 
 /** Takes the flow's pages away, ends it, and ends the menu. */
@@ -99,21 +101,40 @@ void batch_question_finish(batch_flow *flow, enum menu_end end)
     flow->finish.end = (uint8_t)end;
 }
 
-/** The widgets on the question's page; 0 without the page. */
-static int32_t dialog_page_widgets(int view)
+/**
+ * The widgets on the page of the last question's dialog: the list page's for a notice there, else
+ * the dialog page's; 0 without the page.
+ */
+static int32_t dialog_page_widgets(const batch_flow *flow)
 {
-    void *page = View_FindWidget(view, CSU_DIALOG_PAGE);
+    void *page =
+        View_FindWidget(flow->view, flow->question.page_notice ? CSU_LIST_PAGE : CSU_DIALOG_PAGE);
     return page != NULL ? widget_child_count(page) : 0;
 }
 
 /**
  * Whether the last question's dialog is gone: a dialog that answered goes by itself after its
- * answer's handler, fading out, and the input comes back to its page then. The page keeps a widget
- * of its own, so the dialog is gone once the page has fewer widgets than while it was there.
+ * answer's handler, fading out, and the input comes back to its page then. The dialog page keeps a
+ * widget of its own, and the list page its thumbnail, made before the first notice on it and only
+ * hidden after: the dialog is gone once its page has fewer widgets than while it was there. A
+ * notice on the list page is gone too once its deletion is told.
  */
 static int dialog_gone(const batch_flow *flow)
 {
-    return dialog_page_widgets(flow->view) < flow->question.page_widgets;
+    return (flow->question.page_notice && flow->question.answered == NULL) ||
+           dialog_page_widgets(flow) < flow->question.page_widgets;
+}
+
+/**
+ * Opens a notice on the list page, beside the save the page shows, as ps3_savedata_plugin opens its
+ * conflict page's message on that page: the page has the input, and its O answers the notice
+ * (batch_question_back).
+ */
+static void *open_page_notice(const batch_flow *flow)
+{
+    View_Activate(flow->view);
+    View_PageActivateByName(flow->view, CSU_LIST_PAGE);
+    return question_dialog_open_on_page(flow->view, CSU_LIST_PAGE, flow->question.text);
 }
 
 /**
@@ -132,12 +153,21 @@ static int open_question(batch_flow *flow)
         flow->overwrite.laid_out = 0;
     }
     // The overwrite question has room for its contents, which its layout puts there.
-    void *dialog =
-        kind == QUESTION_OVERWRITE
-            ? question_dialog_open_with_room(flow->view, question->text, kind, question->answer,
-                                             overwrite_dialog_room(), overwrite_dialog_on_room,
-                                             (void *)(uintptr_t)flow->overwrite.number)
-            : question_dialog_open(flow->view, question->text, kind, question->answer);
+    void *dialog = NULL;
+    if (kind == QUESTION_OVERWRITE)
+    {
+        dialog = question_dialog_open_with_room(flow->view, question->text, kind, question->answer,
+                                                overwrite_dialog_room(), overwrite_dialog_on_room,
+                                                (void *)(uintptr_t)flow->overwrite.number);
+    }
+    else if (kind == QUESTION_PAGE_NOTICE)
+    {
+        dialog = open_page_notice(flow);
+    }
+    else
+    {
+        dialog = question_dialog_open(flow->view, question->text, kind, question->answer);
+    }
     if (dialog == NULL)
     {
         batch_question_finish(flow, MENU_END_CLOSE);
@@ -153,7 +183,8 @@ static int open_question(batch_flow *flow)
     question->refocus_page = NULL;
     question->refocus_widget = NULL;
     question->refocus_list_dialog = 0;
-    question->page_widgets = dialog_page_widgets(flow->view);
+    question->page_notice = kind == QUESTION_PAGE_NOTICE;
+    question->page_widgets = dialog_page_widgets(flow);
     return 1;
 }
 
@@ -221,6 +252,20 @@ void batch_question_refocus_page(batch_flow *flow, const char *page, void *widge
 {
     flow->question.refocus_page = page;
     flow->question.refocus_widget = widget;
+}
+
+void batch_question_back(batch_flow *flow)
+{
+    batch_question *question = &flow->question;
+    if (question->open == NULL || !question->page_notice)
+    {
+        return;
+    }
+    // In a dialog's own order: the answer first, which notes the dialog until it is deleted, then
+    // the fade-out.
+    void *dialog = question->open;
+    question->answer(QUESTION_BACK, NULL);
+    MessageDialog_HideDelete(dialog);
 }
 
 void batch_question_refocus_list_dialog(batch_flow *flow)

@@ -4,7 +4,7 @@
 #include "csu_text.h"
 #include "sdu_queries.h"
 
-// explore_plugin's condition of a group's list, the game's folder name after it (0x253268).
+/** explore_plugin's condition of a group's list, the game's folder name after it (ELF 0x253268). */
 #define GROUP_CONDITION "+Ap+Ps3SaveData:Common.fileName "
 
 const char *upload_query(const destination *source, const char *list_query)

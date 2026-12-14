@@ -66,6 +66,21 @@ const std::vector<std::string> &Sync::NotResigned() const
     return m_notResigned;
 }
 
+std::size_t Sync::UploadCount() const
+{
+    return m_uploaded;
+}
+
+std::size_t Sync::DownloadCount() const
+{
+    return m_downloaded;
+}
+
+std::size_t Sync::FailedCount() const
+{
+    return m_failed;
+}
+
 bool Sync::Lost() const
 {
     return m_archives.Lost();
@@ -169,8 +184,13 @@ void Sync::Transfer(const Plan &plan)
             break;
         }
         const Downloaded result = m_archives.Download(download.name, download.cloud);
-        if (result != Downloaded::Failed)
+        if (result == Downloaded::Failed)
         {
+            ++m_failed;
+        }
+        else
+        {
+            ++m_downloaded;
             progress.Advance(download.cloud.size);
         }
         if (result == Downloaded::DoneNotResigned)
@@ -300,9 +320,11 @@ void Sync::QueueUpload(const LocalSave &save, const std::string &fileId, SavePro
                            {
                                if (!stored.Has("id"))
                                {
+                                   ++m_failed;
                                    return;
                                }
                                debugPrintf("Sync::QueueUpload: %s stored\n", save.name.c_str());
+                               ++m_uploaded;
                                m_state.Record(save.name, SaveBase{stored["id"].Str(),
                                                                   stored["md5Checksum"].Str(),
                                                                   save.fingerprint});

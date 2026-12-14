@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What the app writes and the plugins read, and the other way round, each side's own code on both
-// ends: the app's selection views and rows' index read by the save menu, and the save menu's
-// actions for several saves and the view it keeps read by the app.
+/**
+ * @file
+ * What the app writes and the plugins read, and the other way round, each side's own code on both
+ * ends: the app's selection views and rows' index read by the save menu, and the save menu's
+ * actions for several saves and the view it keeps read by the app.
+ */
 #include "../Check.h"
 #include "ConsoleFiles.h"
 #include "Fakes.h"
@@ -15,12 +18,12 @@
 extern "C"
 {
 #include "app_action.h"
-#include "destination.h"
-#include "list_row_key.h"
-#include "loaded_stamp.h"
-#include "menu_target.h"
 #include "csu_plugin_paths.h"
-#include "row_index.h"
+#include "destination.h"
+#include "launcher_loaded_stamp.h"
+#include "list_file_row_key.h"
+#include "menu_target.h"
+#include "row_index_find.h"
 #include "save_batch.h"
 #include "sdu_menu.h"
 #include "vsh_types.h"
@@ -142,11 +145,11 @@ TEST(EveryRowOfEveryViewIsASaveOfItsOwnEvenAmongRowsAlike)
             std::vector<std::string> shown;
             const auto read = [&](const std::string &url)
             {
-                const int32_t rows = list_row_count(url.c_str());
-                char key[LIST_ROW_KEY_BYTES];
+                const int32_t rows = list_file_row_key_count(url.c_str());
+                char key[LIST_FILE_ROW_KEY_BYTES];
                 for (int32_t at = 0; at < rows; ++at)
                 {
-                    CHECK(list_row_key(url.c_str(), at, key));
+                    CHECK(list_file_row_key(url.c_str(), at, key));
                     const auto row = index.find(key);
                     CHECK(row != index.end());
                     if (row == index.end())
@@ -163,16 +166,16 @@ TEST(EveryRowOfEveryViewIsASaveOfItsOwnEvenAmongRowsAlike)
                         shown.push_back(text.substr(0, 2) == "S	" ? row->second[2] : "folder");
                     }
                 }
-                CHECK(!list_row_key(url.c_str(), rows, key));
+                CHECK(!list_file_row_key(url.c_str(), rows, key));
             };
             const std::string saves = "xmb://localhost" + std::string(kPlace.directory) +
                                       xmbSavesFile + "#csu_saves_view";
             if (group == XmbGroup::ByTitle)
             {
-                char key[LIST_ROW_KEY_BYTES];
-                for (int32_t at = 0; at < list_row_count(saves.c_str()); ++at)
+                char key[LIST_FILE_ROW_KEY_BYTES];
+                for (int32_t at = 0; at < list_file_row_key_count(saves.c_str()); ++at)
                 {
-                    CHECK(list_row_key(saves.c_str(), at, key));
+                    CHECK(list_file_row_key(saves.c_str(), at, key));
                     read(saves + "." + key);
                 }
             }
@@ -248,7 +251,7 @@ TEST(EverySelectionViewTheAppWritesIsTheBatchThePluginReads)
     CHECK_EQUAL(6, views);
     // The plugin reads the texts the app wrote, unescaped, cut as the app cut them.
     CHECK_EQUAL(std::string("Lv 2\nGold"), texts["Second\tslot"]);
-    CHECK_EQUAL(std::string(1024, kBackslash), texts["First"]);
+    CHECK_EQUAL(std::string(1023, kBackslash), texts["First"]);
     CHECK(texts.count("Odd") == 0 && texts.count("Long") == 0);
     CHECK_EQUAL(std::size_t(3), texts.size());
     // The game's batch has the saves an action may take, the one save's batch its one.
@@ -270,12 +273,12 @@ TEST(TheSavesInTheCloudRowIsFoundByItsKeyWithItsFreeSpace)
                                  XmbView{XmbSort::DateNewest, XmbGroup::ByTitle}));
     // The menu's list as the XMB opens it: from the folder row of the app's category entry.
     const std::string menu = "xmb://localhost" CSU_FOLDER_LIST;
-    char key[LIST_ROW_KEY_BYTES];
+    char key[LIST_FILE_ROW_KEY_BYTES];
     bool found = false;
-    for (int32_t at = 0; at < list_row_count(menu.c_str()) && !found; ++at)
+    for (int32_t at = 0; at < list_file_row_key_count(menu.c_str()) && !found; ++at)
     {
         // The index keeps no title of the row: only its key finds it, whatever the XMB shows.
-        char *record = list_row_key(menu.c_str(), at, key)
+        char *record = list_file_row_key(menu.c_str(), at, key)
                            ? row_index_find(kRows, "Stockage en ligne", "11.8 GB / 15 GB", key)
                            : nullptr;
         if (record != nullptr)
@@ -309,9 +312,9 @@ TEST(TheUninstallRowIsTheAppsAloneAndThePluginsOfferNothingOnIt)
         PutLists(files, lists);
         const std::string menu = "xmb://localhost" CSU_FOLDER_LIST;
         // The row is in the menu's list as the XMB opens it, its last.
-        char key[LIST_ROW_KEY_BYTES];
-        const int32_t rows = list_row_count(menu.c_str());
-        CHECK(rows > 0 && list_row_key(menu.c_str(), rows - 1, key) &&
+        char key[LIST_FILE_ROW_KEY_BYTES];
+        const int32_t rows = list_file_row_key_count(menu.c_str());
+        CHECK(rows > 0 && list_file_row_key(menu.c_str(), rows - 1, key) &&
               std::string(key) == "csu_uninstall");
         // The index has no record of it, so the launcher opens no menu, page or upload on it: only
         // its webMAN script acts, leaving the action the app takes.
@@ -381,16 +384,17 @@ TEST(TheHooksTargetIsTheSaveTheSaveMenuCopiesFromItsPlace)
                             TEST_USER_LISTS, record));
     menu_target target;
     CHECK(menu_target_read(&target));
-    CHECK(target.head.kind == ROW_RECORD_LOCAL && target.head.acts);
-    CHECK_EQUAL(std::string(1, ROW_LOCAL_COPY_MULTIPLE),
-                std::string(menu_target_field(&target, ROW_FIELD_LOCAL_ACTION)));
+    CHECK(target.head.kind == ROW_INDEX_RECORD_LOCAL && target.head.acts);
+    CHECK_EQUAL(std::string(1, ROW_INDEX_RECORD_LOCAL_COPY_MULTIPLE),
+                std::string(menu_target_field(&target, ROW_INDEX_RECORD_FIELD_LOCAL_ACTION)));
     CHECK_EQUAL(std::string("BLES00001-A"),
-                std::string(menu_target_field(&target, ROW_FIELD_SAVE_NAME)));
-    CHECK_EQUAL(query, std::string(menu_target_field(&target, ROW_FIELD_LOCAL_QUERY)));
+                std::string(menu_target_field(&target, ROW_INDEX_RECORD_FIELD_SAVE_NAME)));
+    CHECK_EQUAL(query, std::string(menu_target_field(&target, ROW_INDEX_RECORD_FIELD_LOCAL_QUERY)));
     CHECK_EQUAL(std::string("SANDISK 32GB"),
-                std::string(menu_target_field(&target, ROW_FIELD_LOCAL_DEVICE)));
+                std::string(menu_target_field(&target, ROW_INDEX_RECORD_FIELD_LOCAL_DEVICE)));
     destination source{DESTINATION_CLOUD, 0, nullptr};
-    CHECK(destination_of_savedata(menu_target_field(&target, ROW_FIELD_LOCAL_FOLDER), &source) &&
+    CHECK(destination_of_savedata(menu_target_field(&target, ROW_INDEX_RECORD_FIELD_LOCAL_FOLDER),
+                                  &source) &&
           source.kind == DESTINATION_USB && source.number == 0);
     menu_target_free(&target);
     CHECK(files.LeftNothing());
@@ -473,7 +477,7 @@ TEST(TheLaunchersNoteOfItsFileIsTheStampTheAppMakes)
     struct stat found;
     CHECK(stat((files.root + CSU_LAUNCHER_BUNDLED).c_str(), &found) == 0);
 
-    const int noted = loaded_stamp_note();
+    const int noted = launcher_loaded_stamp_note();
 
     CHECK(noted);
     CHECK_EQUAL(LauncherStamp({static_cast<unsigned long long>(found.st_size), found.st_mtime}),

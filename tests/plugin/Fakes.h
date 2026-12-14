@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The console's file calls, the VSH's allocator and its user settings for the plugins' code on the
-// PC, with what a test needs to see: a console path such as /dev_hdd0/... is a file under a folder
-// of the PC's, reads can come in small parts, the allocator counts its blocks and bytes, and the
-// logged-in user is the test's.
+/**
+ * @file
+ * The console's file calls, the VSH's allocator and its user settings for the plugins' code on the
+ * PC, and sysPrxForUser's C functions as the C library's (sys_prx_for_user.h), with what a test
+ * needs to see: a console path such as /dev_hdd0/... is a file under a folder of the PC's, reads
+ * can come in small parts, the allocator counts its blocks and bytes, and the logged-in user is the
+ * test's.
+ */
 
 #ifndef CSU_TEST_FAKES_H
 #define CSU_TEST_FAKES_H
@@ -20,6 +24,12 @@ extern "C"
 
     /** The most bytes a read gives at once; 0 for as many as asked. */
     void fake_fs_set_read_cap(size_t bytes);
+
+    /**
+     * Makes every unlink of a console path that starts with a prefix fail, as a disk that refuses
+     * it; NULL for none.
+     */
+    void fake_fs_fail_unlinks(const char *prefix);
 
     /** Files opened since the program started. */
     int fake_fs_opens(void);

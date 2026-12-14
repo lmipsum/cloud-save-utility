@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// explore_plugin (4.82/4.88) finds its open lists as its command runner does (ELF 0x70a60,
-// 0x4973c, 0x1775c, 0x43848): the current category C is the last of the focused entry's
-// categories (explore_entry.h), the one above it the pointer before; C's open lists are the
-// pointers of its vector *(C+0x3c)..*(C+0x40), the deepest last; a list's stored query Q is
-// *(list+0x20) (0x49214). Q's URL is the text [*(Q+0x0c), *(Q+0x10)), in place at Q+0x30 when
-// short, else on the heap.
+/**
+ * @file
+ * explore_plugin (4.82/4.88) finds its open lists as its command runner does (ELF 0x70a60,
+ * 0x4973c, 0x1775c, 0x43848): the current category C is the last of the focused entry's
+ * categories (explore_entry.h), the one above it the pointer before; C's open lists are the
+ * pointers of its vector *(C+0x3c)..*(C+0x40), the deepest last; a list's stored query Q is
+ * *(list+0x20) (0x49214). Q's URL is the text [*(Q+0x0c), *(Q+0x10)), in place at Q+0x30 when
+ * short, else on the heap.
+ */
 #include "explore_query.h"
 
 #include <stddef.h>
 
 #include "explore_entry.h"
-#include "heap_address.h"
+#include "heap_address_file.h"
 #include "paf.h"
 #include "vsh_memory.h"
 
@@ -65,8 +68,10 @@ uint32_t explore_query_parent_list(void)
 
 /**
  * Where a list's stored query URL is, of any scheme, as traced.
+ * @param list the list's address
  * @param longest the most bytes taken
- * @return 0 when it has none, or a longer one
+ * @param url receives where the URL is
+ * @return 1 when found; 0 when the list has none, or a longer one
  */
 static int stored_url(uint32_t list, uint32_t longest, explore_url *url)
 {
@@ -78,7 +83,7 @@ static int stored_url(uint32_t list, uint32_t longest, explore_url *url)
     const uint32_t begin = memory_word(query + QUERY_URL_BEGIN);
     const uint32_t end = memory_word(query + QUERY_URL_END);
     if (end <= begin || end - begin > longest ||
-        !(begin == query + QUERY_URL_IN_PLACE || heap_range_valid(begin, end - begin)))
+        !(begin == query + QUERY_URL_IN_PLACE || heap_address_file_range_valid(begin, end - begin)))
     {
         return 0;
     }

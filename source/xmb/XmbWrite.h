@@ -16,23 +16,21 @@
 bool WriteXmbLists(LocalStorage &storage, const XmbPlace &place, const XmbLists &lists);
 
 /**
- * Writes a set of the XMB's lists into the user's save, in the order they come, and deletes the
- * files of the last lists these have not (StaleXmbFiles()), in one write of the save, which commits
- * every change staged in the save with them (UserSave::Commit()).
+ * Stages a set of the XMB's lists in the user's save, in the order they come, and the deletes of
+ * the files of the last lists these have not (StaleXmbFiles()), for the run's one commit of the
+ * save (UserSave::Commit()).
  * @param save the logged-in user's save, loaded
  * @param lists the files' content
- * @return false when the save could not be written
  */
-bool WriteUserXmbLists(UserSave &save, const XmbLists &lists);
+void WriteUserXmbLists(UserSave &save, const XmbLists &lists);
 
 /**
- * Deletes every list file of the user's save (IsXmbListFile()), as the user signs out: the folder
- * row opens the signed-out lists from then on (OpenListsInFolder() in app/ListsFolder.h). The write
- * commits every change staged in the save with it (UserSave::Commit()).
+ * Stages the delete of every list file of the user's save (IsXmbListFile()), as the user signs
+ * out: once committed, the folder row opens the signed-out lists (OpenListsInFolder() in
+ * app/ListsFolder.h).
  * @param save the logged-in user's save, loaded
- * @return false when the save could not be written
  */
-bool RemoveUserXmbLists(UserSave &save);
+void RemoveUserXmbLists(UserSave &save);
 
 /**
  * Writes the rows' scripts (XmbScripts()) and deletes every other file of the scripts' folder,

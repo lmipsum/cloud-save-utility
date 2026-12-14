@@ -6,30 +6,25 @@
 /** What came of something the app did, as the user is told it. */
 struct Notice
 {
-    /** The app's own words, which a dialog shows. */
+    /** One short sentence of what happened; or, for a problem, what the user must know. */
     std::string text;
-    /**
-     * The system's words for it, which a notification shows in the system's language: text with
-     * {plugin:label} parts, which the launcher plugin fills in with the system's texts; empty when
-     * the system has none, so the notification shows text.
-     */
-    std::string system;
-    /** Whether something went wrong, which a dialog shows rather than a notification. */
+    /** Whether the user must not miss it, so a dialog shows it rather than a notification. */
     bool problem;
 };
 
-/**
- * A notice of a result, which a notification shows.
- * @param text the app's own words
- * @param system the system's words for it; empty when it has none
- */
-Notice Result(const std::string &text, const std::string &system = std::string());
+/** A notice of a result, which a notification shows once the app has gone. */
+Notice Result(const std::string &text);
 
-/** A notice of a problem, which a dialog shows so it is not missed. */
+/**
+ * A notice the user must not miss, which a dialog shows while the app is in front: something that
+ * went wrong, or a word on saves that did not go as the user may think.
+ */
 Notice Problem(const std::string &text);
 
 /**
- * The line the launcher plugin shows as a notification: the system's words, or else the app's, on
- * one line, as each line of the request is a notification of its own.
+ * The line the launcher plugin shows as a notification: the result after the app's name, so that
+ * the user can tell which app it came from, on one line, as each line of the request is a
+ * notification of its own. The result's first letter is made small, unless the word is in
+ * capitals; a result is not to start with a name, such as "Google", which would lose its capital.
  */
 std::string NotificationLine(const Notice &notice);

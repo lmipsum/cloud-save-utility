@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88): X on a row flips its box (0x20a84), Right gives the panel the
-// focus (0x20458), the panel's buttons push and Left on them returns to the list. Its rows are
-// those of the save's list (batch_flow.h source_query, upload_query.h), the user's saves, a game's
-// group of them or a USB device's, which its row callbacks build (0x206d4) and let go (0x20600):
-// which save a row is, its data names (row_data.h) as it is made. Its Copy Multiple gives a made
-// row its box (0x136f0), the box of a save that cannot be copied when its data says so, and then
-// (0x134a8) stops the row's colour timers 0x100002b and 0x100002c and sets its colour styles 0x51
-// and 0x52 to grey 0.35 for such a save, white otherwise.
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses): X on a row flips its box (0x20a84), Right gives
+ * the panel the focus (0x20458), the panel's buttons push and Left on them returns to the list. Its
+ * rows are those of the save's list (batch_flow.h source_query, upload_query.h), the user's saves,
+ * a game's group of them or a USB device's, which its row callbacks build (0x206d4) and let go
+ * (0x20600): which save a row is, its data names (db_row_data.h) as it is made. Its Copy Multiple
+ * gives a made row its box (0x136f0), the box of a save that cannot be copied when its data says
+ * so, and then (0x134a8) stops the row's colour timers 0x100002b and 0x100002c and sets its colour
+ * styles 0x51 and 0x52 to grey 0.35 for such a save, white otherwise.
+ */
 #include "select_page.h"
 
 #include <stddef.h>
@@ -15,47 +18,56 @@
 #include "batch_menu.h"
 #include "batch_question.h"
 #include "check_box.h"
-#include "explore_command.h"
-#include "list_page.h"
-#include "menu_text.h"
 #include "csu_log.h"
 #include "csu_paths.h"
 #include "csu_plugin_paths.h"
 #include "csu_text.h"
-#include "paf.h"
-#include "local_saves.h"
-#include "row_data.h"
-#include "row_info.h"
-#include "save_query.h"
-#include "savedata_keys.h"
+#include "db_row_data.h"
+#include "explore_command.h"
 #include "flow_images.h"
+#include "list_page.h"
+#include "local_saves.h"
+#include "menu_text.h"
+#include "paf.h"
+#include "save_query.h"
 #include "save_thumbnail.h"
+#include "savedata_keys.h"
+#include "select_row_info.h"
+#include "sys_prx_for_user.h"
 #include "upload_query.h"
+#include "user_lists.h"
 #include "utf8.h"
 #include "widget_look.h"
 #include "xmb_list.h"
-#include "user_lists.h"
 
-// A view's file holds that view alone, which its URI still names.
+/**
+ * Comes before the view in a list's URI: a view's file holds that view alone, which its URI still
+ * names.
+ */
 #define SELECT_URI_VIEW "#"
-// ps3_savedata_plugin's selection list has row focus callbacks (0x21ab8 in, 0x21930 out), with
-// which explore_plugin leaves the focused row's look to it:
-// - the focus goes on to the row's data, through its interface 0x5f4253f120862463 (asked for at
-//   vtable +0x20): +0x24 (1, the row, 0) in, +0x28 (the row) out; that shows the row's texts;
-// - the row is lit: system_plugin's tex_default_text_field_focus in its texture slot 7, style 0x22
-//   of that part at 3, pulsing (BlinkStart, 20 ms) while the list has the input, still (BlinkEnd)
-//   otherwise; out, the texture goes, with BlinkEnd over 200 ms;
-// - the page's own sub-title text shows the row's sub-title, as explore_plugin's no longer does
-//   (row_info.h).
+/**
+ * @name The focused row's look
+ * ps3_savedata_plugin's selection list has row focus callbacks (ELF 0x21ab8 in, 0x21930 out).
+ * With them, explore_plugin leaves the focused row's look to the plugin:
+ * - the focus goes on to the row's data, through its interface 0x5f4253f120862463 (asked for at
+ *   vtable +0x20): +0x24 (1, the row, 0) in, +0x28 (the row) out; that shows the row's texts;
+ * - the row is lit: system_plugin's tex_default_text_field_focus in its texture slot 7, style 0x22
+ *   of that part at 3, pulsing (BlinkStart, 20 ms) while the list has the input, still (BlinkEnd)
+ *   otherwise; out, the texture goes, with BlinkEnd over 200 ms;
+ * - the page's own sub-title text shows the row's sub-title, as explore_plugin's no longer does
+ *   (select_row_info.h).
+ * @{
+ */
 #define ROW_FOCUS_SLOT 7
 #define ROW_FOCUS_STYLE 0x22
 #define ROW_FOCUS_STYLE_VALUE 3
 #define ROW_BLINK_MILLISECONDS 20.0f
 #define ROW_BLINK_END_MILLISECONDS 200.0f
+/** @} */
 #define FOCUS_ROW_COMMAND "focus_segment_index -1 "
-// The rows either side of the focused one that the list may have made (it shows 8 at most).
+/** The rows either side of the focused one that the list may have made (it shows 8 at most). */
 #define SELECT_ROWS_MADE 16
-// Room for a date as the system shows it.
+/** Room for a date as the system shows it. */
 #define DATE_UNITS 64
 #define ROW_COLOUR_TIMER 0x0100002b
 #define ROW_COLOUR_TIMER_TOO 0x0100002c
@@ -63,8 +75,10 @@
 #define ROW_COLOUR_STYLE_TOO 0x52
 #define ROW_DIMMED 0.35f
 
-// The Saved Data Utility's prompts, which the XMB's plugins have none like; the save menu's RCO
-// has a copy under its labels.
+/**
+ * The Saved Data Utility's prompts, which the XMB's plugins have none like; the save menu's RCO
+ * has a copy under its labels.
+ */
 static const menu_label kCopyPrompt = {"msg_copy_savedata_select", 0};
 static const menu_label kDeletePrompt = {"msg_delete_savedata_select", 0};
 
@@ -75,8 +89,9 @@ static const menu_label kDeletePrompt = {"msg_delete_savedata_select", 0};
  */
 static batch_save *save_of_row(const batch_flow *flow, uint32_t row, const void *item)
 {
-    const uint32_t save =
-        flow->kind == BATCH_UPLOAD_SELECTED ? made_rows_save(&flow->made, flow->saves, item) : row;
+    const uint32_t save = flow->kind == BATCH_UPLOAD_SELECTED
+                              ? select_made_rows_save(&flow->made, flow->saves, item)
+                              : row;
     return save < flow->saves->count ? &flow->saves->saves[save] : NULL;
 }
 
@@ -144,19 +159,19 @@ static void on_row_made(void *item_data, void *untraced, void *untraced_too, voi
     batch_flow *flow = batch_flow_open();
     void *heap = flow != NULL ? flow_image_heap(flow->view) : NULL;
     void *pool = flow != NULL ? flow_image_pool(flow) : NULL;
-    if (heap == NULL || pool == NULL || !row_data_build(item_data, item, heap, pool))
+    if (heap == NULL || pool == NULL || !db_row_data_build(item_data, item, heap, pool))
     {
         return;
     }
     const uint32_t index =
-        save_batch_index(flow->saves, row_data_text(item_data, SAVEDATA_KEY_FILE_NAME));
-    batch_save *save = made_rows_note(&flow->made, flow->saves, item, index);
+        save_batch_index(flow->saves, db_row_data_text(item_data, SAVEDATA_KEY_FILE_NAME));
+    batch_save *save = select_made_rows_note(&flow->made, flow->saves, item, index);
     if (save == NULL && index < flow->saves->count)
     {
-        // Not noted: its save is no longer selected (made_rows.h).
+        // Not noted: its save is no longer selected (select_made_rows.h).
         list_page_show_counts(flow->view, flow->saves);
     }
-    if (save != NULL && !save->locked && row_data_cannot_copy(item_data))
+    if (save != NULL && !save->locked && db_row_data_cannot_copy(item_data))
     {
         save->locked = 1;
         if (save->selected)
@@ -181,12 +196,12 @@ static void on_row_made(void *item_data, void *untraced, void *untraced_too, voi
     }
     unsigned short units[DATE_UNITS];
     char date[LOCAL_SAVES_DATE_BYTES];
-    if (row_data_date(item_data, units, DATE_UNITS) &&
+    if (db_row_data_date(item_data, units, DATE_UNITS) &&
         utf8_from_utf16(units, date, sizeof date) > 0)
     {
         local_saves_set_date(flow->saves, index, date);
     }
-    row_data_kilobytes(item_data, &save->kilobytes);
+    db_row_data_kilobytes(item_data, &save->kilobytes);
 }
 
 /** A row of the user's saves goes (ps3_savedata_plugin's 0x20600): its box, then its build. */
@@ -197,13 +212,13 @@ static void on_row_gone(void *untraced, void *untraced_too, void *built, void *i
     batch_flow *flow = batch_flow_open();
     if (flow != NULL)
     {
-        made_rows_forget(&flow->made, item);
+        select_made_rows_forget(&flow->made, item);
     }
     if (item != NULL)
     {
         check_box_remove(item);
     }
-    row_data_release(built, item);
+    db_row_data_release(built, item);
 }
 
 /** The row of a PhXmItem in the selection list; -1 when it is none of the list's made rows. */
@@ -224,8 +239,8 @@ static int32_t row_of_item(const batch_flow *flow, void *item)
 }
 
 /**
- * The save a row that got the focus is, as row_info shows its texts: a save of the user's saves
- * brings its sub-title and detail with its row's data, which are kept for it then.
+ * The save a row that got the focus is, as select_row_info.h shows its texts: a save of the user's
+ * saves brings its sub-title and detail with its row's data, which are kept for it then.
  * @return its place in the batch; -1 when none
  */
 static int32_t focused_save(batch_flow *flow, void *item_data, void *item)
@@ -238,10 +253,10 @@ static int32_t focused_save(batch_flow *flow, void *item_data, void *item)
     }
     if (flow->kind == BATCH_UPLOAD_SELECTED)
     {
-        const char *subtitle = row_data_text(item_data, SAVEDATA_KEY_SUBTITLE);
-        const char *detail = row_data_text(item_data, SAVEDATA_KEY_DETAIL);
-        row_texts_keep(&flow->row_texts, save->name, subtitle != NULL ? subtitle : "",
-                       detail != NULL ? detail : "");
+        const char *subtitle = db_row_data_text(item_data, SAVEDATA_KEY_SUBTITLE);
+        const char *detail = db_row_data_text(item_data, SAVEDATA_KEY_DETAIL);
+        select_row_texts_keep(&flow->row_texts, save->name, subtitle != NULL ? subtitle : "",
+                              detail != NULL ? detail : "");
     }
     return (int32_t)(save - flow->saves->saves);
 }
@@ -252,7 +267,7 @@ static void on_row_focus_in(void *item_data, void *untraced, void *untraced_too,
     (void)untraced;
     (void)untraced_too;
     batch_flow *flow = batch_flow_open();
-    row_data_focus_in(item_data, item);
+    db_row_data_focus_in(item_data, item);
     if (item == NULL)
     {
         return;
@@ -271,7 +286,7 @@ static void on_row_focus_in(void *item_data, void *untraced, void *untraced_too,
     const int32_t save = flow != NULL ? focused_save(flow, item_data, item) : -1;
     if (save >= 0)
     {
-        row_info_focus_in(flow, save);
+        select_row_info_focus_in(flow, save);
     }
 }
 
@@ -288,9 +303,9 @@ static void on_row_focus_out(void *item_data, void *untraced, void *untraced_too
     batch_flow *flow = batch_flow_open();
     if (flow != NULL)
     {
-        row_info_focus_out(flow);
+        select_row_info_focus_out(flow);
     }
-    row_data_focus_out(item_data, item);
+    db_row_data_focus_out(item_data, item);
 }
 /** O on the list. */
 static void on_back(void *item_data, void *user, void *unused)
@@ -325,7 +340,7 @@ static void on_right(void *item_data, void *user, void *unused)
         {
             widget_set_focus(button);
             flow->in_panel = 1;
-            row_info_list_focus(flow);
+            select_row_info_list_focus(flow);
             return;
         }
     }
@@ -335,7 +350,7 @@ static void on_right(void *item_data, void *user, void *unused)
  * Focuses the row of the save the menu was opened on, as the system's page opens on it: it hands
  * explore_plugin "focus_segment_mrid 0 <that row's mrid>" as it opens its list (0x20ee4); the app's
  * rows have no mrid, so the row goes by its place, in the command explore_plugin focuses its own
- * dialogs' first row with (0x173ffc).
+ * dialogs' first row with (explore_plugin ELF 0x173ffc).
  */
 static void focus_start_row(batch_flow *flow)
 {
@@ -371,8 +386,8 @@ static int set_list_address(batch_flow *flow)
     length = csu_text_append(flow->uri, length, sizeof flow->uri, file);
     length = csu_text_append(flow->uri, length, sizeof flow->uri, SELECT_URI_VIEW);
     length = csu_text_append(flow->uri, length, sizeof flow->uri, flow->select_view);
-    const size_t whole = csu_text_length(CSU_XMB_URL_HOST) + file_length +
-                         csu_text_length(SELECT_URI_VIEW) + csu_text_length(flow->select_view);
+    const size_t whole = _sys_strlen(CSU_XMB_URL_HOST) + file_length +
+                         _sys_strlen(SELECT_URI_VIEW) + _sys_strlen(flow->select_view);
     return file_length > 0 && length == whole;
 }
 
@@ -424,6 +439,8 @@ void select_page_resume(batch_flow *flow)
     list_page_show_dialog(flow, 1);
     list_page_show_panel(flow->view, 1);
     list_page_show_counts(flow->view, flow->saves);
+    // A notice before the question may have cleared saves the user has (kept_saves.h).
+    show_boxes(flow);
     select_page_back_to_list(flow);
     // The question's dialog takes the input back to its own page once its answer is handled.
     batch_question_refocus_list_dialog(flow);
@@ -454,7 +471,7 @@ void select_page_back_to_list(batch_flow *flow)
     {
         PhWidget_SetFocus(list, NULL, WIDGET_FOCUS_MODE);
         flow->in_panel = 0;
-        row_info_list_focus(flow);
+        select_row_info_list_focus(flow);
     }
 }
 
@@ -494,7 +511,7 @@ void select_page_end_query(batch_flow *flow)
 void select_page_note_rows(batch_flow *flow, const void *list)
 {
     if (flow->kind == BATCH_UPLOAD_SELECTED &&
-        made_rows_note_list(flow->saves, xmb_list_item_count(list)))
+        select_made_rows_note_list(flow->saves, xmb_list_item_count(list)))
     {
         list_page_show_counts(flow->view, flow->saves);
     }

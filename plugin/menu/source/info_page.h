@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The save menu's full-screen information page, as explore_plugin's Information shows a save:
-// a label and a value a row, over the XMB's wallpaper.
+/**
+ * @file
+ * The save menu's full-screen information page, as explore_plugin's Information shows a save:
+ * a label and a value a row, over the XMB's wallpaper.
+ */
 
 #ifndef CSU_INFO_PAGE_H
 #define CSU_INFO_PAGE_H
@@ -18,8 +21,12 @@ typedef struct
 
 /**
  * Opens the page on the view with its rows, the XMB behind it as the backdrop says, and its list
- * focused; the page's Csu::cbInfoCancel, or a question's answer, closes it.
- * @return 1 when it opened; else nothing is shown
+ * focused; the page's Csu::cbInfoCancel, or a question's answer, closes it. Runs in paf's job.
+ * @param view the save menu's view
+ * @param rows the page's rows; their texts are set before it returns, so they need not last
+ * @param count the rows' count
+ * @param backdrop the XMB's look behind the page
+ * @return 1 when it opened; else 0, and nothing is shown
  */
 int info_page_open(int view, const info_row *rows, int count, enum xmb_backdrop backdrop);
 

@@ -9,17 +9,18 @@
 #include <cstddef>
 #include <cstdint>
 
-// The system modules the calls are in, for sysModuleLoad().
+/** The system module cellUserInfoGetStat() is in, for sysModuleLoad(). */
 const std::uint16_t cellSysmoduleUserInfo = 0x0032;
+/** The system module the cellGame calls are in, for sysModuleLoad(). */
 const std::uint16_t cellSysmoduleGame = 0x003e;
 
 const int cellGameReturnOk = 0;
-// cellGameDataCheck(): the game data is not there yet.
+/** cellGameDataCheck(): the game data is not there yet. */
 const int cellGameReturnNone = 2;
 const unsigned int cellGameGameTypeGameData = 3;
-// The room for a path a call returns.
+/** The room for a path a call returns. */
 const std::size_t cellGamePathMax = 128;
-// The user who is logged in, for cellUserInfoGetStat().
+/** The user who is logged in, for cellUserInfoGetStat(). */
 const unsigned int cellUserIdCurrent = 0;
 
 extern "C"
@@ -49,9 +50,28 @@ extern "C"
         char name[64];
     };
 
+    /**
+     * Starts the use of a game data, which cellGameContentPermit() ends.
+     * @param type cellGameGameTypeGameData
+     * @param dirName the game data's folder name under /dev_hdd0/game
+     * @param size receives the disk's free space and the game data's size
+     * @return cellGameReturnOk, cellGameReturnNone when it is not there yet, or an error
+     */
     int cellGameDataCheck(unsigned int type, const char *dirName, CellGameContentSize *size);
+    /**
+     * Makes the checked game data in a temporary folder, which cellGameContentPermit() moves in
+     * place.
+     * @param tmp_contentInfoPath receives the temporary folder, cellGamePathMax bytes
+     * @param tmp_usrdirPath receives its USRDIR, cellGamePathMax bytes
+     */
     int cellGameCreateGameData(CellGameSetInitParams *init, char *tmp_contentInfoPath,
                                char *tmp_usrdirPath);
+    /**
+     * Ends what cellGameDataCheck() started.
+     * @param contentInfoPath receives the game data's folder, cellGamePathMax bytes
+     * @param usrdirPath receives its USRDIR, cellGamePathMax bytes
+     */
     int cellGameContentPermit(char *contentInfoPath, char *usrdirPath);
+    /** Reads a user's id and name; 0 when it did. */
     int cellUserInfoGetStat(unsigned int id, CellUserInfoUserStat *stat);
 }

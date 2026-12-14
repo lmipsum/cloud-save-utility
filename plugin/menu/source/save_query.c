@@ -1,22 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) asks the system's database for its Select All in a paf Job
-// (0x22a10, worker 0x25508). The database is mms_db's xCB interface, xCB_GetInterface
-// (xCore_GetInterface()) (0x35f50; outside a game; the names as webMAN-MOD's vsh/mms_db.h and
-// vsh/x3.h list them, GPL-3.0), a table of function descriptors, its entries
-// by their byte offsets: +0 connects (&connection, 0x35bfc), +4 disconnects (0x35b38); with the
-// connection first: +0x28, +0x14, +0x8c, +0x38 make a query's sort, its conditions, a record's
-// fields and a result (0x35ff4, 0x34994), which +0x2c, +0x18, +0x90, +0x40 free (0x35d64); +0x1c
-// adds a condition {key, kind, value, 0, 0} (0x247a0), +0x94 a field {key, 0, 0, 0} (0x35154);
-// +0xa4 runs the query ({the device "/dev_hdd0" and 0, conditions, sort, result}, {0, callback,
-// its data, 0, 0}) and returns at once, the callback (0x34db4) getting the result second and its
-// data third, which posts the semaphore the worker waits on (0x34ce0, 0x34d60); +0x64 gives the
-// result's count, which it caps at 2048, and +0x44 each record's id in turn (0x25998); +0xa8 loads
-// a record's fields by its id and +0x9c gives a field's bytes ({0, 0, bytes, length}, 0x36c50).
-// A record's Common.dirPath is the folder its save folder is in, and its Common.fileName the save
-// folder's name (measured).
-// Its conditions for a copy (mode 0, 0x1530c): Common.owner kind 8 (equal to) the user's number
-// as "%08d", Common.dirPath kind 0xa (starting with) the user's savedata folder, and attribute,
-// broken and Common.stat.contentsStatus kind 8 "0", "0" and "1": not protected, not broken, there.
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88; the addresses below are its ELF addresses) asks the system's
+ * database for its Select All in a paf Job (0x22a10, worker 0x25508). The database is mms_db's xCB
+ * interface, xCB_GetInterface(xCore_GetInterface()) (0x35f50; outside a game; the names as
+ * webMAN-MOD's vsh/mms_db.h and vsh/x3.h list them, GPL-3.0). The interface is a table of function
+ * descriptors. Its entries, by their byte offsets:
+ * - +0 connects (&connection, 0x35bfc), +4 disconnects (0x35b38); the other entries take the
+ *   connection first;
+ * - +0x28, +0x14, +0x8c and +0x38 make a query's sort, its conditions, a record's fields and a
+ *   result (0x35ff4, 0x34994), which +0x2c, +0x18, +0x90 and +0x40 free (0x35d64);
+ * - +0x1c adds a condition {key, kind, value, 0, 0} (0x247a0), +0x94 a field {key, 0, 0, 0}
+ *   (0x35154);
+ * - +0xa4 runs the query ({the device "/dev_hdd0" and 0, conditions, sort, result}, {0, callback,
+ *   its data, 0, 0}) and returns at once. The database later calls the callback (0x34db4) with the
+ *   result second and the data third; the plugin's callback posts the semaphore its worker waits
+ *   on (0x34ce0, 0x34d60);
+ * - +0x64 gives the result's count, which the plugin caps at 2048, and +0x44 each record's id in
+ *   turn (0x25998);
+ * - +0xa8 loads a record's fields by its id, and +0x9c gives a field's bytes ({0, 0, bytes,
+ *   length}, 0x36c50).
+ *
+ * A record's Common.dirPath is the folder its save folder is in, and its Common.fileName the save
+ * folder's name (measured).
+ * The plugin's conditions for a copy (mode 0, 0x1530c): Common.owner kind 8 (equal to) the user's
+ * number as "%08d", Common.dirPath kind 0xa (starting with) the user's savedata folder, and
+ * attribute, broken and Common.stat.contentsStatus kind 8 "0", "0" and "1": not protected, not
+ * broken, there.
+ */
 #include "save_query.h"
 
 #include <stddef.h>
@@ -26,18 +37,18 @@
 #include <sys/systime.h>
 #include <sys/thread.h>
 
-#include "db_field.h"
-#include "destination_user.h"
-#include "heap_address.h"
-#include "mms_db.h"
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
 #include "csu_text.h"
+#include "db_field.h"
+#include "destination_user.h"
+#include "heap_address_file.h"
+#include "mms_db.h"
 #include "save_folder_name.h"
 #include "savedata_keys.h"
 #include "vsh_types.h"
 
-// The database's entries, by their byte offsets in its table.
+/** The database's entries, by their byte offsets in its table. */
 enum database_entry
 {
     DB_CONNECT = 0x00,
@@ -59,24 +70,32 @@ enum database_entry
     DB_LOAD_RECORD = 0xa8,
 };
 
+/** @name A condition's kinds: equal to, and starting with. @{ */
 #define KIND_EQUAL 8
 #define KIND_STARTS_WITH 0xa
+/** @} */
 #define DEVICE "/dev_hdd0"
 #define SAVEDATA "/savedata"
+/** A user's number in their home folder's name: "%08d". */
 #define USER_DIGITS 8
 #define PATH_BYTES 64
-// As many records as ps3_savedata_plugin takes (0x25978), as many as its list shows.
+/** As many records as ps3_savedata_plugin takes (ELF 0x25978), as many as its list shows. */
 #define RECORDS_MAX 2048
-// The database answers at once; a query left unanswered this long is given up.
+/** The database answers at once; a query left unanswered this long is given up. */
 #define ANSWER_MICROSECONDS 5000000ULL
 #define WORKER_PRIORITY 1000
 #define WORKER_STACK_BYTES 0x10000
+/** @name The semaphore's attributes: SYS_SYNC_PRIORITY, SYS_SYNC_NOT_PROCESS_SHARED. @{ */
 #define SEMAPHORE_PROTOCOL 2
 #define SEMAPHORE_NOT_SHARED 0x200
-// The module's stop waits this long for a worker, longer than the worker waits for the answer, in
-// steps; a query is told by this word.
+/** @} */
+/**
+ * The module's stop waits this long for a worker, longer than the worker waits for the answer;
+ * it polls in steps of WAIT_STEP_MICROSECONDS.
+ */
 #define STOP_WAIT_MICROSECONDS 6000000u
 #define WAIT_STEP_MICROSECONDS 10000u
+/** Marks a live query ("csuq"), so that an address read back from CSU_QUERY_OPEN is checked. */
 #define QUERY_MARK 0x63737571u
 
 /** The device a query is run on. */
@@ -95,6 +114,7 @@ typedef struct
     void *result;
 } run_request;
 
+/** The callback the database calls once a query ran, on the database's own thread. */
 typedef void (*run_callback)(void *unused, int32_t result, void *data);
 
 /** Who the database calls back once the query ran. */
@@ -112,9 +132,11 @@ typedef struct
  */
 struct save_query
 {
+    /** QUERY_MARK while the query is allocated; 0 once it is let go. */
     uint32_t mark;
-    /** The user's savedata folder, which the saves' folders are in, and their owner's text. */
+    /** The user's savedata folder, which the saves' folders are in. */
     char folder[PATH_BYTES];
+    /** The saves' owner, the user's number as "%08d". */
     char owner[USER_DIGITS + 1];
     device on;
     run_request request;
@@ -126,9 +148,11 @@ struct save_query
     volatile int32_t state;
     /** Whether the database's answer was waited for in vain: the query then stays allocated. */
     volatile int32_t unanswered;
-    /** The callback's: the query's result, and the semaphore it posts. */
+    /** The query's result, as the callback gets it. */
     volatile int32_t answer;
+    /** Posted by the callback. */
     sys_sem_t answered;
+    /** The saves read, on the VSH's heap; NULL for none. */
     queried_save *saves;
     uint32_t count;
 };
@@ -336,7 +360,7 @@ static int read_record(const save_query *query, const database *db, uint64_t id,
     {
         return 0;
     }
-    // The size the system's rows show, when the record has one (row_data.h); else none (0 KB).
+    // The size the system's rows show, when the record has one (db_row_data.h); else none (0 KB).
     save->sized = get(db->connection, db->fields, SAVEDATA_KEY_SIZE, &size) == 0 &&
                   db_field_kilobytes(size.bytes, size.length, &save->kilobytes);
     return 1;
@@ -373,7 +397,7 @@ static int read_records(save_query *query, const database *db)
     return 1;
 }
 
-/** The worker: the query, start to end. */
+/** The worker thread's entry: the query, start to end. */
 static void work(void *data)
 {
     save_query *query = (save_query *)data;
@@ -416,7 +440,7 @@ save_query *save_query_start(int32_t user)
                                   USER_DIGITS);
     csu_text_append(query->folder, length, sizeof query->folder, SAVEDATA);
     // Kept before the worker starts, so that the module never stops under a worker it lost.
-    if (!heap_address_write(CSU_QUERY_OPEN, query))
+    if (!heap_address_file_write(CSU_QUERY_OPEN, query))
     {
         cellFsUnlink(CSU_QUERY_OPEN);
         vsh_delete(query);
@@ -478,7 +502,7 @@ int save_query_end(save_query *query, uint32_t wait_microseconds)
 
 int save_query_end_open(uint32_t wait_microseconds)
 {
-    save_query *query = (save_query *)heap_address_read(CSU_QUERY_OPEN, sizeof(save_query));
+    save_query *query = (save_query *)heap_address_file_read(CSU_QUERY_OPEN, sizeof(save_query));
     if (query == NULL || query->mark != QUERY_MARK)
     {
         cellFsUnlink(CSU_QUERY_OPEN);

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A row's script, as the proxy runs it when webMAN MOD does not: the webMAN commands the app's
-// scripts use (XmbScriptText in source/xmb/XmbScripts.cpp), on the files the app and the launcher
-// agree on, and nothing else.
+/**
+ * @file
+ * A row's script, as the proxy runs it when webMAN MOD does not: the webMAN commands the app's
+ * scripts use (XmbScriptText in source/xmb/XmbScripts.cpp), on the files the app and the launcher
+ * agree on, and nothing else.
+ */
 
 #ifndef XMB_SCRIPT_H
 #define XMB_SCRIPT_H
 
 #include <stddef.h>
 
-/** Where a row's action comes in from the XMB, the same for webMAN's proxy: before the script. */
+/** What a row's action starts with, before its script's path; webMAN's proxy gets the same. */
 #define XMB_SCRIPT_ACTION_PREFIX "/play.ps3"
 
 /** What a script does to the files it names; each returns nonzero when done. */
@@ -32,6 +35,7 @@ const char *xmb_script_path(const char *action);
  * and "log <text>". It stops at the first line it does not know or whose file is not one the app
  * and the launcher agree on, as a script that is not the app's could do anything there.
  * @param script the script's text, NUL-ended
+ * @param files what the commands do to the files
  * @return nonzero when every line was run
  */
 int xmb_script_run(const char *script, const struct xmb_script_files *files);

@@ -5,11 +5,11 @@
 
 #include "info_page.h"
 #include "menu_text.h"
-#include "row_record.h"
+#include "row_index_record.h"
 
-// explore_plugin's Information row for its Online Storage, its free space and size.
+/** explore_plugin's Information row for its Online Storage, its free space and size. */
 static const menu_label kFreeSpaceLabel = {"msg_space", 1};
-// What explore_plugin shows for a value it does not know.
+/** What explore_plugin shows for a value it does not know. */
 static const char kNotKnown[] = "-";
 
 enum menu_end cloud_menu_run(int view, enum menu_action action, const menu_target *target)
@@ -18,14 +18,15 @@ enum menu_end cloud_menu_run(int view, enum menu_action action, const menu_targe
     {
         return MENU_END_CLOSE;
     }
-    const char *free_space = menu_target_field(target, ROW_FIELD_INFO);
+    const char *free_space = menu_target_field(target, ROW_INDEX_RECORD_FIELD_INFO);
     const info_row rows[] = {
         {kFreeSpaceLabel, free_space != NULL && free_space[0] != '\0' ? free_space : kNotKnown,
          NULL},
     };
     // The Saved Data Utility's Online Storage opens explore_plugin's Information with the same XMB
-    // look as any row's (0x3f9bc: its list stack's top list has +0x2c 0, so xmb_plugin's XMB2
-    // entry 7 with 0x200/0x3c0), which puts the row's icon above the texts.
+    // look as any row's, which puts the row's icon above the texts: at explore_plugin's ELF
+    // 0x3f9bc (firmware version not recorded) its list stack's top list has +0x2c 0, so it calls
+    // xmb_plugin's XMB2 entry 7 with 0x200/0x3c0 (xmb_backdrop.c).
     return info_page_open(view, rows, (int)(sizeof rows / sizeof rows[0]), XMB_BACKDROP_INFO)
                ? MENU_END_PAGE_OPEN
                : MENU_END_CLOSE;

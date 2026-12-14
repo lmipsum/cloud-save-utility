@@ -11,9 +11,13 @@
 
 namespace
 {
-// Where CFW and HEN show the flash writable, in the order webMAN MOD's installer tries them.
+// Where CFW and HEN show the flash writable, in the order webMAN MOD's installer tries them
+// (add_mygame() in
+// https://github.com/aldostools/webMAN-MOD/blob/master/_Projects_/updater/source/main.c).
 const char *const kWritableFlashes[] = {"/dev_blind", "/dev_habib", "/dev_rewrite"};
-// sys_fs_mount and sys_fs_unmount, which make the flash writable at /dev_blind and undo it.
+// sys_fs_mount and sys_fs_unmount, which make the flash writable at /dev_blind and undo it, as
+// webMAN MOD calls them (SC_FS_MOUNT, SC_FS_UMOUNT in
+// https://github.com/aldostools/webMAN-MOD/blob/master/include/file/file_devs.h).
 const u64 kSysFsMount = 837;
 const u64 kSysFsUnmount = 838;
 // An action a row's script wrote this long ago did not start the app, so it is not done any more.

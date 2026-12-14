@@ -11,9 +11,10 @@
 
 namespace
 {
-// How long Run() sleeps between turns; it drives curl without poll(), which keeps it simple.
-const unsigned int kTurnMicroseconds = 10000;
+// The longest a turn waits: the user's stop sets a flag, which no socket wakes the wait for.
+const unsigned long long kLongestWaitMicroseconds = 100000;
 const unsigned long long kMicrosecondsPerSecond = 1000000;
+const unsigned long long kMicrosecondsPerMillisecond = 1000;
 
 unsigned long long NowMicroseconds()
 {
@@ -24,8 +25,9 @@ unsigned long long NowMicroseconds()
 }
 } // namespace
 
-AuthorizedQueue::AuthorizedQueue(GoogleDeviceAuth &auth, unsigned int parallel)
-    : m_auth(auth), m_multi(curl_multi_init()), m_slots(parallel)
+AuthorizedQueue::AuthorizedQueue(GoogleDeviceAuth &auth, const HttpClient &http,
+                                 unsigned int parallel)
+    : m_auth(auth), m_http(http), m_multi(curl_multi_init()), m_slots(parallel)
 {
     curl_multi_setopt(m_multi, CURLMOPT_MAX_HOST_CONNECTIONS, static_cast<long>(parallel));
     for (Slot &slot : m_slots)
@@ -75,38 +77,77 @@ void AuthorizedQueue::Run(const Stop &stop)
         {
             return;
         }
-
         int running = 0;
         curl_multi_perform(m_multi, &running);
-        int left = 0;
-        while (CURLMsg *message = curl_multi_info_read(m_multi, &left))
+        FinishDone();
+        WaitForTurn();
+    }
+}
+
+void AuthorizedQueue::FinishDone()
+{
+    int left = 0;
+    while (CURLMsg *message = curl_multi_info_read(m_multi, &left))
+    {
+        if (message->msg != CURLMSG_DONE)
         {
-            if (message->msg != CURLMSG_DONE)
+            continue;
+        }
+        for (Slot &slot : m_slots)
+        {
+            if (slot.busy && slot.curl == message->easy_handle)
             {
-                continue;
-            }
-            for (Slot &slot : m_slots)
-            {
-                if (slot.busy && slot.curl == message->easy_handle)
+                long status = HttpClient::kNoAnswer;
+                if (message->data.result == CURLE_OK)
                 {
-                    long status = HttpClient::kNoAnswer;
-                    if (message->data.result == CURLE_OK)
-                    {
-                        curl_easy_getinfo(slot.curl, CURLINFO_RESPONSE_CODE, &status);
-                    }
-                    else
-                    {
-                        debugPrintf("AuthorizedQueue::Run: request failed: %s\n",
-                                    curl_easy_strerror(message->data.result));
-                        status = HttpClient::FailedStatus(message->data.result);
-                    }
-                    Finish(slot, status);
-                    break;
+                    curl_easy_getinfo(slot.curl, CURLINFO_RESPONSE_CODE, &status);
                 }
+                else
+                {
+                    debugPrintf("AuthorizedQueue::Run: request failed: %s\n",
+                                curl_easy_strerror(message->data.result));
+                    status = HttpClient::FailedStatus(message->data.result);
+                }
+                Finish(slot, status);
+                break;
             }
         }
-        sysUsleep(kTurnMicroseconds);
     }
+}
+
+void AuthorizedQueue::WaitForTurn()
+{
+    const unsigned long long now = NowMicroseconds();
+    const bool slotFree = Running() < m_slots.size();
+    unsigned long long wait = kLongestWaitMicroseconds;
+    for (const Item &item : m_waiting)
+    {
+        if (item.notBefore > now)
+        {
+            wait = std::min(wait, item.notBefore - now);
+        }
+        else if (slotFree)
+        {
+            // A finished request freed a slot for it, or queued it.
+            return;
+        }
+    }
+    if (Running() == 0)
+    {
+        // Only retries wait, and curl has no socket to wait on: 7.64.1's curl_multi_wait() would
+        // return at once.
+        sysUsleep(static_cast<u32>(wait));
+        return;
+    }
+    long curlTimeout = -1;
+    curl_multi_timeout(m_multi, &curlTimeout);
+    if (curlTimeout >= 0)
+    {
+        wait = std::min(wait,
+                        static_cast<unsigned long long>(curlTimeout) * kMicrosecondsPerMillisecond);
+    }
+    int ready = 0;
+    curl_multi_wait(m_multi, NULL, 0, static_cast<int>(wait / kMicrosecondsPerMillisecond), &ready);
 }
 
 void AuthorizedQueue::StartReady()
@@ -125,11 +166,17 @@ void AuthorizedQueue::StartReady()
         {
             Item item = std::move(*next);
             m_waiting.erase(next);
-            if (item.prepared || item.prepare(item.request))
+            const Prepared prepared = item.prepared ? Prepared::Send : item.prepare(item.request);
+            if (prepared == Prepared::Send)
             {
                 item.prepared = true;
                 Start(slot, std::move(item));
                 break;
+            }
+            if (prepared == Prepared::Refused)
+            {
+                // Done may queue more, which the search below then finds.
+                item.done(HttpClient::kLocalError, std::string());
             }
             next = std::find_if(m_waiting.begin(), m_waiting.end(),
                                 [now](const Item &waiting) { return waiting.notBefore <= now; });
@@ -153,7 +200,7 @@ void AuthorizedQueue::Start(Slot &slot, Item &&item)
     const QueuedRequest &request = slot.item.request;
     // A reset clears the options only; the multi handle keeps the open connections for reuse.
     curl_easy_reset(slot.curl);
-    HttpClient::ApplyDefaults(slot.curl, request.url);
+    m_http.ApplyDefaults(slot.curl, request.url);
     curl_easy_setopt(slot.curl, CURLOPT_HTTPHEADER, slot.headers);
     curl_easy_setopt(slot.curl, CURLOPT_POSTFIELDS, request.body.data());
     curl_easy_setopt(slot.curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(request.body.size()));

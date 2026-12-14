@@ -1,4 +1,5 @@
-# The VSH's paf library, which both plugin modules import; the NIDs are the system's.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The VSH's paf library, which the plugin modules import; the NIDs are the system's.
 library: paf
 module: paf
 archive_name: paf

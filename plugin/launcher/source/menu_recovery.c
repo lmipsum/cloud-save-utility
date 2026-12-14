@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Recovery runs on the launcher's thread, not in paf's job as the menu's own work does: it is for a
-// menu that keeps the input, which may be because that job's work for it no longer runs, and work
-// handed to the job would then never run either. paf's job may still have work queued for the
-// view: taking the dialog away may call its answer handler, which is code of the view's module.
-// So the view is not unloaded here; its release is requested, which the launcher takes on its
-// next round, after the closes asked for here.
+/**
+ * @file
+ * Recovery runs on the launcher's thread, not in paf's job as the menu's own work does: it is for a
+ * menu that keeps the input, which may be because that job's work for it no longer runs, and work
+ * handed to the job would then never run either. paf's job may still have work queued for the
+ * view: taking the dialog away may call its answer handler, which is code of the view's module.
+ * So the view is not unloaded here; its release is requested, which the launcher takes on its
+ * next round, after the closes asked for here.
+ */
 #include "menu_recovery.h"
 
 #include <cell/fs/cell_fs_file_api.h>
@@ -13,36 +16,18 @@
 
 #include "batch_flow.h"
 #include "button_hints.h"
+#include "csu_plugin_paths.h"
+#include "dialog_open_file.h"
 #include "explore_menu_look.h"
-#include "heap_address.h"
 #include "menu_release.h"
 #include "option_menu_close.h"
-#include "csu_log.h"
-#include "csu_plugin_paths.h"
-#include "csu_text.h"
 #include "paf.h"
-#include "vshcommon.h"
 #include "xmb_backdrop.h"
 #include "xmb_state.h"
 
-// What is known of a vsh::MessageDialog's size: its vtable word.
-#define MESSAGE_DIALOG_BYTES 4
-
-/** Takes away the dialog the view left open, which CSU_DIALOG_OPEN names. */
-static void hide_dialog(void)
-{
-    void *dialog = heap_address_read(CSU_DIALOG_OPEN, MESSAGE_DIALOG_BYTES);
-    cellFsUnlink(CSU_DIALOG_OPEN);
-    if (dialog != NULL)
-    {
-        MessageDialog_HideDelete(dialog);
-        csu_log_value("dialog taken away", (uint32_t)(uintptr_t)dialog);
-    }
-}
-
 void menu_recover(void)
 {
-    hide_dialog();
+    dialog_open_drop();
     // Before the closes below, whose own hide of the look then finds none to change.
     explore_menu_look_drop();
     // A batch's own dialogs and list go with it; it is freed a whole round later (batch_ended.h).

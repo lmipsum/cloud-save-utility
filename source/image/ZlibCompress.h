@@ -3,5 +3,5 @@
 
 #include <string>
 
-/** Compresses bytes into a zlib stream with zlib itself, as tightly as it can. */
+/** Compresses bytes into a zlib stream with zlib itself, as tightly as it can; empty on failure. */
 std::string ZlibCompress(const std::string &bytes);

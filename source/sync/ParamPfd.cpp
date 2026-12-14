@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/ParamPfd.h"
 
+#include "binary/ByteOrder.h"
+
 #include "console_names.h"
 
 #include <mbedtls/aes.h>
@@ -8,7 +10,14 @@
 
 #include <cctype>
 #include <cstdint>
+#include <string_view>
 
+// The PARAM.PFD format is reverse-engineered; nothing official describes it. The layout follows
+// https://www.psdevwiki.com/ps3/PARAM.PFD. The encryption, the bucket hash and the signatures
+// follow flatz's pfdtool and Apollo Save Tool, which has the keys too:
+// https://github.com/bucanero/pfd_sfo_tools/blob/master/pfdtool/src/pfd.c
+// https://github.com/bucanero/apollo-ps3/blob/master/source/pfd.c
+// https://github.com/bucanero/apollo-ps3/blob/master/source/pfd_util.c
 namespace
 {
 // The layout of a PARAM.PFD; every number in it is big-endian.
@@ -64,31 +73,10 @@ const unsigned char kKeygenKey[] = {0x6B, 0x1A, 0xCE, 0xA2, 0x46, 0xB7, 0x45, 0x
 const unsigned char kSavegameParamSfoKey[] = {0x0C, 0x08, 0x00, 0x0E, 0x09, 0x05, 0x04,
                                               0x04, 0x0D, 0x01, 0x0F, 0x00, 0x04, 0x06,
                                               0x02, 0x02, 0x09, 0x06, 0x0D, 0x03};
-// The disc hash key of games started from the hard disk, which every disc hash is made with.
+// The disc hash key of games started from the hard disk, which every disc hash here is made with.
 const unsigned char kFallbackDiscHashKey[] = {0xD1, 0xC1, 0xE1, 0x0B, 0x9C, 0x54, 0x7E, 0x68,
                                               0x9B, 0x80, 0x5D, 0xCD, 0x97, 0x10, 0xCE, 0x8D};
 const unsigned char kAuthenticationId[] = {0x10, 0x10, 0x00, 0x00, 0x01, 0x00, 0x00, 0x03};
-
-/** The big-endian number of 8 bytes at an offset; the caller checks the bounds. */
-std::uint64_t ReadBigEndian(const std::string &bytes, std::size_t offset)
-{
-    std::uint64_t value = 0;
-    for (std::size_t i = 0; i < 8; ++i)
-    {
-        value = (value << 8) | static_cast<unsigned char>(bytes[offset + i]);
-    }
-    return value;
-}
-
-/** Writes a big-endian number of 8 bytes at an offset; the caller checks the bounds. */
-void WriteBigEndian(std::string &bytes, std::size_t offset, std::uint64_t value)
-{
-    for (std::size_t i = 8; i > 0; --i)
-    {
-        bytes[offset + i - 1] = static_cast<char>(value & 0xff);
-        value >>= 8;
-    }
-}
 
 /** HMAC-SHA1 of data with a key; empty when it cannot be made. */
 std::string Hmac(const void *key, std::size_t keySize, const std::string &data)
@@ -106,6 +94,7 @@ std::string Hmac(const void *key, std::size_t keySize, const std::string &data)
 
 /**
  * Encrypts or decrypts the signature block in place with the syscon manager key.
+ * @param mode MBEDTLS_AES_ENCRYPT or MBEDTLS_AES_DECRYPT
  * @return false when it cannot be done
  */
 bool CryptSignature(std::string &pfd, int mode)
@@ -151,14 +140,14 @@ std::uint64_t Bucket(const std::string &name)
 std::string BucketSignature(const std::string &pfd, const std::string &key, std::uint64_t bucket)
 {
     std::string signedPart;
-    std::uint64_t entry = ReadBigEndian(pfd, kBucketsOffset + bucket * 8);
+    std::uint64_t entry = ReadBigEndian<std::uint64_t>(pfd, kBucketsOffset + bucket * 8);
     // A damaged chain could loop; no chain is longer than the entries there are.
     for (std::uint64_t steps = 0; entry < kReserved && steps < kReserved; ++steps)
     {
         const std::size_t at = kEntriesOffset + entry * kEntrySize;
         signedPart += pfd.substr(at + kEntryName, kEntryNameSize);
         signedPart += pfd.substr(at + kEntrySigned, kEntrySignedSize);
-        entry = ReadBigEndian(pfd, at + kEntryNext);
+        entry = ReadBigEndian<std::uint64_t>(pfd, at + kEntryNext);
     }
     return Hmac(key.data(), key.size(), signedPart);
 }
@@ -224,7 +213,7 @@ bool Sign(std::string &pfd, const std::string &key)
 std::size_t SfoEntry(const std::string &pfd)
 {
     const std::string sfoName = CONSOLE_PARAM_SFO_FILE;
-    std::uint64_t entry = ReadBigEndian(pfd, kBucketsOffset + Bucket(sfoName) * 8);
+    std::uint64_t entry = ReadBigEndian<std::uint64_t>(pfd, kBucketsOffset + Bucket(sfoName) * 8);
     for (std::uint64_t steps = 0; entry < kReserved && steps < kReserved; ++steps)
     {
         const std::size_t at = kEntriesOffset + entry * kEntrySize;
@@ -238,7 +227,7 @@ std::size_t SfoEntry(const std::string &pfd)
         {
             return at;
         }
-        entry = ReadBigEndian(pfd, at + kEntryNext);
+        entry = ReadBigEndian<std::uint64_t>(pfd, at + kEntryNext);
     }
     return 0;
 }
@@ -267,13 +256,14 @@ std::string SfoHashes(const std::string &sfo, const std::string &idps)
 PfdResign ResignPfd(std::string &pfd, const std::string &signedSfo, const std::string &newSfo,
                     const std::string &idps)
 {
-    if (pfd.size() != kPfdSize || pfd.compare(0, sizeof kMagic, kMagic, sizeof kMagic) != 0 ||
-        idps.size() != kIdpsSize || ReadBigEndian(pfd, kCapacityOffset) != kCapacity ||
-        ReadBigEndian(pfd, kReservedOffset) != kReserved)
+    if (pfd.size() != kPfdSize || !pfd.starts_with(std::string_view(kMagic, sizeof kMagic)) ||
+        idps.size() != kIdpsSize ||
+        ReadBigEndian<std::uint64_t>(pfd, kCapacityOffset) != kCapacity ||
+        ReadBigEndian<std::uint64_t>(pfd, kReservedOffset) != kReserved)
     {
         return PfdResign::Damaged;
     }
-    const std::uint64_t version = ReadBigEndian(pfd, kVersionOffset);
+    const std::uint64_t version = ReadBigEndian<std::uint64_t>(pfd, kVersionOffset);
     std::string decrypted = pfd;
     if (version < kOldestVersion || version > kVersionWithKeygen ||
         !CryptSignature(decrypted, MBEDTLS_AES_DECRYPT))
@@ -302,7 +292,8 @@ PfdResign ResignPfd(std::string &pfd, const std::string &signedSfo, const std::s
         return expected.compare(hash * kHashSize, kHashSize, stored, hash * kHashSize, kHashSize) ==
                0;
     };
-    if (expected.empty() || ReadBigEndian(decrypted, entry + kEntryFileSize) != signedSfo.size() ||
+    if (expected.empty() ||
+        ReadBigEndian<std::uint64_t>(decrypted, entry + kEntryFileSize) != signedSfo.size() ||
         !same(kFileHash) || !same(kAuthenticationHash))
     {
         return PfdResign::Damaged;
@@ -313,7 +304,7 @@ PfdResign ResignPfd(std::string &pfd, const std::string &signedSfo, const std::s
         return PfdResign::Damaged;
     }
     decrypted.replace(entry + kEntryHashes, hashes.size(), hashes);
-    WriteBigEndian(decrypted, entry + kEntryFileSize, newSfo.size());
+    WriteBigEndian<std::uint64_t>(decrypted, entry + kEntryFileSize, newSfo.size());
     if (!Sign(decrypted, key) || !CryptSignature(decrypted, MBEDTLS_AES_ENCRYPT))
     {
         return PfdResign::Damaged;

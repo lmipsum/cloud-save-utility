@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What the launcher's thread does about the info panel's timer as it tears down (row_panel.h): the
-// timer stops itself at its next call, unless its page went or was made anew.
+/**
+ * @file
+ * What the launcher's thread does about the info panel's timer as it tears down (xmb_row_panel.h):
+ * the timer stops itself at its next call, unless its page went or was made anew.
+ */
 
 #ifndef CSU_PANEL_STOP_RULE_H
 #define CSU_PANEL_STOP_RULE_H
@@ -17,7 +20,7 @@ enum panel_stop
 };
 
 /**
- * One look at the info panel's timer (row_panel.h).
+ * One look at the info panel's timer (xmb_row_panel.h).
  * @param same_page whether xmb_plugin's page is the one the timer was armed on
  * @param timer_armed whether that page has the timer
  * @param stopped whether the timer's last call ran

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Decodes BC3 as Microsoft's Block Compression (Direct3D 10) describes it:
+// https://learn.microsoft.com/en-us/windows/win32/direct3d10/d3d10-graphics-programming-guide-resources-block-compression
 
 #include "dxt5.h"
 

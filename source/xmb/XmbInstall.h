@@ -30,11 +30,12 @@ bool InstallXmbFolder(LocalStorage &storage, const XmbPlace &place);
 bool UninstallXmbFolder(LocalStorage &storage);
 
 /**
- * Takes the action a row of the XMB left for the app, so it is done once. An action left long ago,
- * when a row's script wrote it but the app did not start, is dropped rather than done on a later
- * start.
+ * Takes the action a row of the XMB left for the app, so it is done once: the action file is
+ * deleted once read. An action left long ago, when a row's script wrote it but the app did not
+ * start, is dropped rather than done on a later start.
  * @param storage the console's hard disk
  * @param place where the action file is
- * @return the action; empty when the app was started otherwise
+ * @return the action, without its line end; empty when no row left one, as when the app was
+ *         started otherwise, or the action is over ten minutes old
  */
 std::string TakeXmbAction(LocalStorage &storage, const XmbPlace &place);

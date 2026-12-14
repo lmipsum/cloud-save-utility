@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) shows a conflict over its selection page, whose thumbnail and
-// texts show the save: the message in a vsh::MessageDialog without buttons, type 0x11 and icon 0xb
-// (its 0x12750), and the page's buttons, each placed by its index (0x13b98: style 0x12 set to 1,
-// part 1's style 0x31 cleared, the position (0x10000, 0x680000, 0) moved down a row per index).
-// For a refusal it hides "Overwrite and Save" and labels "Do Not Save" with the system's "OK"
-// (0x12394); else its message names where the save goes (msg_same_savedata_with_username,
-// 0x12640): for a copy to the cloud, ours is CLOUD_STORAGE_NAME. Each time it shows a save
-// (0x12024) it fades the buttons' column in over 200 ms (paf's FadeIn), focuses Do Not Save (OK),
-// and shows "Apply to All" unless this is the copy's last selected save or only one save conflicts
-// (0x12208, show_apply_to_all); Down moves to the box only while it shows (0x180a4), Up to
-// "Overwrite and Save" only while it shows (0x181d0).
-// Its "Apply to All" box is check_box_add_to_button's; the buttons glow while focused. The flow's
-// tick places the column once its labels are measured (conflict_tick.h).
-// "Overwrite and Save" (0x18304) hides the buttons' column and takes the save's thumbnail and texts
-// away (0x234a0), labels O's hint Back and asks whether to overwrite (overwrite_dialog.h); its
-// message stays under the question. On No or O (0x18bdc) it shows the page for the save again
-// (0x12024), the thumbnail and texts made anew (0x1275c, 0x127a0).
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) shows a conflict over its selection page, whose
+ * thumbnail and
+ * texts show the save: the message in a vsh::MessageDialog without buttons, type 0x11 and icon 0xb
+ * (its 0x12750), and the page's buttons, each placed by its index (0x13b98: style 0x12 set to 1,
+ * part 1's style 0x31 cleared, the position (0x10000, 0x680000, 0) moved down a row per index).
+ * For a refusal it hides "Overwrite and Save" and labels "Do Not Save" with the system's "OK"
+ * (0x12394); else its message names where the save goes (msg_same_savedata_with_username,
+ * 0x12640): for a copy to the cloud, ours is CLOUD_STORAGE_NAME. Each time it shows a save
+ * (0x12024) it fades the buttons' column in over 200 ms (paf's FadeIn), focuses Do Not Save (OK),
+ * and shows "Apply to All" unless this is the copy's last selected save or only one save conflicts
+ * (0x12208, show_apply_to_all); Down moves to the box only while it shows (0x180a4), Up to
+ * "Overwrite and Save" only while it shows (0x181d0).
+ * Its "Apply to All" box is check_box_add_to_button's; the buttons glow while focused. The flow's
+ * tick places the column once its labels are measured (conflict_tick.h).
+ * "Overwrite and Save" (0x18304) hides the buttons' column and takes the save's thumbnail and texts
+ * away (0x234a0), labels O's hint Back and asks whether to overwrite (overwrite_dialog.h); its
+ * message stays under the question. On No or O (0x18bdc) it shows the page for the save again
+ * (0x12024), the thumbnail and texts made anew (0x1275c, 0x127a0).
+ */
 #include "conflict_page.h"
 
 #include <stddef.h>
@@ -39,29 +43,41 @@
 #include "widget_look.h"
 #include "widget_text.h"
 
-// The buttons' rows: Overwrite and Save, Do Not Save (OK for a refusal), Apply to All.
+/** @name The buttons' rows: Overwrite and Save, Do Not Save (OK for a refusal), Apply to All @{ */
 #define OVERWRITE_ROW 0
 #define OK_ROW 1
 #define APPLY_ROW 2
+/** @} */
+/** A button's label: its text part. */
 #define TEXT_PART 0
-// The mode ps3_savedata_plugin moves the focus up or down to a shown button with.
+/** The mode ps3_savedata_plugin moves the focus up or down to a shown button with. */
 #define FOCUS_MOVE_MODE 1
+/** A focus glow that comes and goes with the system's animation. */
 #define GLOW_ANIMATED 1
-#define MESSAGE_TYPE 0x11
-#define MESSAGE_ICON 0xb
+/** @name The message's dialog as ps3_savedata_plugin opens it (see above) @{ */
 #define MESSAGE_LAST 0x64
+/** @} */
+/** Room for the message's text, UTF-16 units. */
 #define MESSAGE_UNITS 256
-// ps3_savedata_plugin opens the message with an offset (its 0x126d8): layout word 0x1c0000
-// counted -4 times, which the dialog adds under its text when it is above 0 (vsh.self 0x389dc4,
-// 0x386e94), lifting the text by half of it.
+/**
+ * @name The message's offset
+ * ps3_savedata_plugin opens the message with an offset (its 0x126d8): the layout word 0x1c0000
+ * counted -4 times. When that offset is above 0, the dialog adds it under its text, which lifts the
+ * text by half of it (vsh.self 0x389dc4, 0x386e94: run-time addresses, as vsh.self is not
+ * relocated; firmware version not recorded).
+ * @{
+ */
 #define MESSAGE_OFFSET_WORD 0x1c0000u
 #define MESSAGE_OFFSET_COUNT (-4.0f)
+/** @} */
+/** @name A button's style and place, as ps3_savedata_plugin sets them (see above) @{ */
 #define BUTTON_STYLE 0x12
 #define BUTTON_STYLE_VALUE 1
 #define BUTTON_PART 1
 #define BUTTON_PART_STYLE 0x31
 #define BUTTON_X_METRIC 0x10000
 #define BUTTON_Y_METRIC 0x680000
+/** @} */
 
 static const menu_label kRefusal = {"msg_error_same_savedata_cannot_copy", 0};
 static const menu_label kSameName = {"msg_same_savedata_with_username", 0};
@@ -111,9 +127,9 @@ static void *open_message(const batch_flow *flow)
         return NULL;
     }
     const vsh_wstring string = question_dialog_text(units);
-    return MessageDialog_OpenAt(page, &string, MESSAGE_TYPE, NULL, MESSAGE_ICON, 0, NULL,
-                                layout_word(MESSAGE_OFFSET_WORD, MESSAGE_OFFSET_COUNT), NULL,
-                                MESSAGE_LAST);
+    return MessageDialog_OpenAt(
+        page, &string, QUESTION_PAGE_MESSAGE_TYPE, NULL, QUESTION_PAGE_MESSAGE_ICON, 0, NULL,
+        layout_word(MESSAGE_OFFSET_WORD, MESSAGE_OFFSET_COUNT), NULL, MESSAGE_LAST);
 }
 
 /** Sets a button's label, when it has one. */

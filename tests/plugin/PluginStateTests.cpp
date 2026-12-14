@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The plugins' pure units on the PC: what they keep between their rounds and modules, the text
-// helpers, the menus and rows they offer, what they read of saves, and the decisions and layouts
-// they make without the VSH.
+/**
+ * @file
+ * The plugins' pure units on the PC: what they keep between their rounds and modules, the text
+ * helpers, the menus and rows they offer, what they read of saves, and the decisions and layouts
+ * they make without the VSH.
+ */
 #include "../Check.h"
 #include "ConsoleFiles.h"
 #include "Fakes.h"
@@ -10,31 +13,32 @@ extern "C"
 {
 #include "batch_ended.h"
 #include "csu_file.h"
+#include "csu_plugin_paths.h"
+#include "csu_text.h"
 #include "current_lists_rule.h"
 #include "destination.h"
 #include "focus_settle.h"
 #include "game_front_rule.h"
 #include "group_icon.h"
-#include "heap_address.h"
+#include "heap_address_file.h"
 #include "list_files.h"
 #include "local_saves.h"
 #include "menu_rows.h"
 #include "menu_target.h"
-#include "csu_plugin_paths.h"
-#include "csu_text.h"
 #include "overwrite_layout.h"
-#include "row_index.h"
-#include "row_texts.h"
+#include "row_index_find.h"
 #include "save_batch.h"
-#include "sfo.h"
-#include "sdu_queries.h"
 #include "sdu_menu.h"
+#include "sdu_queries.h"
+#include "select_row_texts.h"
+#include "sfo.h"
 #include "upload_query.h"
 #include "user_lists.h"
 #include "utf8.h"
 #include "vsh_types.h"
 }
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -95,26 +99,39 @@ TEST(HeapAddressIsKeptWithItsMarkAndTakenOnlyOnTheHeap)
 {
     const ConsoleFiles files;
     const char path[] = "/dev_hdd0/tmp/address";
-    CHECK(heap_address_write(path, HeapAddress(0x2abc0010)));
+    CHECK(heap_address_file_write(path, HeapAddress(0x2abc0010)));
     CHECK_EQUAL(std::string("csut2abc0010"), files.Get(path));
-    CHECK(heap_address_read(path, 16) == HeapAddress(0x2abc0010));
+    CHECK(heap_address_file_read(path, 16) == HeapAddress(0x2abc0010));
     // Not aligned, not on the heap, no room for the object's size, not marked, cut short.
     files.Put(path, "csut2abc0012");
-    CHECK(heap_address_read(path, 16) == nullptr);
+    CHECK(heap_address_file_read(path, 16) == nullptr);
     files.Put(path, "csut10000000");
-    CHECK(heap_address_read(path, 16) == nullptr);
+    CHECK(heap_address_file_read(path, 16) == nullptr);
     files.Put(path, "csut2ffffff0");
-    CHECK(heap_address_read(path, 0x20) == nullptr);
-    CHECK(heap_address_read(path, 8) == HeapAddress(0x2ffffff0));
+    CHECK(heap_address_file_read(path, 0x20) == nullptr);
+    CHECK(heap_address_file_read(path, 8) == HeapAddress(0x2ffffff0));
     files.Put(path, "abcd2abc0010");
-    CHECK(heap_address_read(path, 16) == nullptr);
+    CHECK(heap_address_file_read(path, 16) == nullptr);
     files.Put(path, "csut2abc00");
-    CHECK(heap_address_read(path, 16) == nullptr);
+    CHECK(heap_address_file_read(path, 16) == nullptr);
     files.Put(path, "csut2abc001g");
-    CHECK(heap_address_read(path, 16) == nullptr);
-    CHECK(heap_address_read("/dev_hdd0/tmp/missing", 16) == nullptr);
-    CHECK(heap_range_valid(0x20000000, 0x10) && !heap_range_valid(0x1ffffff0, 0x10) &&
-          !heap_range_valid(0x2ffffff0, 0x10));
+    CHECK(heap_address_file_read(path, 16) == nullptr);
+    CHECK(heap_address_file_read("/dev_hdd0/tmp/missing", 16) == nullptr);
+    CHECK(heap_address_file_range_valid(0x20000000, 0x10) &&
+          !heap_address_file_range_valid(0x1ffffff0, 0x10) &&
+          !heap_address_file_range_valid(0x2ffffff0, 0x10));
+}
+
+TEST(ATextOfALengthEqualsOnlyTheWholeOfAnother)
+{
+    // Only the length's bytes are read: what follows them is no part of the text.
+    const char text[] = "releasex";
+    CHECK(csu_text_equals_n(text, 7, "release"));
+    CHECK(!csu_text_equals_n(text, 8, "release"));
+    CHECK(!csu_text_equals_n(text, 6, "release"));
+    CHECK(!csu_text_equals_n(text, 7, "relearn"));
+    CHECK(csu_text_equals_n(text, 0, ""));
+    CHECK(!csu_text_equals_n(text, 0, "r"));
 }
 
 TEST(DecimalNumbersAreWrittenWholeOrNotAtAll)
@@ -142,42 +159,6 @@ TEST(ATextHasAnotherAnywhereInItWhole)
     CHECK(!csu_text_contains("abcdef", "efg") && !csu_text_contains("abc", "abcd") &&
           !csu_text_contains("abcdef", "acd") && !csu_text_contains("", "a"));
     CHECK(csu_text_contains("abc", "") && csu_text_contains("", ""));
-}
-
-TEST(ATextStartsWithAnotherWholeAndTellsItsLength)
-{
-    std::size_t length = 99;
-    CHECK(csu_text_starts_with("abcdef", "abc", &length) && length == 3);
-    CHECK(csu_text_starts_with("abc", "", &length) && length == 0);
-    CHECK(!csu_text_starts_with("abc", "abcd", &length) &&
-          !csu_text_starts_with("abc", "abd", &length));
-}
-
-TEST(TextsAreOrderedByTheirFirstDifferentByteAsUnsigned)
-{
-    const int before = csu_text_order("abc", "abd");
-    const int shorter = csu_text_order("ab", "abc");
-    const int beyondAscii = csu_text_order("\xc3\xa9", "z");
-
-    CHECK(before < 0 && shorter < 0 && beyondAscii > 0);
-    CHECK_EQUAL(0, csu_text_order("abc", "abc"));
-}
-
-TEST(TextsAreEqualOnlyWhole)
-{
-    CHECK(csu_text_equals("abc", "abc") && csu_text_equals("", ""));
-    CHECK(!csu_text_equals("abc", "ab") && !csu_text_equals("ab", "abc") &&
-          !csu_text_equals("abc", "abd"));
-}
-
-TEST(ATextOfALengthEqualsAnotherOnlyWhenTheOtherEndsThere)
-{
-    // The first text goes on past its length, as a part of a longer one does.
-    const char text[] = "stem.xml";
-
-    CHECK(csu_text_equals_n(text, 4, "stem") && csu_text_equals_n(text, 0, ""));
-    CHECK(!csu_text_equals_n(text, 4, "stem.") && !csu_text_equals_n(text, 3, "stem") &&
-          !csu_text_equals_n(text, 4, "stex"));
 }
 
 TEST(ATextIsFoundWhereItFirstStarts)
@@ -257,6 +238,31 @@ TEST(Utf8AppendedFromUtf16GoesOnFromTheTextsEndAndNeedsNoNul)
 
     CHECK_EQUAL(3u, length);
     CHECK_EQUAL(std::string("abc"), std::string(text));
+}
+
+TEST(Utf8FitCutsBeforeACharacterThatDoesNotFitWhole)
+{
+    // "a", then U+00E9 in two bytes: with room for two bytes and the NUL, only "a" fits whole.
+    const char text[] = "a\xC3\xA9";
+
+    CHECK_EQUAL(3u, utf8_fit(text, 3, 4));
+    CHECK_EQUAL(1u, utf8_fit(text, 3, 3));
+    CHECK_EQUAL(1u, utf8_fit(text, 3, 2));
+    CHECK_EQUAL(0u, utf8_fit(text, 3, 1));
+}
+
+TEST(Utf8FitLeavesOutLongerCharactersCutShortAndBytesOfNone)
+{
+    // U+20AC in three bytes and U+1F600 in four, each cut by the room or by the text's end.
+    const char euro[] = "a\xE2\x82\xAC";
+    const char face[] = "a\xF0\x9F\x98\x80";
+
+    CHECK_EQUAL(4u, utf8_fit(euro, 4, 5));
+    CHECK_EQUAL(1u, utf8_fit(euro, 4, 4));
+    CHECK_EQUAL(1u, utf8_fit(euro, 3, 8));
+    CHECK_EQUAL(5u, utf8_fit(face, 5, 6));
+    CHECK_EQUAL(1u, utf8_fit(face, 5, 5));
+    CHECK_EQUAL(0u, utf8_fit("\x82\xAC", 2, 8));
 }
 
 TEST(Utf16LengthCountsTheUnitsBeforeTheNul)
@@ -388,6 +394,103 @@ TEST(EndedFlowIsFreedOnlyARoundAfterItsFileWasFirstSeen)
     CHECK(files.LeftNothing());
 }
 
+TEST(ARoundsListingTakesOnlySeenAndEndedFilesWhosePathFitsInTheFoldersOrder)
+{
+    batch_ended_listing listing;
+    batch_ended_listing_clear(&listing);
+    CHECK(batch_ended_listing_note(&listing, "batch_ended_2abc0010"));
+    CHECK(batch_ended_listing_note(&listing, "batch_seen_2abc0020"));
+    CHECK(batch_ended_listing_note(&listing, "batch_ended_2abc0030"));
+    // Being written, another file, a name whose path would not fit.
+    CHECK(!batch_ended_listing_note(&listing, "batch_writing_2abc0040"));
+    CHECK(!batch_ended_listing_note(&listing, "launch"));
+    const std::string tooLong = "batch_ended_" + std::string(BATCH_ENDED_NAME_BYTES, '0');
+    CHECK(!batch_ended_listing_note(&listing, tooLong.c_str()));
+    // The longest name that fits, with the folder, in a path of BATCH_ENDED_PATH_BYTES.
+    const std::string longest = "batch_seen_" + std::string(BATCH_ENDED_NAME_BYTES - 12, '0');
+    CHECK_EQUAL(std::size_t(BATCH_ENDED_PATH_BYTES - 1), longest.size() + sizeof CSU_TMP_DIR - 1);
+    CHECK(batch_ended_listing_note(&listing, longest.c_str()));
+    CHECK_EQUAL(2, int(listing.seen.count));
+    CHECK_EQUAL(2, int(listing.ended.count));
+    CHECK_EQUAL(std::string("batch_ended_2abc0010"), std::string(listing.ended.names[0]));
+    CHECK_EQUAL(std::string("batch_ended_2abc0030"), std::string(listing.ended.names[1]));
+    CHECK_EQUAL(std::string("batch_seen_2abc0020"), std::string(listing.seen.names[0]));
+    CHECK_EQUAL(longest, std::string(listing.seen.names[1]));
+    CHECK(!listing.seen.left_out && !listing.ended.left_out);
+    // Beyond the list's room a name is left out, and the list says so.
+    for (int i = 0; i < BATCH_ENDED_LISTED_MAX; ++i)
+    {
+        CHECK(batch_ended_listing_note(&listing, "batch_ended_2abc0050"));
+    }
+    CHECK_EQUAL(BATCH_ENDED_LISTED_MAX, int(listing.ended.count));
+    CHECK(listing.ended.left_out && !listing.seen.left_out);
+}
+
+TEST(EndedFlowsBeyondTheListsRoomAreFreedAsFromTwoWholePasses)
+{
+    const ConsoleFiles files;
+    const int flows = BATCH_ENDED_LISTED_MAX + 2;
+    for (int i = 0; i < flows; ++i)
+    {
+        CHECK(batch_ended_hand_over(HeapAddress(0x2abc0010 + 0x10 * std::uint32_t(i))));
+    }
+    // Each round passes over the folder once, and over a stem again only for what its list left
+    // out: every flow is marked in the first round and freed in the second.
+    CHECK(Round().empty());
+    for (int i = 0; i < flows; ++i)
+    {
+        char seen[BATCH_ENDED_PATH_BYTES];
+        CHECK(batch_ended_path(BATCH_ENDED_SEEN_STEM,
+                               HeapAddress(0x2abc0010 + 0x10 * std::uint32_t(i)), seen,
+                               sizeof seen) > 0);
+        CHECK(files.Has(seen));
+    }
+    CHECK_EQUAL(std::size_t(flows), Round().size());
+    CHECK(Round().empty());
+    CHECK(files.LeftNothing());
+}
+
+TEST(AnEndedFlowWhoseFileStaysIsFreedOnceItGoes)
+{
+    const ConsoleFiles files;
+    const int flows = BATCH_ENDED_LISTED_MAX + 2;
+    for (int i = 0; i < flows; ++i)
+    {
+        CHECK(batch_ended_hand_over(HeapAddress(0x2abc0010 + 0x10 * std::uint32_t(i))));
+    }
+    CHECK(Round().empty());
+    // The listed files stay, so the pass over the folder for those the list left out finds them
+    // too: none is freed while its file is there, and none twice.
+    fake_fs_fail_unlinks("/dev_hdd0/tmp/csu/" BATCH_ENDED_SEEN_STEM);
+    CHECK(Round().empty());
+    fake_fs_fail_unlinks(NULL);
+    std::vector<std::uint32_t> freed = Round();
+    std::sort(freed.begin(), freed.end());
+    CHECK_EQUAL(std::size_t(flows), freed.size());
+    CHECK(std::adjacent_find(freed.begin(), freed.end()) == freed.end());
+    CHECK(files.LeftNothing());
+}
+
+TEST(AListedRoundFreesWhatTheLookFoundAndMarksOnlyWhatEndedBeforeIt)
+{
+    const ConsoleFiles files;
+    CHECK(batch_ended_hand_over(HeapAddress(0x2abc0010)));
+    CHECK(Round().empty());
+    // The look at the folder, then a flow that ends after it: the round frees and marks only
+    // what the look found; the next round marks the later one.
+    batch_ended_listing listing;
+    batch_ended_listing_clear(&listing);
+    CHECK(batch_ended_listing_note(&listing, "batch_seen_2abc0010"));
+    CHECK(batch_ended_hand_over(HeapAddress(0x2abc0020)));
+    Freed().clear();
+    batch_ended_round_listed(&listing, 64, RecordFree);
+    CHECK(Freed() == std::vector<std::uint32_t>{0x2abc0010});
+    CHECK(files.Has("/dev_hdd0/tmp/csu/batch_ended_2abc0020"));
+    CHECK(Round().empty());
+    CHECK(Round() == std::vector<std::uint32_t>{0x2abc0020});
+    CHECK(files.LeftNothing());
+}
+
 TEST(ThePluginsFilesAreInTheAppsOwnTmpFolder)
 {
     const std::string folder = "/dev_hdd0/tmp/csu/";
@@ -429,7 +532,7 @@ TEST(WithoutTheTmpFolderAPluginsWriteFailsAsAnyOther)
     std::filesystem::remove_all(files.root + kTmp);
     CHECK(!csu_write_file(CSU_MENU_TARGET, "row"));
     CHECK(!csu_append_line(CSU_REGISTER_REQUEST, "save"));
-    CHECK(!heap_address_write(CSU_LAUNCHER_STATE, HeapAddress(0x2abc0010)));
+    CHECK(!heap_address_file_write(CSU_LAUNCHER_STATE, HeapAddress(0x2abc0010)));
     CHECK(!batch_ended_hand_over(HeapAddress(0x2abc0010)));
     CHECK(csu_remove_file(CSU_MENU_TARGET));
     CHECK(!csu_file_exists(CSU_TMP_ROOT));
@@ -533,29 +636,29 @@ TEST(FocusedSavesTextsAreReadOnceUntilAnotherSaveIsFocused)
     const ConsoleFiles files;
     files.Put(kRows,
               Record("S", "BLES00001-A", "BLES00001") + Record("S", "BLES00001-B", "BLES00001"));
-    row_texts *kept = nullptr;
+    select_row_texts *kept = nullptr;
     const auto reads = [](const std::function<void()> &focus)
     {
         const int before = fake_fs_opens();
         focus();
         return fake_fs_opens() - before;
     };
-    const row_texts *texts = nullptr;
-    CHECK_EQUAL(1, reads([&] { texts = row_texts_of(&kept, "BLES00001-A"); }));
+    const select_row_texts *texts = nullptr;
+    CHECK_EQUAL(1, reads([&] { texts = select_row_texts_of(&kept, "BLES00001-A"); }));
     CHECK(texts != nullptr && std::string(texts->subtitle) == "Sub" &&
           std::string(texts->detail) == "Detail" && std::string(texts->name) == "BLES00001-A");
     // The focus back on the same row, as after the panel, a question or the chooser: no read.
-    CHECK_EQUAL(0, reads([&] { texts = row_texts_of(&kept, "BLES00001-A"); }));
-    CHECK_EQUAL(0, reads([&] { texts = row_texts_of(&kept, "BLES00001-A"); }));
+    CHECK_EQUAL(0, reads([&] { texts = select_row_texts_of(&kept, "BLES00001-A"); }));
+    CHECK_EQUAL(0, reads([&] { texts = select_row_texts_of(&kept, "BLES00001-A"); }));
     // Another row reads, and only its texts are kept.
-    CHECK_EQUAL(1, reads([&] { texts = row_texts_of(&kept, "BLES00001-B"); }));
+    CHECK_EQUAL(1, reads([&] { texts = select_row_texts_of(&kept, "BLES00001-B"); }));
     CHECK(texts != nullptr && std::string(texts->name) == "BLES00001-B");
     CHECK_EQUAL(1, fake_heap_blocks());
-    CHECK_EQUAL(1, reads([&] { texts = row_texts_of(&kept, "BLES00001-A"); }));
+    CHECK_EQUAL(1, reads([&] { texts = select_row_texts_of(&kept, "BLES00001-A"); }));
     // A save the index lacks: nothing shown, the kept texts stay.
-    CHECK_EQUAL(1, reads([&] { texts = row_texts_of(&kept, "BLES00001-C"); }));
+    CHECK_EQUAL(1, reads([&] { texts = select_row_texts_of(&kept, "BLES00001-C"); }));
     CHECK(texts == nullptr && kept != nullptr && std::string(kept->name) == "BLES00001-A");
-    row_texts_free(&kept);
+    select_row_texts_free(&kept);
     CHECK(kept == nullptr);
     CHECK(files.LeftNothing());
 }
@@ -585,14 +688,14 @@ TEST(TheSavesInTheCloudRowOffersInformationAlone)
     const std::string cloud = "C\tcsu_cloud\t\t\t11.8 GB / 15 GB\n";
     menu_head head;
     CHECK(menu_target_write(MENU_PLACE_CLOUD, xmb_view{'d', 't'}, TEST_USER_LISTS, cloud.c_str()) &&
-          menu_target_peek(&head) && head.kind == ROW_RECORD_CLOUD);
+          menu_target_peek(&head) && head.kind == ROW_INDEX_RECORD_CLOUD);
     CHECK_EQUAL(0, menu_row_count(&head, MENU_LIST_UPPER));
     CHECK_EQUAL(1, menu_row_count(&head, MENU_LIST_LOWER));
     CHECK(menu_row_at(&head, MENU_LIST_LOWER, 0).action == MENU_ACTION_INFO);
     menu_target target;
     CHECK(menu_target_read(&target));
     CHECK_EQUAL(std::string("11.8 GB / 15 GB"),
-                std::string(menu_target_field(&target, ROW_FIELD_INFO)));
+                std::string(menu_target_field(&target, ROW_INDEX_RECORD_FIELD_INFO)));
     menu_target_free(&target);
     CHECK(files.LeftNothing());
 }
@@ -751,7 +854,7 @@ const batch_save *Find(const save_batch *batch, const std::string &name)
 TEST(UsersSavesAreTheirSaveFoldersByNameAloneNoneLocked)
 {
     const ConsoleFiles files;
-    const std::string savedata = "/dev_hdd0/home/00000001/savedata";
+    const std::string savedata = TEST_USER_SAVEDATA;
     const std::string open = Sfo("Game One", 0);
     PutSave(files, savedata, "BLES00001-OPEN", open, 2048);
     PutSave(files, savedata, "BLES00001-LOCKED", Sfo("Game One", 1), 1);
@@ -879,11 +982,11 @@ TEST(ASaveOfTheConsolesOwnIsTheTargetOfACopyNoRowIndexLists)
 {
     // The hook names the save in the target: no row index line is one, nor does the menu offer
     // rows of its own for it.
-    CHECK(row_record_kind_known(ROW_RECORD_LOCAL) && !row_record_kind_known('U'));
-    CHECK(!row_record_found_by_key(ROW_RECORD_LOCAL));
-    CHECK(row_record_valid(ROW_RECORD_LOCAL, ROW_LOCAL_FIELDS) &&
-          !row_record_valid(ROW_RECORD_LOCAL, ROW_LOCAL_FIELDS - 1));
-    const menu_head head = {MENU_PLACE_OTHER, {'-', '-'}, ROW_RECORD_LOCAL, 1};
+    CHECK(row_index_record_kind_known(ROW_INDEX_RECORD_LOCAL) && !row_index_record_kind_known('U'));
+    CHECK(!row_index_record_found_by_key(ROW_INDEX_RECORD_LOCAL));
+    CHECK(row_index_record_valid(ROW_INDEX_RECORD_LOCAL, ROW_INDEX_RECORD_LOCAL_FIELDS) &&
+          !row_index_record_valid(ROW_INDEX_RECORD_LOCAL, ROW_INDEX_RECORD_LOCAL_FIELDS - 1));
+    const menu_head head = {MENU_PLACE_OTHER, {'-', '-'}, ROW_INDEX_RECORD_LOCAL, 1};
     CHECK(menu_row_count(&head, MENU_LIST_LOWER) == 0 &&
           menu_row_count(&head, MENU_LIST_UPPER) == 0);
 }
@@ -969,8 +1072,7 @@ TEST(ACopysTargetIsAnLRecordOfPlainFieldsOrNone)
     CHECK_EQUAL(std::string("L\tc\tBLES00001-A\t/dev_usb000/PS3/SAVEDATA\t") + query +
                     "\tSANDISK 32GB",
                 std::string(record));
-    CHECK(target(SDU_MENU_COPY_MULTIPLE,
-                 {"BLES00001-A", "/dev_hdd0/home/00000001/savedata", "", nullptr},
+    CHECK(target(SDU_MENU_COPY_MULTIPLE, {"BLES00001-A", TEST_USER_SAVEDATA, "", nullptr},
                  sizeof record) > 0);
     CHECK_EQUAL(std::string("L\tm\tBLES00001-A\t/dev_hdd0/home/00000001/savedata\t\t"),
                 std::string(record));
@@ -1005,7 +1107,7 @@ TEST(ASaveFolderIsOnAUsbDeviceUnderItsNumberedFolder)
     CHECK(!sdu_menu_on_usb("/dev_usbX/PS3/SAVEDATA"));
     CHECK(!sdu_menu_on_usb("/dev_usb000"));
     CHECK(!sdu_menu_on_usb("/dev_usb000x/PS3/SAVEDATA"));
-    CHECK(!sdu_menu_on_usb("/dev_hdd0/home/00000001/savedata"));
+    CHECK(!sdu_menu_on_usb(TEST_USER_SAVEDATA));
     CHECK(!sdu_menu_on_usb(""));
     CHECK(!sdu_menu_on_usb(nullptr));
 }
@@ -1244,7 +1346,7 @@ TEST(TheMenuReadsTheListsOfTheFolderItsRowWasOn)
 TEST(TheAppsOwnSaveIsNoneOfTheSavesToChooseFrom)
 {
     const ConsoleFiles files;
-    const std::string savedata = "/dev_hdd0/home/00000001/savedata";
+    const std::string savedata = TEST_USER_SAVEDATA;
     PutSave(files, savedata, "BLES00001-OPEN", Sfo("Game One", 0), 1);
     PutSave(files, savedata, CSU_USER_SAVE_FOLDER, Sfo("Cloud Save Utility", 1), 1);
     save_batch *batch = local_saves_of(savedata.c_str());

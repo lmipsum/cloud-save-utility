@@ -11,11 +11,14 @@
 #include "login_xmb.h"
 #include "vsh_memory.h"
 
-// A call that took the hook's word just before it went is out of the module's code well within
-// this: the entry maps a path, then leaves for LoginXMB.
+/**
+ * How long login_hook_remove waits after the code word went back. A call that took the hook's
+ * word just before is out of the module's code well within this: the entry maps a path, then
+ * leaves for LoginXMB.
+ */
 static const unsigned int kRemoveGraceMicroseconds = 500000;
 
-/** A word of the VSH's memory, as the rules read it (login_hook_rule.h). */
+/** Reads a word of the VSH's memory at its run-time address (login_word_reader). */
 static uint32_t vsh_word(uint32_t address)
 {
     return memory_word(address);
@@ -28,7 +31,8 @@ void login_hook_on_login(int32_t user);
 
 /**
  * What a login runs through the entry before LoginXMB: the folder row's lists mapped to the user
- * who logs in, unless a login is under way already, which LoginXMB keeps to. Not static, as
+ * who logs in, unless a login is under way already, in which case LoginXMB returns at once too.
+ * Runs on the thread that calls LoginXMB, with the module's TOC. Not static, as
  * login_hook_entry.S calls it by its name.
  * @param user the user who logs in
  */

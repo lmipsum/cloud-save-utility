@@ -13,7 +13,8 @@
 static int target_source(const menu_target *target, destination *source)
 {
     destination user;
-    if (!destination_of_savedata(menu_target_field(target, ROW_FIELD_LOCAL_FOLDER), source))
+    if (!destination_of_savedata(menu_target_field(target, ROW_INDEX_RECORD_FIELD_LOCAL_FOLDER),
+                                 source))
     {
         return 0;
     }
@@ -29,17 +30,19 @@ enum menu_end local_menu_run(int view, const menu_target *target)
         csu_log("save of no place a copy takes");
         return MENU_END_CLOSE;
     }
-    const char action = menu_target_field(target, ROW_FIELD_LOCAL_ACTION)[0];
-    if (action == ROW_LOCAL_COPY)
+    const char action = menu_target_field(target, ROW_INDEX_RECORD_FIELD_LOCAL_ACTION)[0];
+    if (action == ROW_INDEX_RECORD_LOCAL_COPY)
     {
-        return batch_menu_upload_save(view, &source, menu_target_field(target, ROW_FIELD_SAVE_NAME),
-                                      menu_target_field(target, ROW_FIELD_LOCAL_DEVICE));
+        return batch_menu_upload_save(
+            view, &source, menu_target_field(target, ROW_INDEX_RECORD_FIELD_SAVE_NAME),
+            menu_target_field(target, ROW_INDEX_RECORD_FIELD_LOCAL_DEVICE));
     }
-    if (action == ROW_LOCAL_COPY_MULTIPLE)
+    if (action == ROW_INDEX_RECORD_LOCAL_COPY_MULTIPLE)
     {
         return batch_menu_upload(
-            view, &source, upload_query(&source, menu_target_field(target, ROW_FIELD_LOCAL_QUERY)),
-            menu_target_field(target, ROW_FIELD_LOCAL_DEVICE));
+            view, &source,
+            upload_query(&source, menu_target_field(target, ROW_INDEX_RECORD_FIELD_LOCAL_QUERY)),
+            menu_target_field(target, ROW_INDEX_RECORD_FIELD_LOCAL_DEVICE));
     }
     return MENU_END_CLOSE;
 }

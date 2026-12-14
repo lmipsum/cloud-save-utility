@@ -30,10 +30,17 @@ class UserSave
     std::vector<std::string> Names() const;
     /**
      * A file's content, as staged.
+     * @param name the file's name
+     * @param content receives the content
      * @return false when the save has no such file
      */
     bool Read(const std::string &name, std::string &content) const;
-    /** Stages a file's write, which replaces a file of the name. */
+    /**
+     * Stages a file's write, which replaces a file of the name.
+     * @param name the file's name, as SaveFileWrite::name allows it
+     * @param content the file's content
+     * @param kind how the system is to keep the file
+     */
     void Write(const std::string &name, const std::string &content, SaveFileKind kind);
     /** Stages a file's delete; a file the save has not is no change. */
     void Remove(const std::string &name);

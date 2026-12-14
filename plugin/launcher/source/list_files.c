@@ -3,6 +3,7 @@
 
 #include "csu_paths.h"
 #include "csu_text.h"
+#include "sys_prx_for_user.h"
 
 /** A list's files: its file name, and the stem of its variants. */
 typedef struct
@@ -20,16 +21,26 @@ static const list_names kLists[] = {
 
 #define LISTS (sizeof kLists / sizeof kLists[0])
 
-/** Whether a letter of a file's name is a view's letter in capitals, of a kind (xmb_view.h). */
+/**
+ * Whether a letter of a file's name is a view's letter in capitals, of a kind (xmb_view.h).
+ * @param letter the file name's letter
+ * @param of_kind xmb_view_is_sort or xmb_view_is_group
+ */
 static int is_file_letter(char letter, int (*of_kind)(char))
 {
     return letter == xmb_view_file_letter(letter) && of_kind(xmb_view_letter_of_file(letter));
 }
 
-/** Whether a name is one of a list's variants: its stem, a view's letters, the suffix. */
+/**
+ * Whether a name is one of a list's variants: its stem, a view's sort and group letters, the
+ * suffix.
+ * @param name the name; need not be NUL-ended
+ * @param length the name's bytes
+ * @param stem the list's variant stem
+ */
 static int is_variant(const char *name, size_t length, const char *stem)
 {
-    const size_t stem_length = csu_text_length(stem);
+    const size_t stem_length = _sys_strlen(stem);
     const size_t suffix_length = sizeof CSU_LIST_SUFFIX - 1;
     return length == stem_length + 2 + suffix_length &&
            csu_text_equals_n(name, stem_length, stem) &&
@@ -44,7 +55,7 @@ static int is_user_folder(const char *folder)
     static const char kHome[] = CSU_USER_HOME_DIR;
     static const char kSave[] = CSU_USER_SAVE_IN_HOME;
     size_t at = sizeof kHome - 1;
-    if (!csu_text_starts_with(folder, kHome, NULL))
+    if (_sys_strncmp(folder, kHome, _sys_strlen(kHome)) != 0)
     {
         return 0;
     }
@@ -55,20 +66,21 @@ static int is_user_folder(const char *folder)
             return 0;
         }
     }
-    return csu_text_starts_with(folder + at, kSave, NULL);
+    return _sys_strncmp(folder + at, kSave, _sys_strlen(kSave)) == 0;
 }
 
 size_t list_file_folder(const char *url)
 {
-    size_t at = 0;
-    if (!csu_text_starts_with(url, CSU_XMB_URL_HOST, &at))
+    const size_t at = sizeof CSU_XMB_URL_HOST - 1;
+    if (_sys_strncmp(url, CSU_XMB_URL_HOST, at) != 0)
     {
         return 0;
     }
     const char *folder = url + at;
-    const int listed = csu_text_starts_with(folder, CSU_SIGNED_OUT_DIR, NULL) ||
-                       csu_text_starts_with(folder, CSU_CURRENT_DIR, NULL) ||
-                       is_user_folder(folder);
+    const int listed =
+        _sys_strncmp(folder, CSU_SIGNED_OUT_DIR, _sys_strlen(CSU_SIGNED_OUT_DIR)) == 0 ||
+        _sys_strncmp(folder, CSU_CURRENT_DIR, _sys_strlen(CSU_CURRENT_DIR)) == 0 ||
+        is_user_folder(folder);
     return listed ? at + CSU_LIST_FOLDER_LENGTH : 0;
 }
 
@@ -86,7 +98,7 @@ size_t list_file_path(const char *url, const char *name, char *path, size_t room
     }
     path[CSU_LIST_FOLDER_LENGTH] = '\0';
     const size_t length = csu_text_append(path, CSU_LIST_FOLDER_LENGTH, room, name);
-    return length == CSU_LIST_FOLDER_LENGTH + csu_text_length(name) ? length : 0;
+    return length == CSU_LIST_FOLDER_LENGTH + _sys_strlen(name) ? length : 0;
 }
 
 size_t list_file_rows_path(const char *url, char *rows, size_t room)
@@ -97,7 +109,8 @@ size_t list_file_rows_path(const char *url, char *rows, size_t room)
 int list_file_is_apps(const char *url)
 {
     static const char kFolderRow[] = CSU_XMB_URL_HOST CSU_FOLDER_LIST_PATH;
-    return csu_text_starts_with(url, kFolderRow, NULL) || list_file_folder(url) != 0;
+    return _sys_strncmp(url, kFolderRow, _sys_strlen(kFolderRow)) == 0 ||
+           list_file_folder(url) != 0;
 }
 
 enum list_file list_file_in_url(const char *url, size_t *name_at, size_t *name_length)
@@ -137,7 +150,7 @@ xmb_view list_file_view(const char *name, size_t length)
     {
         if (is_variant(name, length, kLists[i].variant_stem))
         {
-            const size_t letters = csu_text_length(kLists[i].variant_stem);
+            const size_t letters = _sys_strlen(kLists[i].variant_stem);
             view.sort = xmb_view_letter_of_file(name[letters]);
             view.group = xmb_view_letter_of_file(name[letters + 1]);
         }

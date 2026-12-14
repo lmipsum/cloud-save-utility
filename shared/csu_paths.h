@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The names and files the app and both plugin modules agree on: the app's folders, the requests and
+// The names and files the app and the plugin modules agree on: the app's folders, the requests and
 // states they leave each other in CSU_TMP_DIR, the launcher, and the XMB lists the app
 // writes and the launcher reads. C and C++ include it alike; the plugins' own names are in
 // plugin/common/csu_plugin_paths.h.
@@ -76,7 +76,7 @@
 #define CSU_MENU_LOOK CSU_TMP_DIR "menu_look"
 // The launcher's own states, which the uninstall leaves to the launcher as CSU_LAUNCHER_STATE:
 // where the VSH keeps its pad state, as the launcher found it (pad.h), and which launcher file runs
-// (loaded_stamp.h), from the launcher's start until it tore down.
+// (launcher_loaded_stamp.h), from the launcher's start until it tore down.
 #define CSU_PAD_STATE CSU_TMP_DIR "pad_state"
 #define CSU_LAUNCHER_LOADED CSU_TMP_DIR "launcher_loaded"
 
@@ -110,8 +110,8 @@
 // writes: in /dev_hdd0/home/<user's 8 digits>/savedata/CSUT00001-DATA/, with the user's sign-in
 // and sync state. A user without lists sees the shared signed-out menu in the game data. The
 // folder row opens CSU_CURRENT_DIR, a folder that is no folder on the disk: Cobra maps it to the
-// logged-in user's lists or to the signed-out ones (plugin/launcher current_lists.h), as the app
-// writes the lists and as a user logs in. Every list folder's path is as long.
+// logged-in user's lists or to the signed-out ones (plugin/launcher/source/current_lists.h), as
+// the app writes the lists and as a user logs in. Every list folder's path is as long.
 #define CSU_USER_HOME_DIR "/dev_hdd0/home/"
 #define CSU_USER_DIGITS 8
 #define CSU_USER_SAVE_FOLDER CSU_APP_FOLDER "-DATA"

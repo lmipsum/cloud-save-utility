@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// When the launcher puts the app's proxy in idle_plugin's place, and when it takes it back. The
-// XMB's rows run through idle_plugin; webMAN MOD maps it to its own proxy as it starts or
-// refreshes and as the user comes back from a game. While the user is on the app's lists the place
-// is the app's, so that their rows run whether webMAN runs or stopped itself; elsewhere it is
-// webMAN's while webMAN is in its slot with its proxy. While the XMB's lists cannot be read, as a
-// game runs, nothing changes beside webMAN. Without webMAN the app's proxy holds the place
-// everywhere, as long as the app is there to bring it; it hands webMAN's rows on to webMAN's proxy
-// (proxy_forward_rule.h).
+/**
+ * @file
+ * When the launcher puts the app's proxy in idle_plugin's place, and when it takes it back. The
+ * XMB's rows run through idle_plugin; webMAN MOD maps it to its own proxy as it starts or
+ * refreshes and as the user comes back from a game. While the user is on the app's lists the place
+ * is the app's, so that their rows run whether webMAN runs or stopped itself; elsewhere it is
+ * webMAN's while webMAN is in its slot with its proxy. While the XMB's lists cannot be read, as a
+ * game runs, nothing changes beside webMAN. Without webMAN the app's proxy holds the place
+ * everywhere, as long as the app is there to bring it; it hands webMAN's rows on to webMAN's proxy
+ * (proxy_forward_rule.h).
+ */
 
 #ifndef PROXY_MAP_RULE_H
 #define PROXY_MAP_RULE_H

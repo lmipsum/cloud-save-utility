@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * @file
+ * The Saved Data Utility's delete question (ps3_savedata_plugin, 4.82/4.88, ELF addresses): the
+ * save's texts on
+ * its page_plugin_delete, each set with SetText's part 0 (0x3059c), its looks (0x400, 0xc00)
+ * behind it (0x1e7c8), and over it a vsh::MessageDialog with its question and Yes and No, opened
+ * on an empty page of its own. The dialog answers through its callback, 0 for Yes, and goes by
+ * itself; ps3_savedata_plugin only forgets it then. Before its texts are set, the title gets its
+ * style 0x13 of 0x20 (0x1e694), which places its line as the system's.
+ */
+#include "delete_page.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "app_action.h"
+#include "button_hints.h"
+#include "menu_finish.h"
+#include "menu_target.h"
+#include "csu_log.h"
+#include "csu_plugin_paths.h"
+#include "paf.h"
+#include "question_dialog.h"
+#include "widget_look.h"
+#include "widget_text.h"
+#include "xmb_backdrop.h"
+
+/** A text widget's own text. */
+#define TEXT_PART 0
+/** @name ps3_savedata_plugin's style of the delete page's title, and its value @{ */
+#define TITLE_STYLE 0x13
+#define TITLE_STYLE_VALUE 0x20
+/** @} */
+
+/** The page's text widgets, as csu_menu.json names them after ps3_savedata_plugin's. */
+static const char *const kTextWidgets[DELETE_PAGE_TEXTS] = {
+    [DELETE_PAGE_TITLE] = "text_delete_title",
+    [DELETE_PAGE_DATE] = "text_delete_create_date",
+    [DELETE_PAGE_SIZE] = "text_delete_data_size",
+};
+
+void delete_page_show(int view, const delete_page_value *values)
+{
+    xmb_backdrop_set(XMB_BACKDROP_UTILITY);
+    View_Activate(view);
+    // Whether the page was built shows by its root, not by what PageOpen returns: that is 0 for
+    // the information page too, which opens.
+    view_page_open(view, CSU_DELETE_PAGE);
+    if (View_PageRoot(view, CSU_DELETE_PAGE) == NULL)
+    {
+        csu_log("delete page not built");
+    }
+    View_PageActivateByName(view, CSU_DELETE_PAGE);
+    for (int i = 0; i < DELETE_PAGE_TEXTS; ++i)
+    {
+        void *widget = View_FindWidget(view, kTextWidgets[i]);
+        if (widget == NULL)
+        {
+            csu_log(kTextWidgets[i]);
+            continue;
+        }
+        if (i == DELETE_PAGE_TITLE)
+        {
+            widget_set_style(widget, TITLE_STYLE, TITLE_STYLE_VALUE);
+        }
+        if (values[i].units != NULL)
+        {
+            widget_set_text(widget, TEXT_PART, values[i].units);
+        }
+        else if (values[i].text != NULL)
+        {
+            widget_set_utf8(widget, TEXT_PART, values[i].text);
+        }
+    }
+}
+
+void delete_page_open(int view, const delete_page_value *values, const unsigned short *question,
+                      question_answer on_answer)
+{
+    delete_page_show(view, values);
+    // As the system's delete question: X's and O's hints under it.
+    button_hints_show(BACK_HINT_BACK);
+    if (question_dialog_open(view, question, QUESTION_DELETE, on_answer) == NULL)
+    {
+        menu_close_pages(view, MENU_PAGES_QUESTION, MENU_END_CLOSE);
+    }
+}
+
+void delete_page_finish(int view, int result, delete_page_batch batch_of,
+                        enum row_index_record_field field)
+{
+    question_dialog_answered();
+    enum menu_end end = MENU_END_CLOSE;
+    menu_target target;
+    if (result == QUESTION_YES && menu_target_read(&target))
+    {
+        save_batch *saves = batch_of(menu_target_field(&target, field));
+        if (saves != NULL && app_action_write_batch(APP_ACTION_DELETE_SAVES, saves))
+        {
+            end = MENU_END_START_APP;
+        }
+        if (saves != NULL)
+        {
+            save_batch_free(saves);
+        }
+        menu_target_free(&target);
+    }
+    menu_close_pages(view, MENU_PAGES_QUESTION, end);
+}

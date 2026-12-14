@@ -4,8 +4,11 @@
 #include <stdint.h>
 
 #include "batch_menu.h"
-#include "confirm_page.h"
+#include "delete_page.h"
+#include "destination_user.h"
 #include "info_page.h"
+#include "kept_notice.h"
+#include "kept_saves.h"
 #include "menu_text.h"
 #include "save_batch.h"
 
@@ -16,24 +19,28 @@ typedef struct
     int field;
 } save_row;
 
-// The rows explore_plugin's Information shows for a save.
+/** The rows explore_plugin's Information shows for a save. */
 static const save_row kSaveRows[] = {
-    {{"msg_title", 1}, ROW_FIELD_TITLE},          {{"msg_subtitle", 1}, ROW_FIELD_SUBTITLE},
-    {{"msg_updated_date", 1}, ROW_FIELD_UPDATED}, {{"msg_size", 1}, ROW_FIELD_SIZE},
-    {{"msg_info_detail", 1}, ROW_FIELD_DETAIL},
+    {{"msg_title", 1}, ROW_INDEX_RECORD_FIELD_TITLE},
+    {{"msg_subtitle", 1}, ROW_INDEX_RECORD_FIELD_SUBTITLE},
+    {{"msg_updated_date", 1}, ROW_INDEX_RECORD_FIELD_UPDATED},
+    {{"msg_size", 1}, ROW_INDEX_RECORD_FIELD_SIZE},
+    {{"msg_info_detail", 1}, ROW_INDEX_RECORD_FIELD_DETAIL},
 };
 
 #define SAVE_ROWS ((int)(sizeof kSaveRows / sizeof kSaveRows[0]))
 
-// The record's fields the delete question shows, in its page's texts.
-static const int kDeleteFields[CONFIRM_TEXTS] = {
-    [CONFIRM_TITLE] = ROW_FIELD_TITLE,
-    [CONFIRM_DATE] = ROW_FIELD_UPDATED,
-    [CONFIRM_SIZE] = ROW_FIELD_SIZE,
+/** The record's fields the delete question shows, in its page's texts. */
+static const int kDeleteFields[DELETE_PAGE_TEXTS] = {
+    [DELETE_PAGE_TITLE] = ROW_INDEX_RECORD_FIELD_TITLE,
+    [DELETE_PAGE_DATE] = ROW_INDEX_RECORD_FIELD_UPDATED,
+    [DELETE_PAGE_SIZE] = ROW_INDEX_RECORD_FIELD_SIZE,
 };
 
-// The delete question, which the Saved Data Utility (ps3_savedata_plugin) asks; that plugin is not
-// loaded on the XMB, so the save menu's RCO has a copy under its label.
+/**
+ * The delete question, which the Saved Data Utility (ps3_savedata_plugin) asks; that plugin is not
+ * loaded on the XMB, so the save menu's RCO has a copy under its label.
+ */
 static const menu_label kDeleteQuestion = {"msg_savedata_delete_ask", 0};
 
 /** Opens the save's information page, its rows' values from the target; 0 when it did not open. */
@@ -52,19 +59,44 @@ static int show_information(int view, const menu_target *target)
 /** The delete question's answer: Yes has the app delete the save. */
 static void on_delete_answer(int result, void *data)
 {
-    confirm_page_finish((int)(uintptr_t)data, result, save_batch_of_save, ROW_FIELD_SAVE_NAME);
+    delete_page_finish((int)(uintptr_t)data, result, save_batch_of_save,
+                       ROW_INDEX_RECORD_FIELD_SAVE_NAME);
+}
+
+/**
+ * Shows the notice when the logged-in user has the save, as a delete would leave it in the cloud:
+ * the notice comes over the delete page in place of the question, and the menu ends once it is
+ * read.
+ * @param view the save menu's view
+ * @param name the save's folder name
+ * @param values the delete page's texts, as the question would have them
+ * @return 1 when the save is the user's, its notice shown or the pages closed; 0 when not
+ */
+static int show_kept(int view, const char *name, const delete_page_value *values)
+{
+    destination user;
+    if (!destination_current_user(&user) || !kept_saves_user_has(&user, name))
+    {
+        return 0;
+    }
+    kept_notice_open(view, values);
+    return 1;
 }
 
 /** Asks whether to delete the save, its texts on the delete page. */
 static void ask_delete(int view, const menu_target *target)
 {
-    confirm_value values[CONFIRM_TEXTS];
-    for (int i = 0; i < CONFIRM_TEXTS; ++i)
+    delete_page_value values[DELETE_PAGE_TEXTS];
+    for (int i = 0; i < DELETE_PAGE_TEXTS; ++i)
     {
         values[i].text = menu_target_field(target, kDeleteFields[i]);
         values[i].units = NULL;
     }
-    confirm_page_open(view, values, menu_text(&kDeleteQuestion), on_delete_answer);
+    if (show_kept(view, menu_target_field(target, ROW_INDEX_RECORD_FIELD_SAVE_NAME), values))
+    {
+        return;
+    }
+    delete_page_open(view, values, menu_text(&kDeleteQuestion), on_delete_answer);
 }
 
 enum menu_end save_menu_run(int view, enum menu_action action, const menu_target *target)

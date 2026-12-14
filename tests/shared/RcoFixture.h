@@ -10,12 +10,14 @@
 #include <string>
 #include <vector>
 
+/** Appends a big-endian halfword, as the RCO's and the GIM's are. */
 inline void PutHalf(Bytes &bytes, std::uint32_t value)
 {
     bytes.push_back(static_cast<std::uint8_t>(value >> 8));
     bytes.push_back(static_cast<std::uint8_t>(value));
 }
 
+/** Writes a big-endian word over the bytes at an offset. */
 inline void SetWord(Bytes &bytes, std::size_t at, std::uint32_t value)
 {
     for (int i = 0; i < 4; ++i)
@@ -24,6 +26,7 @@ inline void SetWord(Bytes &bytes, std::size_t at, std::uint32_t value)
     }
 }
 
+/** Writes a big-endian halfword over the bytes at an offset. */
 inline void SetHalf(Bytes &bytes, std::size_t at, std::uint32_t value)
 {
     bytes[at] = static_cast<std::uint8_t>(value >> 8);
@@ -39,25 +42,30 @@ struct Image
     std::uint32_t alignment;
     std::uint8_t seed;
 
+    /** The bytes a row of RGBA pixels takes, padded to the alignment. */
     std::uint32_t Pitch() const
     {
         return (width * 4 + alignment - 1) / alignment * alignment;
     }
 
+    /** A channel's byte of a pixel, made up from the seed so that every pixel differs. */
     std::uint8_t Pixel(std::uint32_t x, std::uint32_t y, std::uint32_t channel) const
     {
         return static_cast<std::uint8_t>(seed + x * 3 + y * 5 + channel * 64);
     }
 };
 
-// Where the fixture's GIM image block and image header start.
+/** Where the fixture's GIM image block starts. */
 constexpr std::size_t kGimImageBlock = 0x30;
+/** Where the fixture's GIM image header starts. */
 constexpr std::size_t kGimHeader = 0x40;
 
 /**
  * A GIM laid out as the system's RCOs have theirs.
- * @param format its image's format (3 RGBA, 10 DXT5), bits its bits a pixel
- * @param pixels the pixels' bytes, rows alignment bytes apart for RGBA
+ * @param format its image's format: 3 RGBA, 10 DXT5
+ * @param bits its bits a pixel
+ * @param alignment the bytes its rows are padded to
+ * @param pixels the pixels' bytes, rows padded to the alignment for RGBA
  */
 inline Bytes GimOf(std::uint32_t format, std::uint32_t bits, std::uint32_t width,
                    std::uint32_t height, std::uint32_t alignment, const Bytes &pixels)
@@ -106,11 +114,13 @@ struct Fixture
 {
     std::vector<Image> images;
     std::vector<Bytes> gims;
-    // The image entries' format and compression, and changes to the first entry's packed and
-    // unpacked sizes.
+    /** The image entries' format. */
     std::uint32_t format = 5;
+    /** The image entries' compression. */
     std::uint32_t compression = 1;
+    /** Added to the first entry's packed size. */
     std::uint32_t extra_packed = 0;
+    /** Added to the first entry's unpacked size. */
     std::uint32_t extra_unpacked = 0;
 
     explicit Fixture(const std::vector<Image> &list) : images(list)

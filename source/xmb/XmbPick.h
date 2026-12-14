@@ -9,28 +9,35 @@
 #include <string>
 #include <vector>
 
-// The system's words for a delete that went wrong (ps3_savedata_plugin.rco msg_error_del).
+/** The system's words for a delete that went wrong (ps3_savedata_plugin.rco msg_error_del). */
 const char xmbDeleteError[] = "An error occurred during the delete operation.";
 
-// What the plugin's pages ask of saves, as plugin/menu/source/app_action.h writes it: this first
-// line, then a save's name a line. A copy's first line ends in where the saves go: a user's 8
-// digits or a USB device's 3. A delete comes once the user confirmed it there, of one save, of a
-// game folder's saves or of those picked in Delete Multiple. An upload names saves of the console
-// the user picked there, to go to the cloud: the logged-in user's own, or with its first line
-// ending in a USB device's 3 digits that device's; a name marked with xmbOverwriteMark is one
-// whose save of the same name there the user chose to replace on the conflict page.
+/**
+ * @name What the plugin's pages ask of saves, as plugin/menu/source/app_action.h writes it
+ * One of these first lines, then a save's name a line. A copy's first line ends in where the saves
+ * go: a user's 8 digits or a USB device's 3. A delete comes once the user confirmed it there, of
+ * one save, of a game folder's saves or of those picked in Delete Multiple. An upload names saves
+ * of the console the user picked there, to go to the cloud: the logged-in user's own, or with its
+ * first line ending in a USB device's 3 digits that device's; a name marked with xmbOverwriteMark
+ * is one whose save of the same name there the user chose to replace on the conflict page.
+ * @{
+ */
 const char xmbCopyToUser[] = "copy:user:";
 const char xmbCopyToUsb[] = "copy:usb:";
 const char xmbDeleteSaves[] = "delete";
 const char xmbUploadSaves[] = "upload";
 const char xmbUploadFromUsb[] = "upload:usb:";
 const char xmbOverwriteMark = '+';
+/** @} */
 
 /** What the XMB asks of saves, as the plugin's pages leave it. */
 enum class XmbBatchAction
 {
+    /** Saves in the cloud go to a user of this PS3. */
     CopyToUser,
+    /** Saves in the cloud go to a USB device. */
     CopyToUsb,
+    /** Saves in the cloud go to the Drive trash. */
     Delete,
     /** Saves of the console go to the cloud: the logged-in user's own, or a USB device's. */
     Upload,
@@ -80,13 +87,16 @@ std::string MakeCopySavedata(LocalStorage &storage, const XmbBatch &batch);
  * @param browser the saves in the cloud, listed already
  * @param names the saves, in turn
  * @param place where they go; an empty savedata is a place that is not there
+ * @param where the place as the notice names it, such as "the USB device"
  * @param display what the user sees of it
  * @param copied receives whether a save was copied; may be null
- * @return "Copy completed." once every save had its turn and one was copied; empty when none was,
- *         or a dialog told how it ended
+ * @return how many saves were copied where, such as "2 saves copied to the USB device.", once
+ *         every save had its turn and one was copied; empty when none was, or a dialog told how
+ *         it ended
  */
 Notice CopyXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
-                    const CopyPlace &place, BarDisplay &display, bool *copied = nullptr);
+                    const CopyPlace &place, const std::string &where, BarDisplay &display,
+                    bool *copied = nullptr);
 
 /**
  * The savedata folder an upload's saves come from.
@@ -100,15 +110,17 @@ std::string UploadSource(const XmbBatch &batch);
  * the back button, a copy-protected save refused and the rest going on, and an error, a save gone
  * from the console among them, stopping the copy where it is. A save the cloud has under the name
  * replaces it when the user chose so on the conflict page, or says Yes to the system's question
- * asked in place of the bar; else it is left out.
+ * asked in place of the bar; else it is left out. The questions and refusals come save by save
+ * first; the saves then go to the cloud together, those under way finishing at a stop or an
+ * error.
  * @param browser the saves in the cloud, listed already
  * @param source where the saves are (UploadSource()): empty for the logged-in user's own
  * @param names the saves, in turn
  * @param overwrites those of them the user chose to replace the cloud's save of
  * @param display what the user sees of it
  * @param uploaded receives whether a save went to the cloud; may be null
- * @return "Copy completed." and on its next line "Save Destination: Cloud Storage" once every
- *         save had its turn and one went; empty when none did, or a dialog told how it ended
+ * @return how many saves went, such as "4 saves copied to Cloud Storage.", once every save had
+ *         its turn and one went; empty when none did, or a dialog told how it ended
  */
 Notice UploadXmbSaves(SaveBrowser &browser, const std::string &source,
                       const std::vector<std::string> &names,
@@ -119,16 +131,18 @@ Notice UploadXmbSaves(SaveBrowser &browser, const std::string &source,
  * Moves saves to the Drive trash, as the user confirmed on the XMB for one save, a game folder's
  * or those picked in Delete Multiple, under the system's "Deleting... Please wait." and its bar; a
  * save the console has too is kept, as the next sync would upload it again, and one the cloud no
- * longer has counts as deleted unless the console has it. The back button stops it after the save
+ * longer has counts as deleted unless the console has it. The back button stops it after the saves
  * in hand, without a question, and an error stops it at once with the system's error, as the Saved
- * Data Utility's does.
+ * Data Utility's does. The saves the trash takes go there together.
  * @param browser the saves in the cloud, listed already
  * @param names the saves
  * @param display what the user sees of it
  * @param changed receives whether a save left the cloud, or had left it already, which the XMB's
  *        lists then show; may be null
- * @return the system's "Delete completed." when every save went; else what came of those the
- *         console has, a line each; empty when the user stopped it or an error ended it
+ * @return how many saves went, such as "5 saves deleted from Cloud Storage."; a problem when the
+ *         console has some of them, which names them after that count (KeptOnConsoleText());
+ *         empty when the user stopped it or an error ended it, which says nothing of the saves
+ *         kept, as the Saved Data Utility says nothing more at either
  */
 Notice DeleteXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
                       BarDisplay &display, bool *changed = nullptr);

@@ -1,45 +1,68 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The full-screen page behind a batch's pages, a copy of the Saved Data Utility's selection page
-// (ps3_savedata_plugin's page_plugin_selection): the prompt above the system's list dialog, the
-// button panel and the count and size of the saves ticked beside it, and one save's thumbnail and
-// texts for the conflict page and the delete question. The frame's lines around the list dialog are
-// an empty dialog of their own, as that page has them.
+/**
+ * @file
+ * The full-screen page behind a batch's pages, a copy of the Saved Data Utility's selection page
+ * (ps3_savedata_plugin's page_plugin_selection): the prompt above the system's list dialog, the
+ * button panel and the count and size of the saves ticked beside it, and one save's thumbnail and
+ * texts for the conflict page and the delete question. The frame's lines around the list dialog are
+ * an empty dialog of their own, as that page has them. Everything here opens or changes paf's
+ * pages and widgets and must run in paf's job.
+ */
 
 #ifndef CSU_LIST_PAGE_H
 #define CSU_LIST_PAGE_H
 
 #include "batch_flow.h"
+#include "xmb_backdrop.h"
 
-// The button panel and its buttons, as csu_menu.json names them after ps3_savedata_plugin's.
+/**
+ * @name The panel's widgets
+ * The button panel and its buttons, as csu_menu.json names them after ps3_savedata_plugin's.
+ * @{
+ */
 #define LIST_PAGE_PANEL "plane_src_cmdbtn"
 #define LIST_PAGE_SELECT_ALL "cmdbtn_select_all"
 #define LIST_PAGE_CLEAR_ALL "cmdbtn_deselect_all"
 #define LIST_PAGE_OK "cmdbtn_decide_src"
+/** @} */
 
-/** Opens the page with the Saved Data Utility's looks behind it, nothing on it yet. */
-void list_page_open(int view);
+/**
+ * Opens the page, nothing on it yet.
+ * @param view the save menu's view
+ * @param backdrop the XMB's looks behind it: the Saved Data Utility's, or the wallpaper alone
+ *        (XMB_BACKDROP_NONE). Either goes as the pages close, which clear the Saved Data
+ *        Utility's: its display mode's clearing mask is the wallpaper's too (xmb_backdrop.c).
+ */
+void list_page_open(int view, enum xmb_backdrop backdrop);
 
 /** What a list dialog of the page calls; NULL where nothing is done. */
 typedef struct
 {
+    /** X on a row. */
     list_dialog_key push;
+    /** O on the list. */
     list_dialog_key back;
+    /** Right on the list. */
     list_dialog_key right;
-    /** A row gets or loses the focus. */
+    /** A row gets the focus. */
     list_dialog_row_focus row_focus_in;
+    /** A row loses the focus. */
     list_dialog_row_focus row_focus_out;
-    /** A row's widget is made, which the callback then builds, or goes (list_dialog.h). */
+    /** A row's widget is made, which the callback then builds (list_dialog.h). */
     list_dialog_row_focus row_made;
+    /** A row's widget goes (list_dialog.h). */
     list_dialog_row_gone row_gone;
 } list_page_dialog_keys;
 
 /**
  * Opens one of the system's list dialogs on the page, of its rows' sources, the frame's lines
  * around it and the prompt above it. Its callbacks get the flow as their user word.
+ * @param flow the batch's flow, which keeps the dialog's sources and callbacks
  * @param name BATCH_SELECT_DIALOG or BATCH_DESTINATION_DIALOG
  * @param style its rows' layout, as the system's dialog of the same rows has it
  * @param uris its rows' sources in their order, LIST_DIALOG_URIS at most, which must stay while
  *        the dialog is open
+ * @param uri_count how many uris there are, 1 to LIST_DIALOG_URIS
  * @param prompt UTF-16, NUL-ended; NULL leaves the prompt as it is
  * @param keys its callbacks, which the dialog keeps a copy of
  * @return 1 when it opened

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) places its conflict page's button column each time the page
-// shows a save: a 20 ms timer on the column (0x120f4) runs 0x17e3c, which waits until every shown
-// button's label is laid out and then moves the column to its RCO's x (layout word 0xac) less half
-// the widest label (vtable +0x58: 0xac, 0, 0 and the vec4 {-widest / 2, 0, 0}). Without it the
-// column stands half its width too far right.
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) places its conflict page's button column each time
+ * the page
+ * shows a save: a 20 ms timer on the column (0x120f4) runs 0x17e3c, which waits until every shown
+ * button's label is laid out and then moves the column to its RCO's x (layout word 0xac) less half
+ * the widest label (vtable +0x58: 0xac, 0, 0 and the vec4 {-widest / 2, 0, 0}). Without it the
+ * column stands half its width too far right.
+ */
 #include "conflict_tick.h"
 
 #include <stddef.h>
@@ -13,9 +17,10 @@
 #include "paf.h"
 #include "widget_look.h"
 
+/** The RCO layout word the column's x comes from (see above). */
 #define COLUMN_X 0xac
 
-// The column's buttons, shown or not.
+/** The column's buttons, shown or not. */
 static const char *const kButtons[] = {CONFLICT_PAGE_OVERWRITE, CONFLICT_PAGE_OK,
                                        CONFLICT_PAGE_APPLY};
 #define BUTTONS (sizeof kButtons / sizeof kButtons[0])

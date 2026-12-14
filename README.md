@@ -26,6 +26,10 @@ XMB's Game column beside the system's Saved Data Utility and works like it.
 
 The **Cloud Save Utility** folder in the Game column holds:
 
+- **Cloud Storage**: the saved data in Google Drive. Triangle offers Copy, Copy Multiple, Delete,
+  Delete Multiple, Information, Sort By and Group Content, as in the system's Saved Data Utility.
+- **Local Storage**: the system's Saved Data Utility, where Copy and Copy Multiple can also copy to
+  the cloud.
 - **Sync with Server**: brings this PS3's saved data and Google Drive up to date with each other.
   It runs only when chosen, and remembers what both sides held after the last sync, so it can tell
   which side changed:
@@ -37,12 +41,11 @@ The **Cloud Save Utility** folder in the Game column holds:
     and asks again at the next sync. **Cloud Storage → Delete** removes it from the cloud.
 
   The questions come once everything else is done.
-- **Cloud Storage**: the saved data in Google Drive. Triangle offers Copy, Copy Multiple, Delete,
-  Delete Multiple, Information, Sort By and Group Content, as in the system's Saved Data Utility.
-- **Local Storage**: the system's Saved Data Utility, where Copy and Copy Multiple can also copy to
-  the cloud.
-- **Sign Out**
+- **Sign Out**, with the signed-in Google account under it
 - **Uninstall Cloud Save Utility**
+
+Signed out, it holds only **Sign In**, which shows a code to enter at google.com/device, and
+**Uninstall Cloud Save Utility**.
 
 Each PS3 user signs in and syncs on their own; the sign-in is kept in the user's saved data.
 
@@ -57,8 +60,14 @@ Google Drive keeps the saved data in a folder named **Cloud Save Utility**.
 
 ## Development
 
-- Plugins: `cmake -S plugin -B build/plugin -G Ninja -DCMAKE_TOOLCHAIN_FILE=<PS3DK>/cmake/ps3-ppu-toolchain.cmake`, then `cmake --build build/plugin`
+- App: the ps3dev SDK with `PS3DEV` and `PSL1GHT` set, as in
+  [package.yml](.github/workflows/package.yml), then `make`; a debug build that logs to a PC:
+  `make LOG_HOST=<PC address>`
+- Plugins (PS3DK, as in [package.yml](.github/workflows/package.yml)): `cmake -S plugin -B build/plugin -G Ninja -DCMAKE_TOOLCHAIN_FILE=<PS3DK>/cmake/ps3-ppu-toolchain.cmake`, then `cmake --build build/plugin`
 - Package: copy `csu_launcher.sprx`, `csu_menu.sprx`, `csu_menu.rco` and `csu_proxy.sprx` from `build/plugin` to `package/USRDIR/plugins`, then `make pkg`
-- Tests: `make -C tests test`
+- Tests: json-c, mbedTLS and zlib with their headers (Debian/Ubuntu: `libjson-c-dev libmbedtls-dev zlib1g-dev`, as in
+  [ci.yml](.github/workflows/ci.yml)), then `make -C tests test`
+- Format: clang-format 21.1.8 (`pip install clang-format==21.1.8`), as in
+  [ci.yml](.github/workflows/ci.yml): `git ls-files -z '*.c' '*.cpp' '*.h' | xargs -0 clang-format -i`
 - Release: push a `vMAJOR.MINOR` tag that matches `APP_VER` in `sfo.xml`
 - CI and the package build: [.github/workflows](.github/workflows)

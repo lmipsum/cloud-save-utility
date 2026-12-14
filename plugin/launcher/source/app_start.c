@@ -9,10 +9,15 @@
 #include "paf.h"
 #include "vsh_plugins.h"
 
-// xmb_plugin's interface that loads other plugins, and game_ext_plugin's id among them, as webMAN
-// MOD's vsh/xmb_plugin.h describes them.
+/**
+ * @name xmb_plugin's plugin loader
+ * xmb_plugin's interface that loads other plugins ('XMM0'), and game_ext_plugin's id among them,
+ * as webMAN MOD's vsh/xmb_plugin.h describes them.
+ * @{
+ */
 #define XMM0_INTERFACE 0x584d4d30
 #define GAME_EXT_PLUGIN 0x16
+/** @} */
 
 /** The start of xmb_plugin's XMM0 interface. */
 typedef struct
@@ -27,10 +32,13 @@ typedef struct
 /** game_ext_plugin's interface 1, entry 3: starts the installed game in a folder. */
 typedef int (*select_by_folder)(const char *folder, int place);
 #define SELECT_BY_FOLDER 3
-// The folder is one in /dev_hdd0/game.
+/** select_by_folder's place: the folder is one in /dev_hdd0/game. */
 #define HDD_GAME 2
 
-/** Starts the app, once game_ext_plugin is loaded; the launcher's teardown waits for it. */
+/**
+ * LoadPlugin3's handler, in paf's job: starts the app once game_ext_plugin is loaded. The
+ * launcher's teardown waits for it.
+ */
 static void on_game_ext_loaded(void)
 {
     const int view = View_Find("game_ext_plugin");

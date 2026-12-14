@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "sys_prx_for_user.h"
 #include "vsh_types.h"
 #include "xsetting.h"
 
@@ -18,6 +19,8 @@
 
 static char g_root[PATH_BYTES];
 static size_t g_read_cap;
+/** The start of the console paths whose unlink fails; empty for none. */
+static char g_failing_unlinks[PATH_BYTES];
 static int g_open_files;
 static int g_opens;
 static int g_blocks;
@@ -25,7 +28,7 @@ static size_t g_bytes;
 static size_t g_peak;
 static int32_t g_user = 1;
 static DIR *g_directories[DIRECTORIES];
-// The PC's path of each open directory, which its entries' sizes are read under.
+/** The PC's path of each open directory, which its entries' sizes are read under. */
 static char g_directory_paths[DIRECTORIES][PATH_BYTES];
 
 void fake_fs_set_root(const char *root)
@@ -36,6 +39,11 @@ void fake_fs_set_root(const char *root)
 void fake_fs_set_read_cap(size_t bytes)
 {
     g_read_cap = bytes;
+}
+
+void fake_fs_fail_unlinks(const char *prefix)
+{
+    snprintf(g_failing_unlinks, sizeof g_failing_unlinks, "%s", prefix != NULL ? prefix : "");
 }
 
 int fake_fs_opens(void)
@@ -137,6 +145,11 @@ int cellFsStat(const char *path, CellFsStat *status)
 
 int cellFsUnlink(const char *path)
 {
+    if (g_failing_unlinks[0] != '\0' &&
+        strncmp(path, g_failing_unlinks, strlen(g_failing_unlinks)) == 0)
+    {
+        return -1;
+    }
     char pc[PATH_BYTES];
     return unlink(pc_path(path, pc));
 }
@@ -275,4 +288,41 @@ const xsetting_users_table *xsetting_users(void)
 {
     static const xsetting_users_table kUsers = {{NULL}, current_user};
     return &kUsers;
+}
+
+// sysPrxForUser's C functions, which the console's liblv2 has, are the C library's on the PC.
+size_t _sys_strlen(const char *text)
+{
+    return strlen(text);
+}
+
+int _sys_strcmp(const char *a, const char *b)
+{
+    return strcmp(a, b);
+}
+
+int _sys_strncmp(const char *a, const char *b, size_t count)
+{
+    return strncmp(a, b, count);
+}
+
+int _sys_memcmp(const void *a, const void *b, size_t count)
+{
+    return memcmp(a, b, count);
+}
+
+void *_sys_memcpy(void *to, const void *from, size_t count)
+{
+    return memcpy(to, from, count);
+}
+
+void *_sys_memset(void *to, int value, size_t count)
+{
+    return memset(to, value, count);
+}
+
+void _sys_qsort(void *elements, size_t count, size_t size,
+                int (*order)(const void *a, const void *b))
+{
+    qsort(elements, count, size, order);
 }

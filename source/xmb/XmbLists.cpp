@@ -6,7 +6,6 @@
 #include "xmb/XmbScripts.h"
 
 #include "sync/GameName.h"
-#include "sync/TextSuffix.h"
 
 #include "cloud_storage_name.h"
 #include "console_names.h"
@@ -14,10 +13,8 @@
 #include "save_folder_name.h"
 
 #include <algorithm>
-#include <cstring>
 #include <functional>
 #include <iterator>
-#include <sstream>
 
 namespace
 {
@@ -46,24 +43,27 @@ const char kUninstallTitle[] = "Uninstall Cloud Save Utility";
 const char kUninstallInfo[] = "Removes Cloud Save Utility's XMB entries and helper from this PS3.";
 // The system's icons, by their names in explore_plugin's resources (explore_plugin_full.rco), where
 // the XMB looks an icon_rsc up; a name not there shows no icon (measured on RPCS3). Only names a
-// stock firmware has: a custom firmware adds its own. The rows' own; a downloaded save without an
-// icon of its own, which a game's folder none of whose listed saves has one shares; and a save
-// only in the cloud. The app's folder and its Cloud
-// Storage row show the app's own pictures (XmbPlace::folderIcon, XmbPlace::cloudIcon).
+// stock firmware has, as those a custom firmware adds are not on every console. In turn: the sync
+// row's; the sign-in and sign-out rows'; the uninstall row's; a save the console has the cloud's
+// copy of but no icon of to show, and a game's folder none of whose listed saves shows its own;
+// and a save only in the cloud. The app's folder and its Cloud Storage row show the app's own
+// pictures (XmbPlace::folderIcon, XmbPlace::cloudIcon).
 const char kSyncIcon[] = "tex_loading_icon";
 const char kAccountIcon[] = "tex_Avatar_Default";
 const char kUninstallIcon[] = "item_tex_cam_icon";
 const char kDownloadedIcon[] = "item_tex_ps3util";
 const char kInCloudIcon[] = "tex_album_icon";
-// The longest title, sub-title and detail a PARAM.SFO holds. A text from the cloud may be
+// The longest title, sub-title and detail a PARAM.SFO holds, its closing NUL not counted
+// (https://www.psdevwiki.com/ps3/PARAM.SFO). A text from the cloud may be
 // anything: the lists keep at most these, and the rows' index also cuts a save's name, its date,
 // size and description to the sizes below, so that each of its lines, and each line of the
-// selection lists, fits what the plugin reads as one (plugin/common/file_lines.h: 4095 bytes), even
-// with every character escaped to two. A row's title and description are cut alike in the XMB's
-// lists and in the index, by which the plugin finds the row.
-const std::size_t kTitleMaxBytes = 128;
-const std::size_t kSubtitleMaxBytes = 128;
-const std::size_t kDetailMaxBytes = 1024;
+// selection lists, fits what the plugin reads as one (plugin/launcher_menu/file_lines.h:
+// FILE_LINE_MAX_BYTES, its NUL included), even with every character escaped to two. A row's title
+// and description are cut alike in the XMB's lists and in the index, by which the plugin finds
+// the row.
+const std::size_t kTitleMaxBytes = 127;
+const std::size_t kSubtitleMaxBytes = 127;
+const std::size_t kDetailMaxBytes = 1023;
 // A name, a key or a game's ID: a save folder's name has 31 bytes at most, and an ID 9.
 const std::size_t kNameMaxBytes = 64;
 // A date or a size as shown, and the description of a row: a sub-title, a date and a size.
@@ -76,19 +76,12 @@ const char kSelectTitle[] = "Ps3SaveData:Common.title";
 const char kSelectSubtitle[] = "Ps3SaveData:Ps3SaveData.subTitle";
 const char kSelectDirectory[] = "Ps3SaveData:Common.dirPath";
 const char kSelectName[] = "Ps3SaveData:Common.fileName";
-// The rows' index: what tells a game's row from a save's, and what separates the fields.
+// The rows' index: what tells the saves in the cloud's row, a game's and a save's apart, and what
+// separates the fields.
 const char kGameRecord[] = "G";
 const char kCloudRecord[] = "C";
 const char kSaveRecord[] = "S";
 const char kFieldSeparator = '\t';
-
-/** A count in digits; the console's C++ library offers no std::to_string. */
-std::string Digits(std::size_t count)
-{
-    std::ostringstream text;
-    text << count;
-    return text.str();
-}
 
 /** A text as an XML attribute or element holds it. */
 std::string Escaped(const std::string &text)
@@ -143,7 +136,12 @@ std::string ViewSource(const std::string &directory, const std::string &file,
     return CSU_XMB_URL_HOST + directory + file + "#" + view;
 }
 
-/** The pairs that make a row run its script, through idle_plugin: webMAN MOD's proxy or the app's.
+/**
+ * The pairs that make a row run its script. Cobra maps idle_plugin to webMAN MOD's proxy or the
+ * app's, which takes the module_action as a web command; webMAN's /play.ps3 followed by a script's
+ * path runs the script. Sources: webMAN MOD's proxy,
+ * https://github.com/aldostools/webMAN-MOD/blob/master/_Projects_/wm_proxy/README.md, and its
+ * /play.ps3, https://github.com/aldostools/webMAN-MOD/blob/master/include/cmd/pad_combo_play.h.
  */
 std::string ActionPairs(const XmbPlace &place, const std::string &key)
 {
@@ -232,7 +230,8 @@ MenuRows MakeMenuRows(const XmbPlace &place, bool signedIn, bool rowsRun,
     rows.tables +=
         Table(kCloudKey, Pair("icon", place.cloudIcon) + Pair("title", CLOUD_STORAGE_NAME) + free);
     // The system's own Saved Data Utility, under the user's name for it: the launcher plugin's hook
-    // gives its save rows' Options menu the app's copies to the cloud (plugin/launcher sdu_hook.h).
+    // gives its save rows' Options menu the app's copies to the cloud
+    // (plugin/launcher/source/sdu_hook.h).
     rows.tables += Table(kLocalKey, Pair("title", kLocalTitle) + SavedDataUtilityPairs());
     rows.localItem = SavedDataUtilityItem(kLocalKey);
     addAction(xmbSyncScript, kSyncIcon, Pair("title_rsc", kSyncRsc), kSyncInfo);
@@ -276,10 +275,10 @@ std::vector<GameRow> KeyRows(const std::vector<XmbGame> &games)
     std::size_t saveNumber = 0;
     for (std::size_t g = 0; g < games.size(); ++g)
     {
-        GameRow game{&games[g], kGameKeyPrefix + Digits(g), std::vector<SaveRow>()};
+        GameRow game{&games[g], kGameKeyPrefix + std::to_string(g), std::vector<SaveRow>()};
         for (const XmbSave &save : games[g].saves)
         {
-            game.saves.push_back(SaveRow{&save, kSaveKeyPrefix + Digits(saveNumber++)});
+            game.saves.push_back(SaveRow{&save, kSaveKeyPrefix + std::to_string(saveNumber++)});
         }
         rows.push_back(game);
     }
@@ -530,7 +529,7 @@ std::string RowsIndex(const std::vector<GameRow> &games)
         const XmbGame &listed = *game.game;
         const std::string gameKind = kGameRecord;
         const std::string info = GameInfo(listed);
-        const std::string count = Digits(listed.saves.size());
+        const std::string count = std::to_string(listed.saves.size());
         index += IndexLine({{gameKind, kNameMaxBytes},
                             {game.key, kNameMaxBytes},
                             {listed.titleId, kNameMaxBytes},
@@ -560,7 +559,7 @@ std::string RowsIndex(const std::vector<GameRow> &games)
 
 bool IsXmbListFile(const std::string &name)
 {
-    return EndsWith(name, CSU_LIST_SUFFIX) || name == xmbRowsFile;
+    return name.ends_with(CSU_LIST_SUFFIX) || name == xmbRowsFile;
 }
 
 std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
@@ -572,12 +571,12 @@ std::vector<std::string> StaleXmbFiles(const std::vector<std::string> &present,
     std::vector<std::string> stale;
     for (const std::string &name : present)
     {
-        const bool ours = std::any_of(std::begin(stems), std::end(stems), [&name](const char *stem)
-                                      { return name.compare(0, std::strlen(stem), stem) == 0; });
+        const bool ours = std::any_of(std::begin(stems), std::end(stems),
+                                      [&name](const char *stem) { return name.starts_with(stem); });
         const bool current =
             std::any_of(lists.files.begin(), lists.files.end(),
                         [&name](const XmbFile &file) { return file.name == name; });
-        if (EndsWith(name, CSU_LIST_SUFFIX) && ours && !current)
+        if (name.ends_with(CSU_LIST_SUFFIX) && ours && !current)
         {
             stale.push_back(name);
         }

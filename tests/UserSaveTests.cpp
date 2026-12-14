@@ -85,7 +85,8 @@ TEST(TheSignInIsKeptProtectedInTheUsersSaveAndGoesWithTheListsAtTheSignOut)
     config.refreshToken = "token";
     SaveConfig(save, config);
     save.Write("STATE.DAT", "state", SaveFileKind::Protected);
-    CHECK(WriteUserXmbLists(save, MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle)));
+    WriteUserXmbLists(save, MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle));
+    CHECK(save.Commit());
     CHECK(store.kinds[configFile] == SaveFileKind::Protected);
     UserSave loaded(store);
     loaded.Load();
@@ -94,7 +95,8 @@ TEST(TheSignInIsKeptProtectedInTheUsersSaveAndGoesWithTheListsAtTheSignOut)
     // The sign-out deletes the sign-in and the lists in one write; the sync state stays.
     const int stores = store.stores;
     SaveConfig(loaded, Config());
-    CHECK(RemoveUserXmbLists(loaded));
+    RemoveUserXmbLists(loaded);
+    CHECK(loaded.Commit());
     CHECK_EQUAL(stores + 1, store.stores);
     CHECK(console.List(SaveFolder(console)) == std::vector<std::string>{"STATE.DAT"});
 }
@@ -125,7 +127,9 @@ TEST(UserListsGoIntoTheUsersSaveAndOlderOnesLeaveItInTheSameWrite)
     CHECK(save.Commit());
     const XmbLists lists = MakeXmbLists(kXmbPlace, true, true, "", SortableGames(), kNewestByTitle);
     const int stores = store.stores;
-    CHECK(WriteUserXmbLists(save, lists));
+    WriteUserXmbLists(save, lists);
+    CHECK_EQUAL(stores, store.stores);
+    CHECK(save.Commit());
     CHECK_EQUAL(stores + 1, store.stores);
     std::vector<std::string> expected{"STATE.DAT"};
     for (const XmbFile &file : lists.files)
@@ -210,7 +214,8 @@ TEST(ASaveThatCouldNotBeReadCountsAsSignedOutAndTakesNoWrite)
     UserSave save(store);
     save.Load();
     Config config;
-    CHECK(KeepSignIn(save, config, "token"));
+    KeepSignIn(save, config, "token");
+    CHECK(save.Commit());
     const int stores = store.stores;
     // A failure the system does not call a broken save, as of the disk: the sign-in it may hold
     // is not this run's, and nothing of the run is written over it.
@@ -221,44 +226,84 @@ TEST(ASaveThatCouldNotBeReadCountsAsSignedOutAndTakesNoWrite)
     CHECK(!LoadConfig(unread, none) && none.refreshToken.empty());
     unread.Write("STATE.DAT", "state", SaveFileKind::Protected);
     CHECK(!unread.Commit());
-    CHECK(!KeepSignIn(unread, none, "other") && none.refreshToken.empty());
+    Config other;
+    KeepSignIn(unread, other, "other");
+    CHECK(!unread.Commit());
     CHECK_EQUAL(stores, store.stores);
     CHECK(console.List(SaveFolder(console)) == std::vector<std::string>{configFile});
     // A broken one is signed out too, and the next write makes it anew.
     store.loadFails = SaveLoad::Broken;
     UserSave broken(store);
     CHECK(broken.Load() == SaveLoad::Broken && broken.Names().empty());
-    CHECK(KeepSignIn(broken, none, "other"));
+    KeepSignIn(broken, none, "other");
+    CHECK(broken.Commit());
     CHECK_EQUAL(stores + 1, store.stores);
 }
 
-TEST(ASignInOrOutTheSaveCannotKeepLeavesTheSaveAndTheSignInAsTheyWere)
+TEST(ASignInIsStagedAndGoesWithTheListsInOneWrite)
 {
     TestConsole console;
     FolderSaveStore store(console, SaveFolder(console));
     UserSave save(store);
     save.Load();
     Config config;
-    store.failing = true;
-    CHECK(!KeepSignIn(save, config, "token"));
-    CHECK(config.refreshToken.empty() && !LoadConfig(save, config));
-    // Nothing of it is left staged for a later write to keep.
-    store.failing = false;
-    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    KeepSignIn(save, config, "token");
+    CHECK(config.refreshToken == "token");
+    CHECK_EQUAL(0, store.stores);
+    WriteUserXmbLists(save, MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle));
     CHECK(save.Commit());
-    CHECK(console.List(SaveFolder(console)) == std::vector<std::string>{"STATE.DAT"});
-    CHECK(KeepSignIn(save, config, "token") && config.refreshToken == "token");
-    CHECK(WriteUserXmbLists(save, MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle)));
+    CHECK_EQUAL(1, store.stores);
+    UserSave loaded(store);
+    loaded.Load();
+    Config read;
+    CHECK(LoadConfig(loaded, read) && read.refreshToken == "token");
+    std::string menu;
+    CHECK(loaded.Read(xmbMenuFile, menu) && !menu.empty());
+}
+
+TEST(ASignInTheSaveCannotKeepStaysStagedForTheNextWrite)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    save.Load();
+    Config config;
+    KeepSignIn(save, config, "token");
+    store.failing = true;
+    CHECK(!save.Commit());
+    CHECK(console.List(SaveFolder(console)).empty());
+    store.failing = false;
+    CHECK(save.Commit());
+    UserSave loaded(store);
+    loaded.Load();
+    Config read;
+    CHECK(LoadConfig(loaded, read) && read.refreshToken == "token");
+}
+
+TEST(ASignOutTheSaveCannotKeepLeavesTheSaveAndTheSignInAsTheyWere)
+{
+    TestConsole console;
+    FolderSaveStore store(console, SaveFolder(console));
+    UserSave save(store);
+    save.Load();
+    Config config;
+    save.Write("STATE.DAT", "state", SaveFileKind::Protected);
+    KeepSignIn(save, config, "token");
+    WriteUserXmbLists(save, MakeXmbLists(kXmbPlace, true, true, "", {}, kNewestByTitle));
+    CHECK(save.Commit());
     const std::vector<std::string> kept = console.List(SaveFolder(console));
     store.failing = true;
     CHECK(!ForgetSignIn(save, config));
     Config read;
     CHECK(config.refreshToken == "token" && LoadConfig(save, read) && read.refreshToken == "token");
     store.failing = false;
+    // Nothing of it is left staged for a later write to keep.
     const int stores = store.stores;
     CHECK(save.Commit());
     CHECK_EQUAL(stores, store.stores);
     CHECK(console.List(SaveFolder(console)) == kept);
+    // The sign-out is one write of its own.
     CHECK(ForgetSignIn(save, config) && config.refreshToken.empty());
+    CHECK_EQUAL(stores + 1, store.stores);
     CHECK(console.List(SaveFolder(console)) == std::vector<std::string>{"STATE.DAT"});
 }

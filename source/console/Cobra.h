@@ -17,7 +17,7 @@ void RestartConsole();
 
 /**
  * Maps the folder the XMB's folder row opens (CSU_CURRENT_DIR) to a set of lists, as the launcher
- * plugin does as a user logs in (plugin/launcher current_lists.h).
+ * plugin does as a user logs in (plugin/launcher/source/current_lists.h).
  * @param directory the set's folder: the user's save, or the signed-out lists
  * @return false when not mapped, as without Cobra
  */

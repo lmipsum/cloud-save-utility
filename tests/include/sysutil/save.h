@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2011 PSL1GHT Development Team
 // Stands in for PSL1GHT's <sysutil/save.h> when the app's code is built for the tests on a PC: the
 // save API's names and types the app uses, as PSL1GHT declares them. The calls are the tests' own
 // (FakeSaveApi.h).

@@ -37,18 +37,36 @@ struct FileToStore
 {
     std::string title;
     /** What the cloud shows about it; may be empty. */
-    std::string description;
+    std::string description{};
     /** The folder that holds it. */
-    std::string parentId;
+    std::string parentId{};
     /** The stored file to update; empty to create a new one. */
-    std::string fileId;
+    std::string fileId{};
     /** Whether it is marked as kept in the cloud only; an upload without the mark clears it. */
-    bool cloudOnly;
+    bool cloudOnly = false;
     /**
      * When its content last changed, as Drive writes modifiedDate; empty to leave Drive the time
      * of the upload.
      */
-    std::string modifiedDate;
+    std::string modifiedDate{};
+};
+
+/**
+ * The most content a queued file hands over in memory; a larger one is read from its local file.
+ * Drive takes this much with the file's metadata in one request.
+ */
+const unsigned long long oneRequestBytes = 5 * 1024 * 1024;
+
+/** A queued file's content, as made when its turn comes. */
+struct ContentToStore
+{
+    /** Whether data holds the content; else the queued local file does. */
+    bool inMemory = false;
+    /**
+     * The whole content, when inMemory; more than oneRequestBytes is written to the queued local
+     * file and uploaded from there.
+     */
+    std::string data;
 };
 
 /**
@@ -58,8 +76,14 @@ struct FileToStore
 class CloudStorage
 {
   public:
-    /** Fills in a queued file when its turn comes; false when nothing is to be uploaded. */
-    typedef std::function<bool(FileToStore &file)> PrepareFile;
+    /**
+     * Fills in a queued file when its turn comes: where and how to store it, and its content, in
+     * memory or in the queued local file; false when they cannot be made, which done is told as a
+     * failed upload.
+     */
+    typedef std::function<bool(FileToStore &file, ContentToStore &content)> PrepareFile;
+    /** Takes whether a queued move to the trash left the file out of the cloud (TrashFile()). */
+    typedef std::function<void(bool trashed)> Trashed;
     /** Takes what the cloud says about the item; without "id" when the request failed. */
     typedef std::function<void(const Json &item)> Done;
     /** Asked between requests; true lets the running ones finish and drops the rest. */
@@ -80,7 +104,7 @@ class CloudStorage
      * Every file in a folder, unless it is trashed; folders in it are left out.
      * @param folderId the folder
      * @param files receives what the cloud says about each file, with its "id", "title",
-     * "description", "md5Checksum", "fileSize", "modifiedDate" and "properties"
+     *        "description", "md5Checksum", "fileSize", "modifiedDate" and "properties"
      * @return false when the listing failed
      */
     virtual bool ListFiles(const std::string &folderId, Json::Array &files) = 0;
@@ -117,12 +141,20 @@ class CloudStorage
 
     /**
      * Queues storing a file; nothing is sent before RunQueue().
-     * @param path the local file
+     * @param path the local file, which holds the content unless prepare makes it in memory
      * @param prepare fills in the rest when the file's turn comes, and may write the file then
-     * @param done takes the stored file; not called when prepare refuses or the queue stops
+     * @param done takes the stored file, without "id" when prepare refused or the upload failed;
+     *        not called when the queue stops before the file's turn
      */
     virtual void QueueFile(const std::string &path, const PrepareFile &prepare,
                            const Done &done) = 0;
+    /**
+     * Queues moving a stored file to the trash, as TrashFile() moves one; nothing is sent before
+     * RunQueue().
+     * @param fileId the stored file
+     * @param done takes what came of it; not called when the queue stops before its turn
+     */
+    virtual void QueueTrash(const std::string &fileId, const Trashed &done) = 0;
     /** Sends the queued requests, many at once, until all are done or stop says so. */
     virtual void RunQueue(const Stop &stop) = 0;
 

@@ -16,25 +16,27 @@ double shownPercent = 0.0;
  * @param now the bytes moved so far
  * @param total the file's bytes
  */
-void ShowProgress(const char *direction, double now, double total)
+void ShowProgress(const char *direction, curl_off_t now, curl_off_t total)
 {
-    const double percent = now / total * 100;
+    const double percent = static_cast<double>(now) / static_cast<double>(total) * 100;
     if (percent - shownPercent > 1)
     {
         msgDialogProgressBarInc(MSG_PROGRESSBAR_INDEX1, percent - shownPercent);
-        debugPrintf("%s: %f of %f\r\n", direction, now, total);
+        debugPrintf("%s: %lld of %lld\r\n", direction, static_cast<long long>(now),
+                    static_cast<long long>(total));
         shownPercent = percent;
     }
 }
 
 /** curl's progress callback; a file moves one way, so only one of the totals is set. */
-int ReportProgress(void *, double downTotal, double downNow, double upTotal, double upNow)
+int ReportProgress(void *, curl_off_t downTotal, curl_off_t downNow, curl_off_t upTotal,
+                   curl_off_t upNow)
 {
-    if (downTotal > 0.0)
+    if (downTotal > 0)
     {
         ShowProgress("DOWN", downNow, downTotal);
     }
-    if (upTotal > 0.0)
+    if (upTotal > 0)
     {
         ShowProgress("UP", upNow, upTotal);
     }

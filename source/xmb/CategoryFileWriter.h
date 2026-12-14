@@ -9,8 +9,11 @@
 #include <functional>
 #include <string>
 
-// The XMB's Game column on the flash, after the flash's root: /dev_flash as the system reads it, or
-// a root that shows the flash writable.
+/**
+ * The XMB's Game column on the flash, after the flash's root: /dev_flash as the system reads it, or
+ * a root that shows the flash writable (XMB_CATEGORY_GAME_XML in
+ * https://github.com/aldostools/webMAN-MOD/blob/master/_Projects_/updater/source/main.c).
+ */
 const char categoryFileOnFlash[] = "/vsh/resource/explore/xmb/category_game.xml";
 
 /**

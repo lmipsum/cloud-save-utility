@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@ class Json
     Json();
     /** A string value. */
     explicit Json(const std::string &text);
+    /** A string value; text must not be null. */
     explicit Json(const char *text);
     /** An array of the given values. */
     explicit Json(const Array &items);
@@ -31,13 +33,12 @@ class Json
     static Json Parse(const std::string &text);
     /** The parsed file, or an empty object when it is missing or not valid JSON. */
     static Json Load(const std::string &path);
-    /** Writes the value to path; false when the file cannot be written. */
-    bool Save(const std::string &path) const;
 
     /** The member called key, or a null value when there is none. */
     Json operator[](const std::string &key) const;
     /** The element at index, or a null value when there is none. */
     Json operator[](std::size_t index) const;
+    /** Whether an object has a member called key; false for any other value. */
     bool Has(const std::string &key) const;
     /** True for null, an object without members and an array without elements. */
     bool IsEmpty() const;
@@ -48,6 +49,8 @@ class Json
 
     /** A string's text; any other value as JSON text; "" for null. */
     std::string Str() const;
+    /** The value as a whole number, as json_object_get_int64() makes it; 0 for null. */
+    std::int64_t Int64() const;
     /** The elements of an array; empty for any other value. */
     Array AsArray() const;
 

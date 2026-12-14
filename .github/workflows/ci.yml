@@ -1,5 +1,7 @@
 name: ci
 
+# Every push to master or dev, and every pull request: the format check, the package build, and
+# the tests on the PC and on a big-endian CPU like the PS3's.
 on:
   push:
     branches: [master, dev]
@@ -43,7 +45,8 @@ jobs:
       - name: Sync and plugin tests on the PC
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libjson-c-dev libmbedtls-dev
+          sudo apt-get install -y --no-install-recommends libjson-c-dev libmbedtls-dev \
+            zlib1g-dev
           make -C tests test
 
   big-endian-tests:
@@ -52,11 +55,13 @@ jobs:
     permissions:
       contents: read
     env:
-      # json-c and mbedTLS for the big-endian build, pinned by hash.
+      # json-c, mbedTLS and zlib for the big-endian build, pinned by hash.
       JSON_C_URL: https://github.com/json-c/json-c/archive/refs/tags/json-c-0.18-20240915.tar.gz
       JSON_C_SHA256: 3112c1f25d39eca661fe3fc663431e130cc6e2f900c081738317fba49d29e298
       MBEDTLS_URL: https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.6/mbedtls-3.6.6.tar.bz2
       MBEDTLS_SHA256: 8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a
+      ZLIB_URL: https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+      ZLIB_SHA256: 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -85,7 +90,15 @@ jobs:
             -DMBEDTLS_FATAL_WARNINGS=OFF \
             -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/mbedtls-ppc64
           cmake --build /tmp/mbedtls/build --parallel --target install
+      - name: zlib for big-endian
+        run: |
+          curl -fsSL "$ZLIB_URL" -o /tmp/zlib.tar.gz
+          echo "$ZLIB_SHA256  /tmp/zlib.tar.gz" | sha256sum -c -
+          mkdir /tmp/zlib && tar xzf /tmp/zlib.tar.gz -C /tmp/zlib --strip-components=1
+          cd /tmp/zlib
+          CHOST=powerpc64-linux-gnu ./configure --static --prefix=/tmp/zlib-ppc64
+          make install
       - name: Sync and plugin tests on a big-endian CPU (the PS3's byte order)
         run: |
           make -C tests test CROSS=powerpc64-linux-gnu- RUN=qemu-ppc64 JSON_C=/tmp/json-c-ppc64 \
-            MBEDTLS=/tmp/mbedtls-ppc64
+            MBEDTLS=/tmp/mbedtls-ppc64 ZLIB=/tmp/zlib-ppc64

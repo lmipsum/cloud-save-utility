@@ -1,39 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The hook's timer, and which of its parts runs where: the Options menu's and segments' hook
-// (sdu_options_hook.h) in the lists of the app's Local Storage folder, the refocus after the menu
-// (sdu_refocus.h) there too, and the look of the app's rows (row_look_hook.h) in the app's own
-// lists. The walks follow only pointers explore_plugin's own code follows: the manager's entries
-// (explore_entry.h), an entry's categories, a category's lists at +0x3c, and their items
-// (explore_items.h).
+/**
+ * @file
+ * The hook's timer, and which of its parts runs where: the Options menu's and segments' hook
+ * (sdu_options_hook.h) in the lists of the app's Local Storage folder, the refocus after the menu
+ * (sdu_refocus.h) there too, and the look of the app's rows (xmb_row_look_hook.h) in the app's own
+ * lists. The walks follow only pointers explore_plugin's own code follows: the manager's entries
+ * (explore_entry.h), an entry's categories, a category's lists at +0x3c, and their items
+ * (explore_items.h).
+ */
 #include "sdu_hook.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
+#include "csu_log.h"
 #include "explore_entry.h"
 #include "explore_query.h"
-#include "csu_log.h"
 #include "paf.h"
-#include "row_look_hook.h"
 #include "sdu_hook_state.h"
 #include "sdu_menu.h"
 #include "sdu_options_hook.h"
 #include "sdu_refocus.h"
 #include "vsh_memory.h"
-#include "vsh_types.h"
 #include "vsh_plugins.h"
+#include "vsh_types.h"
+#include "xmb_row_look_hook.h"
 
+/** The timer's id on its page ("csu" and 2); the info panel's timer is 1 (xmb_row_panel.c). */
 #define HOOK_TIMER 0x63737502
+/**
+ * @name The view and page the timer runs on
+ * xmb_plugin's page, which stays while the XMB is up.
+ * @{
+ */
 #define TIMER_VIEW VSH_XMB_PLUGIN
 #define TIMER_PAGE VSH_XMB_PAGE
-// Three frames: a list's new rows are hooked before Triangle can reach them, as a rule.
+/** @} */
+/** Three frames: a list's new rows are hooked before Triangle can reach them, as a rule. */
 #define TICK_MILLISECONDS 50.0f
-// Quiet looks in a row before the launcher's thread releases the hook itself (sdu_hook_round).
+/** Quiet looks in a row before the launcher's thread releases the hook itself (sdu_hook_round). */
 #define SDU_HOOK_QUIET_ROUNDS 2
 
 /**
- * Whether explore_plugin as loaded now has the option menu's word as traced, then which parts of
- * the hook are as traced; the checks run once per load address.
+ * Whether explore_plugin as loaded now has the option menu's word as traced; also records in the
+ * hook which parts of it are as traced. The checks run once per load address. In paf's job.
+ * @param hook the hook, whose checked_delta, menu_open and *_traced members are set
+ * @param delta explore_data_delta's, not 0
+ * @return 1 when the option menu's word is as traced, else 0
  */
 static int as_traced(sdu_hook *hook, uint32_t delta)
 {
@@ -43,8 +56,8 @@ static int as_traced(sdu_hook *hook, uint32_t delta)
         hook->menu_open = sdu_options_hook_menu_open(delta);
         hook->sdu_traced = hook->menu_open != 0 && sdu_options_hook_check(hook, delta);
         hook->refocus_traced = hook->sdu_traced && sdu_refocus_as_traced(hook, delta);
-        hook->rows_traced = hook->menu_open != 0 && row_look_hook_check_rows(hook, delta);
-        hook->folders_traced = hook->menu_open != 0 && row_look_hook_check_folders(hook, delta);
+        hook->rows_traced = hook->menu_open != 0 && xmb_row_look_hook_check_rows(hook, delta);
+        hook->folders_traced = hook->menu_open != 0 && xmb_row_look_hook_check_folders(hook, delta);
         if (!hook->sdu_traced)
         {
             csu_log("explore_plugin's saved data utility not as traced: not hooked");
@@ -65,7 +78,11 @@ static int as_traced(sdu_hook *hook, uint32_t delta)
     return hook->menu_open != 0;
 }
 
-/** Restores every hooked pointer in every open list of explore_plugin's. */
+/**
+ * Restores every hooked pointer in every open list of explore_plugin's. In paf's job.
+ * @param hook the hook
+ * @param delta explore_data_delta's, not 0
+ */
 static void restore_all(const sdu_hook *hook, uint32_t delta)
 {
     uint32_t entries[EXPLORE_ENTRIES_MAX];
@@ -87,7 +104,7 @@ static void restore_all(const sdu_hook *hook, uint32_t delta)
             {
                 const uint32_t list = memory_word(lists + 4u * (uint32_t)l);
                 sdu_options_hook_walk(hook, list, delta, SDU_OPTIONS_RESTORE);
-                row_look_hook_restore(hook, list);
+                xmb_row_look_hook_restore(hook, list);
             }
         }
     }
@@ -96,6 +113,8 @@ static void restore_all(const sdu_hook *hook, uint32_t delta)
 /**
  * What a folder level is to the hook, by its lists: the app's folder row's when one of them is its
  * list, another XMB list's when one is another XMB list, else one of explore_plugin's queries.
+ * @param from_end the level, counted from the current one (0) upwards
+ * @return SDU_MENU_LIST_OTHER also when the level has no lists
  */
 static enum sdu_menu_list level_of(int from_end)
 {
@@ -134,7 +153,13 @@ static int inside_instance(void)
     return 0;
 }
 
-/** Hooks the new objects of the current level's lists, where they are the instance's. */
+/**
+ * Hooks the new objects of the current level's lists, where they are the instance's: the segments
+ * on the app's folder row's own level, the save delegates' options on a level inside it.
+ * @param hook the hook
+ * @param delta explore_data_delta's, not 0
+ * @param current what the current level is (level_of(0))
+ */
 static void hook_instance(const sdu_hook *hook, uint32_t delta, enum sdu_menu_list current)
 {
     enum sdu_options_walk walk = SDU_OPTIONS_HOOK_SEGMENTS;
@@ -157,7 +182,9 @@ static void hook_instance(const sdu_hook *hook, uint32_t delta, enum sdu_menu_li
 /**
  * Takes the hook away: the pointers explore_plugin's lists still hold back to the originals, the
  * copies' slots back to the originals' for any object no list reaches any more, and the timer.
- * The app's rows keep the look they were given until explore_plugin lays them out anew.
+ * The app's rows keep the look they were given until explore_plugin lays them out anew. In paf's
+ * job.
+ * @param hook the hook; released is set
  * @param delta explore_plugin's data delta; 0 when it is gone or not as traced, and nothing is
  *        reachable
  */
@@ -176,7 +203,7 @@ static void release(sdu_hook *hook, uint32_t delta)
     PhHandler_KillTimerCB(hook->armed_page, HOOK_TIMER);
 }
 
-/** A round of the timer: hooks new objects, or takes the hook away. */
+/** A round of the timer, in paf's job: hooks new objects, or takes the hook away. */
 static void round_of(sdu_hook *hook)
 {
     const uint32_t delta = explore_data_delta();
@@ -204,11 +231,17 @@ static void round_of(sdu_hook *hook)
     }
     if ((hook->rows_traced || hook->folders_traced) && current == SDU_MENU_LIST_OTHER)
     {
-        row_look_hook_round(hook);
+        xmb_row_look_hook_round(hook);
     }
 }
 
-/** The timer, in paf's job. */
+/**
+ * The timer's callback, in paf's job (paf_timer_callback).
+ * @param widget the page the timer is on
+ * @param untraced unused
+ * @param untraced_too unused
+ * @param data the hook
+ */
 static void on_tick(void *widget, void *untraced, void *untraced_too, void *data)
 {
     (void)untraced;

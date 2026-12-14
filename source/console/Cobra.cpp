@@ -8,18 +8,27 @@
 #include <stdint.h>
 #include <sys/file.h>
 
+// psdevwiki's syscall table lists syscall 35 and sys_sm_shutdown's 0x8201, archived at
+// https://web.archive.org/web/20260818233001/https://www.psdevwiki.com/ps3/LV2_Functions_and_Syscalls
+
 namespace
 {
-// Cobra answers on syscall 8; asked for its version, it fails on a console without it.
+// Cobra answers on syscall 8; asked for its version, it fails on a console without it
+// (SC_COBRA_SYSCALL8 and SYSCALL8_OPCODE_GET_VERSION of
+// https://github.com/aldostools/webMAN-MOD/blob/master/cobra/syscall8.h).
 const u64 kCobraSyscall = 8;
 const u64 kCobraVersion = 0x7000;
-// Cobra's syscall 35 maps a path to another for the whole system, as webMAN MOD maps its files.
+// Cobra's syscall 35 maps a path to another for the whole system, as webMAN MOD maps its files
+// (sys_map_path of
+// https://github.com/aldostools/webMAN-MOD/blob/master/_Projects_/rawseciso/storage.h).
 const u64 kCobraMapPath = 35;
-// sys_sm_shutdown, asked to restart, as webMAN MOD's installer restarts the console.
+// sys_sm_shutdown, asked to load LPAR 1, which restarts the console, as webMAN MOD's installer
+// does (https://github.com/aldostools/webMAN-MOD/blob/master/_Projects_/updater/source/main.c).
 const u64 kSyscallSmShutdown = 379;
 const u64 kRestart = 0x8201;
 // The system writes this as it starts and removes it as it shuts down; found at the next start, it
-// makes the system say it was not turned off properly. webMAN MOD removes it before it restarts.
+// makes the system say it was not turned off properly. webMAN MOD's installer removes it before it
+// restarts.
 const char kRunningMark[] = "/dev_hdd0/tmp/turnoff";
 
 /** Asks Cobra for its version; negative without Cobra. */

@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "console/ConsoleIdentity.h"
 
-#include "console/Files.h"
+#include "console/ReadWholeFile.h"
 #include "console/XRegistry.h"
 #include "log/DebugLog.h"
+#include "text/ParseNumber.h"
 
 #include <ppu-lv2.h>
 #include <stdint.h>
-#include <stdlib.h>
 
 namespace
 {
 // The appliance info manager answers with the console's ids; it lets only custom firmware ask.
+// Syscall 867 is sys_ss_appliance_info_manager; packet 0x19003 is its "Get Device ID" (the IDPS)
+// and 0x19005 its "Get Open PS ID" (the PSID), as psdevwiki describes them, archived at
+// https://web.archive.org/web/20170727223736/http://www.psdevwiki.com/ps3/Appliance_Info_Manager
 const u64 kApplianceInfoSyscall = 867;
 const u32 kIdpsPacket = 0x19003;
 const u32 kPsidPacket = 0x19005;
@@ -39,6 +42,12 @@ std::string ConsoleId(u32 packet)
 
 std::optional<SaveTarget> ReadSaveTarget(const std::string &user)
 {
+    const std::optional<u32> userId = ParseNumber<u32>(user);
+    if (!userId)
+    {
+        debugPrintf("ReadSaveTarget: %s is no user's number\n", user.c_str());
+        return std::nullopt;
+    }
     const std::string idps = ConsoleId(kIdpsPacket);
     const std::string psid = ConsoleId(kPsidPacket);
     if (idps.size() != kIdpsSize || psid.size() != kPsidSize)
@@ -61,7 +70,5 @@ std::optional<SaveTarget> ReadSaveTarget(const std::string &user)
         debugPrintf("ReadSaveTarget: the user's account id cannot be found\n");
         return std::nullopt;
     }
-    // The console's C library offers strtoul only outside std.
-    const u32 userId = static_cast<u32>(strtoul(user.c_str(), nullptr, 10));
-    return SaveTarget{SaveOwner{userId, psid, *accountId}, idps};
+    return SaveTarget{SaveOwner{*userId, psid, *accountId}, idps};
 }

@@ -113,18 +113,11 @@ class SaveArchives
     /** Where a save's archive is kept while it moves. */
     std::string ArchivePath(const std::string &name) const;
     /**
-     * Writes a save's archive.
-     * @param save the save
-     * @param path where the archive goes
-     * @return the archive's MD5; empty when a file of the save cannot be read or archived, or
-     * the archive cannot be written
+     * The MD5 a save's archive has now, worked out as the archive is made, which is written
+     * nowhere.
+     * @return the MD5; empty when a file of the save cannot be read or archived
      */
-    std::string WriteArchive(const LocalSave &save, const std::string &path);
-    /**
-     * The MD5 a save's archive has now; the archive is written to tell and removed at once.
-     * @return the MD5; empty when the archive cannot be written
-     */
-    std::string ArchiveMd5(const LocalSave &save);
+    std::string ArchiveMd5(const LocalSave &save) const;
     /**
      * Downloads a save from the cloud. The archive's MD5 and every header are checked, and the save
      * is written whole in the work directory, before its folder takes the place of the save's: a
@@ -156,14 +149,15 @@ class SaveArchives
     /** Whether a save's PARAM.SFO on the console forbids copying it (ReadSfoCopyProtected()). */
     bool LocalCopyProtected(const std::string &name) const;
     /**
-     * Queues a save's archive for upload; the archive is written when its turn comes and removed
-     * once it is uploaded.
+     * Queues a save's archive for upload. The archive is made when its turn comes: in memory when
+     * it fits in one request (oneRequestBytes), else written to ArchivePath(), which goes once it
+     * is uploaded.
      * @param save the save; it must outlive the queue's run
      * @param folderId the cloud folder of the archives
      * @param fileId the archive to replace in the cloud; empty to create one
      * @param cloudOnly whether to mark it as kept in the cloud only
      * @param stored takes what the cloud says about the stored archive; without "id" when it
-     * failed
+     *        failed
      */
     void QueueUpload(const LocalSave &save, const std::string &folderId, const std::string &fileId,
                      bool cloudOnly, const std::function<void(const Json &)> &stored);
@@ -171,10 +165,13 @@ class SaveArchives
      * Uploads the cloud's whole queue, until all is uploaded, the user stops or the cloud is full;
      * the archives a stopped queue leaves behind are removed.
      * @param names the saves whose archives were queued, by this or by another SaveArchives with
-     * the same work directory
+     *        the same work directory
+     * @param stop asked between requests besides Stopped(); true drops the rest; may be empty
      */
-    void UploadQueue(const std::vector<std::string> &names);
-    /** True when the user stopped, the cloud has no room left or a save is out of place (Lost()).
+    void UploadQueue(const std::vector<std::string> &names,
+                     const CloudStorage::Stop &stop = CloudStorage::Stop());
+    /**
+     * True when the user stopped, the cloud has no room left or a save is out of place (Lost()).
      */
     bool Stopped() const;
     /**
@@ -202,6 +199,37 @@ class SaveArchives
         std::vector<TarFile> signing;
     };
 
+    /** Takes an archive's bytes as they are made; false when it cannot. */
+    typedef std::function<bool(const std::string &bytes)> ArchiveSink;
+
+    /**
+     * The sizes of a save's files, and of its archive.
+     * @param save the save
+     * @param sizes receives each file's size, in the order of save.files
+     * @param archive receives the archive's size
+     * @return false when a file cannot be archived, or its size cannot be read
+     */
+    bool ArchiveSizes(const LocalSave &save, std::vector<unsigned long long> &sizes,
+                      unsigned long long &archive) const;
+    /**
+     * Makes a save's archive, a header, a piece of a file or a padding at a time, so that a large
+     * save never sits in memory whole.
+     * @param save the save
+     * @param sizes its files' sizes (ArchiveSizes())
+     * @param sink takes the archive's bytes in turn
+     * @return false when a file cannot be read whole, or sink refused bytes
+     */
+    bool MakeArchive(const LocalSave &save, const std::vector<unsigned long long> &sizes,
+                     const ArchiveSink &sink) const;
+    /**
+     * Writes a save's archive to a file; a file that could not be written whole is removed.
+     * @param save the save
+     * @param sizes its files' sizes (ArchiveSizes())
+     * @param path where the archive goes
+     * @return false when it could not be written whole
+     */
+    bool WriteArchive(const LocalSave &save, const std::vector<unsigned long long> &sizes,
+                      const std::string &path);
     /** Reads a save's PARAM.SFO on the console; false when it cannot be read. */
     bool ReadLocalSfo(const std::string &name, std::string &sfo) const;
     /**
@@ -217,8 +245,10 @@ class SaveArchives
      * describes: into a new folder in the work directory, which then takes the place of the save
      * folder; the archive is removed.
      * @param name the save, never the app's own: its callers refuse that before the fetch
+     * @param cloudSave its archive in the cloud, which the base records
+     * @param fetched the archive (Fetch())
      * @return false when a file cannot be written or the folder cannot be put in place; the save
-     * folder is then as it was
+     *         folder is then as it was
      */
     bool WriteOwn(const std::string &name, const CloudSave &cloudSave, FetchedArchive &fetched);
     /**
@@ -255,6 +285,7 @@ class SaveArchives
     /**
      * Writes a fetched archive that TakeCopy() took into a new save folder of another place, as
      * Copy() describes; the archive is removed.
+     * @return Done; NoRoom when a USB device ran out of room, else Failed
      */
     Copied WriteElsewhere(const std::string &name, FetchedArchive &fetched, const CopyPlace &place);
     /**
@@ -280,7 +311,7 @@ class SaveArchives
      * @param files receives where each file lies in it
      * @param signing receives PARAM.SFO and PARAM.PFD, which are small
      * @return false when it is not a save's archive, is cut short, or holds a PARAM.SFO or
-     * PARAM.PFD too large to be one
+     *         PARAM.PFD too large to be one
      */
     bool ListArchive(const std::string &path, std::vector<ArchivedFile> &files,
                      std::vector<TarFile> &signing) const;

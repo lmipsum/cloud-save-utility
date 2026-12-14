@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) takes its overwrite question's arrow, tex_backup_arrow, and the
-// PS3's icon of its media table (0x7ae40), item_tex_ps3_icon, from its own view (0x3cfb4,
-// 0x3dc90); that view is loaded only while the utility runs, so they are read from its RCO here.
-// The file is only opened for reading; its parts are inflated on the VSH's heap and freed once
-// the surfaces have their copy.
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) takes its overwrite question's arrow,
+ * tex_backup_arrow, and the PS3's icon of its media table (0x7ae40), item_tex_ps3_icon, from its
+ * own view (0x3cfb4, 0x3dc90). That view is loaded only while the utility runs, so the images are
+ * read from its RCO here.
+ * The file is only opened for reading; its parts are inflated on the VSH's heap and freed once
+ * the surfaces have their copy.
+ */
 #include "sdu_images.h"
 
 #include <cell/fs/cell_fs_file_api.h>

@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "console/XRegistry.h"
 
+#include "binary/ByteOrder.h"
 #include "sync/ParamSfo.h"
+#include "text/Hex.h"
 
 #include <cstddef>
+#include <cstdint>
 
 namespace
 {
-// The layout psdevwiki.com describes (XRegistry.sys); its numbers are big-endian. The key table
-// starts after the header; each key is an id, the key's length, its type, the key and a NUL.
+// The layout psdevwiki describes, archived at
+// https://web.archive.org/web/20260625182423/https://www.psdevwiki.com/ps3/XRegistry.sys; its
+// numbers are big-endian. The key table starts after the header; each key is an id, the key's
+// length, its type, the key and a NUL.
 const std::size_t kKeyTableOffset = 0x10;
 const std::size_t kKeyHeaderSize = 5;
 const std::size_t kKeyLengthOffset = 2;
@@ -21,19 +26,6 @@ const std::size_t kValueKeyOffset = 2;
 const std::size_t kValueLengthOffset = 6;
 const std::size_t kValueTypeOffset = 8;
 const unsigned char kStringType = 2;
-
-/** The big-endian number of 2 bytes at an offset; the caller checks the bounds. */
-std::size_t ReadBigEndian16(const std::string &bytes, std::size_t offset)
-{
-    return static_cast<std::size_t>(static_cast<unsigned char>(bytes[offset])) << 8 |
-           static_cast<unsigned char>(bytes[offset + 1]);
-}
-
-/** Whether every character is a lower-case hex digit, as in an account id. */
-bool IsHexDigits(const std::string &text)
-{
-    return text.find_first_not_of("0123456789abcdef") == std::string::npos;
-}
 
 // What looking for a key found, besides where the key starts.
 const std::size_t kKeyAbsent = static_cast<std::size_t>(-1);
@@ -53,7 +45,7 @@ std::size_t FindKey(const std::string &registry, const std::string &key)
         {
             return kKeyAbsent;
         }
-        const std::size_t length = ReadBigEndian16(registry, at + kKeyLengthOffset);
+        const std::size_t length = ReadBigEndian<std::uint16_t>(registry, at + kKeyLengthOffset);
         if (length > registry.size() - at - kKeyHeaderSize)
         {
             return kKeyTableDamaged;
@@ -84,12 +76,12 @@ std::optional<std::string> FindAccountId(const std::string &registry, const std:
     bool emptyValue = false;
     for (std::size_t at = kValueTableOffset; at + kValueHeaderSize < registry.size(); ++at)
     {
-        if (ReadBigEndian16(registry, at + kValueKeyOffset) != key ||
+        if (ReadBigEndian<std::uint16_t>(registry, at + kValueKeyOffset) != key ||
             static_cast<unsigned char>(registry[at + kValueTypeOffset]) != kStringType)
         {
             continue;
         }
-        const std::size_t length = ReadBigEndian16(registry, at + kValueLengthOffset);
+        const std::size_t length = ReadBigEndian<std::uint16_t>(registry, at + kValueLengthOffset);
         const std::size_t value = at + kValueHeaderSize;
         if (length > registry.size() - value)
         {
@@ -97,7 +89,7 @@ std::optional<std::string> FindAccountId(const std::string &registry, const std:
         }
         const std::string text = registry.substr(value, length);
         if (length == kAccountIdSize + 1 && text.back() == '\0' &&
-            IsHexDigits(text.substr(0, kAccountIdSize)))
+            IsLowerHex(text.substr(0, kAccountIdSize)))
         {
             return text.substr(0, kAccountIdSize);
         }

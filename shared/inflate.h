@@ -11,6 +11,8 @@
 
 /**
  * Inflates a whole zlib stream: no preset dictionary, its Adler-32 checked.
+ * @param in the stream
+ * @param bytes the stream's bytes
  * @param out receives the inflated bytes
  * @param room the out buffer's bytes
  * @param written receives how many bytes were inflated

@@ -6,7 +6,10 @@
 
 namespace
 {
-// The Saved Data Utility for PS3 saves in category_game.xml; the folder goes after it.
+// The Saved Data Utility for PS3 saves in category_game.xml, a folder-pixmap Query in the root view
+// and others (webMAN MOD ships a copy of the file:
+// https://github.com/aldostools/webMAN-MOD/blob/master/_Projects_/updater/pkgfiles/USRDIR/xmb/category_game.xml);
+// the folder goes after it.
 const char kSavedDataUtilityKey[] = "key=\"seg_sdps3\"";
 // The app's element around its key and its list file's address, which differs between versions and
 // places.
@@ -93,6 +96,9 @@ struct Span
 /**
  * The app's line around one place of its key: the line end and indentation before the element,
  * and the element.
+ * @param key where the key is in the file
+ * @param before the line end and indentation the app puts before its element
+ * @param line receives the line
  * @return false when the key there is not the key of an element just as the app writes it, at a
  *         place where the app puts one
  */
@@ -149,6 +155,9 @@ std::string Without(const std::string &category, const std::vector<Span> &lines)
 /**
  * Checks, apart from how it was made, that the result is the file without exactly the app's lines,
  * and that the Game column's own entries and views are all still there.
+ * @param category the file
+ * @param result the file as the edit left it
+ * @param lines the app's lines, in the file's order
  */
 bool IsFileWithoutLines(const std::string &category, const std::string &result,
                         const std::vector<Span> &lines)

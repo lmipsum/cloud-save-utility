@@ -60,7 +60,7 @@ void SyncState::Forget(const std::string &name)
     m_bases.erase(name);
 }
 
-bool SyncState::Save() const
+void SyncState::Stage() const
 {
     Json::Array saves;
     for (const auto &base : m_bases)
@@ -77,5 +77,4 @@ bool SyncState::Save() const
     // No backup is kept: a broken save counts as signed out, and the next sync finds the bases
     // again by the MD5 of each save's archive.
     m_save.Write(kStateFile, state.Str(), SaveFileKind::Protected);
-    return m_save.Commit();
 }

@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) decodes a thumbnail in its image job (0x33fa0), with the
-// request its pages make (0x26a8c: the extent 320 x 176, no other option): paf::Image::Open with
-// format 0, SetExtent with resize type 1, a Surface of 0x68 bytes of the image's mode, its pixels
-// from ToBuffer (decoding option 2 at 0x4000 first, then at 0) copied with a pitch of whole
-// alignment units; the image is destroyed and deleted after. Its job's cancel checks are left
-// out, as the page decodes at once, and so is the colour table it attaches for an image of a
-// palette mode: paf decodes a palette PNG into the same mode as a truecolour one (mode 4 for both,
-// measured).
-// An image of another size is decoded the same way, at its own extent.
-// A surface of RGBA pixels is made as paf makes one for a PNG it decodes: mode 4, layout word 1,
-// the pixels in order 1 and in the same byte order, R, G, B, A (measured on a decoded icon).
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) decodes a thumbnail in its image job (0x33fa0),
+ * with the
+ * request its pages make (0x26a8c: the extent 320 x 176, no other option): paf::Image::Open with
+ * format 0, SetExtent with resize type 1, a Surface of 0x68 bytes of the image's mode, its pixels
+ * from ToBuffer (decoding option 2 at 0x4000 first, then at 0) copied with a pitch of whole
+ * alignment units; the image is destroyed and deleted after. Its job's cancel checks are left
+ * out, as the page decodes at once, and so is the colour table it attaches for an image of a
+ * palette mode: paf decodes a palette PNG into the same mode as a truecolour one (mode 4 for both,
+ * measured).
+ * An image of another size is decoded the same way, at its own extent.
+ * A surface of RGBA pixels is made as paf makes one for a PNG it decodes: mode 4, layout word 1,
+ * the pixels in order 1 and in the same byte order, R, G, B, A (measured on a decoded icon).
+ */
 #include "image_surface.h"
 
 #include <stddef.h>
@@ -20,24 +24,35 @@
 #include "vsh_types.h"
 #include "vtable.h"
 
+/** @name A save icon's size in pixels @{ */
 #define ICON_WIDTH 320
 #define ICON_HEIGHT 176
+/** @} */
+/** @name The system's decode request (see above) @{ */
 #define IMAGE_FORMAT_ANY 0
 #define RESIZE_TYPE 1
 #define WHOLE_BUFFER 1
 #define DECODE_OPTION 2
 #define DECODE_OPTION_FIRST 0x4000
 #define DECODE_OPTION_AGAIN 0
+/** @} */
+/** A paf::Surface's bytes. */
 #define SURFACE_BYTES 0x68
-// The surface's other constructor arguments, the system's: its order, a flag, a count.
+/** @name The surface's other constructor arguments, the system's: its order, a flag, a count @{ */
 #define SURFACE_ORDER 1
 #define SURFACE_FLAG 0
 #define SURFACE_COUNT 1
+/** @} */
+/** @name A copy into the whole surface: from its start, every row @{ */
 #define COPY_AT 0
 #define COPY_ALL_ROWS (-1)
-// paf::Image's fields the system reads: its attributes (width and height first), the word it
-// hands the surface's constructor, its mode, its pixels' order and the alignment of a row of its
-// pixels.
+/** @} */
+/**
+ * @name paf::Image's fields the system reads, by offset
+ * Its attributes (width and height first), the word it hands the surface's constructor, its mode,
+ * its pixels' order and the alignment of a row of its pixels.
+ * @{
+ */
 #define IMAGE_ATTR 0x2c
 #define IMAGE_WIDTH 0x2c
 #define IMAGE_HEIGHT 0x30
@@ -45,9 +60,12 @@
 #define IMAGE_MODE 0x64
 #define IMAGE_ORDER 0x68
 #define IMAGE_ROW_ALIGNMENT 0x74
+/** @} */
+/** @name A surface of RGBA pixels, as paf makes one for a decoded PNG (see above) @{ */
 #define RGBA_MODE 4
 #define RGBA_LAYOUT 1
 #define RGBA_ORDER 1
+/** @} */
 
 /** What Image::ToBuffer gives. */
 typedef struct

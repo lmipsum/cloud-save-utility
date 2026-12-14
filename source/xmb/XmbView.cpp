@@ -20,7 +20,10 @@ char GroupLetter(XmbGroup group)
     return kGroupLetters[static_cast<std::size_t>(group)];
 }
 
-/** A view's letter as a file's name has it, by the plugins' rule (xmb_view_file_letter()). */
+/**
+ * A view's letter as a file's name has it, by the plugins' rule (xmb_view_file_letter() in
+ * plugin/launcher_menu/xmb_view.h).
+ */
 char FileLetter(char letter)
 {
     return static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));

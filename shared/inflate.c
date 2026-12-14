@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Inflates bit by bit through canonical Huffman codes counted per length, which needs no tables
 // beyond the stack: the modules' one segment is read-only, so nothing is kept between calls.
-// It follows Mark Adler's puff (zlib's contrib/puff/puff.c).
+// It follows Mark Adler's puff:
+// https://github.com/madler/zlib/blob/develop/contrib/puff/puff.c
 #include "inflate.h"
 
 #include <stddef.h>

@@ -31,7 +31,10 @@ struct XmbScript
 /** How a row's script is named in XmbPlace::scriptDirectory, after the row's key. */
 const char xmbScriptSuffix[] = CSU_SCRIPT_SUFFIX;
 
-/** What a row asks the app to do, as the action file holds it. */
+/**
+ * @name What a row asks the app to do, as the action file holds it
+ * @{
+ */
 const char xmbSync[] = "sync";
 const char xmbSignIn[] = "signin";
 const char xmbSignOut[] = "signout";
@@ -40,12 +43,17 @@ const char xmbSignOut[] = "signout";
  * its launcher plugin; the user then deletes the app, and its game data in the Game Data Utility.
  */
 const char xmbUninstall[] = "uninstall";
+/** @} */
 
-/** The rows that act, by their keys and the actions their scripts leave. */
+/**
+ * @name The rows that act, by their keys and the actions their scripts leave
+ * @{
+ */
 extern const XmbScript xmbSignInScript;
 extern const XmbScript xmbSyncScript;
 extern const XmbScript xmbSignOutScript;
 extern const XmbScript xmbUninstallScript;
+/** @} */
 
 /**
  * The rows' scripts, by their names in XmbPlace::scriptDirectory, with the action each leaves:

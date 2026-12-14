@@ -23,7 +23,11 @@ std::string MakeTar(std::vector<TarFile> files);
  */
 bool ReadTar(const std::string &archive, std::vector<TarFile> &files);
 
-/** A save owner for tests: a user number, a PSID of one repeated byte, and an account id. */
+/**
+ * A save owner for tests.
+ * @param psidByte the byte its PSID repeats
+ * @param accountId its account id, padded with NULs to the full size
+ */
 SaveOwner TestOwner(std::uint32_t userId, char psidByte, const std::string &accountId);
 
 /**

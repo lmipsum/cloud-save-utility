@@ -208,11 +208,17 @@ Json TestCloud::UploadFile(const std::string &path, const FileToStore &file,
     }
     std::ostringstream content;
     content << local.rdbuf();
+    ++m_uploadsFromFiles;
+    return Upload(content.str(), file, mimeType);
+}
+
+Json TestCloud::Upload(const std::string &content, const FileToStore &file,
+                       const std::string &mimeType)
+{
     if (file.fileId.empty())
     {
-        const Json created =
-            Create(TestCloudItem{file.title, file.parentId, mimeType, content.str()},
-                   file.description, file.cloudOnly);
+        const Json created = Create(TestCloudItem{file.title, file.parentId, mimeType, content},
+                                    file.description, file.cloudOnly);
         TakeDate(created["id"].Str(), file);
         return created;
     }
@@ -220,7 +226,7 @@ Json TestCloud::UploadFile(const std::string &path, const FileToStore &file,
     {
         return Json();
     }
-    m_items[file.fileId].content = content.str();
+    m_items[file.fileId].content = content;
     m_descriptions[file.fileId] = file.description;
     m_cloudOnly[file.fileId] = file.cloudOnly;
     TakeDate(file.fileId, file);
@@ -263,15 +269,45 @@ void TestCloud::QueueFile(const std::string &path, const PrepareFile &prepare, c
         [this, path, prepare, done]
         {
             FileToStore file{};
-            if (prepare(file))
+            ContentToStore content;
+            if (!prepare(file, content))
             {
-                done(UploadFile(path, file, octetMime));
+                done(Json());
+                return;
             }
+            if (content.inMemory && content.data.size() > oneRequestBytes)
+            {
+                // More than one request takes: the archive was to go through its file.
+                ++m_oversizedInMemory;
+            }
+            done(content.inMemory ? Upload(content.data, file, octetMime)
+                                  : UploadFile(path, file, octetMime));
         });
+}
+
+void TestCloud::QueueTrash(const std::string &fileId, const Trashed &done)
+{
+    m_queue.push_back([this, fileId, done] { done(TrashFile(fileId)); });
+}
+
+int TestCloud::UploadsFromFiles() const
+{
+    return m_uploadsFromFiles;
+}
+
+int TestCloud::OversizedInMemory() const
+{
+    return m_oversizedInMemory;
+}
+
+int TestCloud::QueueRuns() const
+{
+    return m_queueRuns;
 }
 
 void TestCloud::RunQueue(const Stop &stop)
 {
+    ++m_queueRuns;
     std::vector<std::function<void()>> queue;
     queue.swap(m_queue);
     for (const std::function<void()> &request : queue)

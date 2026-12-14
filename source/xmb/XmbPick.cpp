@@ -12,15 +12,17 @@
 #include "save_folder_name.h"
 
 #include <algorithm>
+#include <functional>
 #include <sstream>
+#include <string_view>
 
 namespace
 {
 /** Whether an action starts with a prefix, and the rest of it then. */
 bool TakePrefix(const std::string &action, const char *prefix, std::string &rest)
 {
-    const std::string start(prefix);
-    if (action.compare(0, start.size(), start) != 0)
+    const std::string_view start(prefix);
+    if (!action.starts_with(start))
     {
         return false;
     }
@@ -40,16 +42,11 @@ const std::size_t kUserDigits = 8;
 const std::size_t kUsbDigits = 3;
 
 // The Saved Data Utility's words for a copy and a delete: those of explore_plugin_full.rco and
-// ps3_savedata_plugin.rco where they have them (msg_copying, msg_deleting, msg_deleted,
-// msg_error_del, msg_error_savedata_cannot_copy, msg_error_same_savedata_cannot_copy,
+// ps3_savedata_plugin.rco where they have them (msg_copying, msg_deleting, msg_error_del,
+// msg_error_savedata_cannot_copy, msg_error_same_savedata_cannot_copy,
 // msg_same_savedata_overwrite_ask), else in English in the same style.
 const char kCopying[] = "Copying...\nPlease wait.";
 const char kDeleting[] = "Deleting...\nPlease wait.";
-const char kDeleted[] = "Delete completed.";
-const char kCopied[] = "Copy completed.";
-// An upload's, which names where the saves went as the Saved Data Utility's notice does, its
-// msg_save_destination on the line after msg_copied (ps3_savedata_plugin 0x2d6c8, 0x2d738).
-const char kUploaded[] = "Copy completed.\nSave Destination: " CLOUD_STORAGE_NAME;
 const char kCancelQuestion[] = "Do you want to cancel the copy operation?";
 const char kCopyError[] = "An error occurred during the copy operation.";
 const char kUsbFull[] = "There is not enough free space on the USB device.";
@@ -234,20 +231,21 @@ std::string MakeCopySavedata(LocalStorage &storage, const XmbBatch &batch)
 }
 
 Notice CopyXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
-                    const CopyPlace &place, BarDisplay &display, bool *copied)
+                    const CopyPlace &place, const std::string &where, BarDisplay &display,
+                    bool *copied)
 {
     SetChanged(copied, false);
     display.OpenBar(kCopying);
     unsigned int shown = 0;
-    bool any = false;
-    for (std::size_t done = 0; done < names.size(); ++done)
+    std::size_t done = 0;
+    for (std::size_t turn = 0; turn < names.size(); ++turn)
     {
         if (StopAsked(display))
         {
             display.Close();
             return Result(std::string());
         }
-        const std::string &name = names[done];
+        const std::string &name = names[turn];
         // The XMB lists what the cloud had when the app last ran; a save gone since is an error.
         const Copied result = place.savedata.empty() || !browser.Has(name)
                                   ? Copied::Failed
@@ -255,7 +253,7 @@ Notice CopyXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
         switch (result)
         {
         case Copied::Done:
-            any = true;
+            ++done;
             SetChanged(copied, true);
             break;
         case Copied::Exists:
@@ -269,11 +267,11 @@ Notice CopyXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
         case Copied::Failed:
             return EndWithError(display, kCopyError);
         }
-        FillBar(display, done + 1, names.size(), shown);
+        FillBar(display, turn + 1, names.size(), shown);
     }
     display.Close();
     // As the system ends a copy whose every save was refused: at the list, with nothing more said.
-    return Result(any ? kCopied : std::string());
+    return Result(done > 0 ? SaveCount(done) + " copied to " + where + "." : std::string());
 }
 
 std::string UploadSource(const XmbBatch &batch)
@@ -289,48 +287,70 @@ Notice UploadXmbSaves(SaveBrowser &browser, const std::string &source,
     SetChanged(uploaded, false);
     display.OpenBar(kCopying);
     unsigned int shown = 0;
-    bool any = false;
-    for (std::size_t done = 0; done < names.size(); ++done)
+    std::size_t ended = 0;
+    std::size_t stored = 0;
+    // Each save's questions and refusals come in turn before anything is sent; the saves queued
+    // then go to the cloud together.
+    bool stopped = false;
+    bool notQueued = false;
+    bool failed = false;
+    const std::function<void(bool)> finished = [&](bool went)
     {
-        if (StopAsked(display))
+        if (!went)
         {
-            display.Close();
-            return Result(std::string());
+            failed = true;
+            return;
         }
-        const std::string &name = names[done];
+        ++stored;
+        SetChanged(uploaded, true);
+        FillBar(display, ++ended, names.size(), shown);
+    };
+    for (const std::string &name : names)
+    {
+        stopped = StopAsked(display);
+        if (stopped)
+        {
+            break;
+        }
         if (!ConfirmReplace(browser, name, overwrites, display))
         {
-            FillBar(display, done + 1, names.size(), shown);
+            FillBar(display, ++ended, names.size(), shown);
             continue;
         }
-        Uploaded result;
-        std::string title;
-        if (source.empty())
+        const bool own = source.empty();
+        const UploadQueued queued = own ? browser.QueueUpload(name, finished)
+                                        : browser.QueueUploadFrom(source, name, finished);
+        // One gone from the console, or of another folder than the saves queued before.
+        if (queued == UploadQueued::Missing || queued == UploadQueued::OtherFolder)
         {
-            result = browser.Upload(name);
-            title = browser.LocalTitle(name);
-        }
-        else
-        {
-            result = browser.UploadFrom(source, name);
-            title = browser.TitleIn(source, name);
-        }
-        switch (result)
-        {
-        case Uploaded::Done:
-            any = true;
-            SetChanged(uploaded, true);
+            notQueued = true;
             break;
-        case Uploaded::NotAllowed:
+        }
+        if (queued == UploadQueued::NotAllowed)
+        {
+            const std::string title =
+                own ? browser.LocalTitle(name) : browser.TitleIn(source, name);
             display.ShowBarError(Refusal(name, title, kNotAllowed));
-            break;
-        case Uploaded::Failed:
-            return EndWithError(display, kCopyError);
+            FillBar(display, ++ended, names.size(), shown);
         }
-        FillBar(display, done + 1, names.size(), shown);
+    }
+    // The saves before a stop or a save gone from the console go all the same, as they would have
+    // gone one by one. A stop asked for while they go, or a failure, lets those under way finish
+    // and drops the rest.
+    const bool stoppedBefore = stopped;
+    browser.RunQueue([&] { return failed || (!stoppedBefore && (stopped = StopAsked(display))); });
+    if (stopped)
+    {
+        display.Close();
+        return Result(std::string());
+    }
+    if (notQueued || failed)
+    {
+        return EndWithError(display, kCopyError);
     }
     display.Close();
-    return Result(any ? kUploaded : std::string());
+    return Result(stored > 0 ? SaveCount(stored) + " copied to " CLOUD_STORAGE_NAME "."
+                             : std::string());
 }
 
 Notice DeleteXmbSaves(SaveBrowser &browser, const std::vector<std::string> &names,
@@ -339,18 +359,34 @@ Notice DeleteXmbSaves(SaveBrowser &browser, const std::vector<std::string> &name
     SetChanged(changed, false);
     display.OpenBar(kDeleting);
     unsigned int shown = 0;
-    // What is said of the saves the console has, which the system's words would leave out.
-    std::string kept;
-    for (std::size_t done = 0; done < names.size(); ++done)
+    std::size_t ended = 0;
+    std::size_t deleted = 0;
+    // The saves the console has, which stay in the cloud.
+    std::vector<std::string> kept;
+    bool stopped = false;
+    bool failed = false;
+    const std::function<void(bool)> finished = [&](bool trashed)
     {
-        // As the Saved Data Utility's cancel: no question, as a copy has; the save in hand is
-        // deleted whole, and the delete ends with nothing more said.
-        if (display.Cancelled())
+        // As the Saved Data Utility's: the first error ends the delete where it is.
+        if (!trashed)
         {
-            display.Close();
-            return Result(std::string());
+            failed = true;
+            return;
         }
-        const std::string &name = names[done];
+        ++deleted;
+        SetChanged(changed, true);
+        FillBar(display, ++ended, names.size(), shown);
+    };
+    // Each save the cloud's trash need not take is done in turn; the rest go together.
+    for (const std::string &name : names)
+    {
+        // As the Saved Data Utility's cancel: no question, as a copy has; the saves in hand are
+        // deleted whole, and the delete ends with nothing more said.
+        stopped = display.Cancelled();
+        if (stopped)
+        {
+            break;
+        }
         // The XMB lists what the cloud had when the app last ran; a save gone since is deleted
         // already, and the lists are to show it gone.
         if (!browser.Has(name))
@@ -358,21 +394,34 @@ Notice DeleteXmbSaves(SaveBrowser &browser, const std::vector<std::string> &name
             SetChanged(changed, true);
         }
         // The browser keeps a save the console has too, gone from the cloud or not.
-        switch (browser.Remove(name))
+        switch (browser.QueueRemove(name, finished))
         {
-        case RemoveResult::Removed:
+        case RemoveQueued::Queued:
+            continue;
+        case RemoveQueued::Removed:
+            ++deleted;
             SetChanged(changed, true);
             break;
-        case RemoveResult::OnConsole:
-            kept += (kept.empty() ? "" : "\n") + ShownResult(name, RemoveResult::OnConsole).text;
+        case RemoveQueued::OnConsole:
+            kept.push_back(name);
             break;
-        case RemoveResult::Failed:
-            // As the Saved Data Utility's: the first error ends the delete where it is.
-            return EndWithError(display, xmbDeleteError);
         }
-        FillBar(display, done + 1, names.size(), shown);
+        FillBar(display, ++ended, names.size(), shown);
+    }
+    const bool stoppedBefore = stopped;
+    browser.RunQueue([&] { return failed || (!stoppedBefore && (stopped = display.Cancelled())); });
+    if (stopped)
+    {
+        display.Close();
+        return Result(std::string());
+    }
+    if (failed)
+    {
+        return EndWithError(display, xmbDeleteError);
     }
     display.Close();
-    return kept.empty() ? Result(kDeleted, deletedNotice)
-                        : Result(FitInDialog(std::string(), kept, std::string()));
+    const std::string result =
+        deleted > 0 ? SaveCount(deleted) + " deleted from Cloud Storage." : std::string();
+    // The saves kept are named one by one, which only a dialog has room for.
+    return kept.empty() ? Result(result) : Problem(KeptOnConsoleText(result, kept));
 }

@@ -45,13 +45,9 @@ Notice SignIn(const AppServices &services, UserSave &save, Config &config)
     {
         return Problem("The sign-in did not go through. Try again.");
     }
-    if (!KeepSignIn(save, config, auth.RefreshToken()))
-    {
-        // Not kept, the sign-in is not this run's either: the next run would not know it.
-        auth.SetRefreshToken(config.refreshToken);
-        return Problem(localFileMessage);
-    }
-    return Result("Signed in.", "{system_plugin:msg_sigined_in}");
+    // Committed with the lists the run writes next; a save that cannot take it is told then.
+    KeepSignIn(save, config, auth.RefreshToken());
+    return Result("Signed in to Google Drive.");
 }
 
 Notice SignOut(const AppServices &services, LocalStorage &storage, UserSave &save, Config &config)
@@ -63,5 +59,5 @@ Notice SignOut(const AppServices &services, LocalStorage &storage, UserSave &sav
     // The user's lists are gone: the folder row opens the signed-out ones, even if the user quits.
     OpenListsInFolder(storage, signedOutPlace.directory);
     services.auth.SetRefreshToken(std::string());
-    return Result("Signed out.", "{system_plugin:msg_signed_out}");
+    return Result("Signed out of Google Drive.");
 }

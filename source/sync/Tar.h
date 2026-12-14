@@ -16,7 +16,7 @@ struct TarFile
 {
     /** The file's name in the save folder; saves have no subfolders. */
     std::string name;
-    std::string content;
+    std::string content{};
 };
 
 /**

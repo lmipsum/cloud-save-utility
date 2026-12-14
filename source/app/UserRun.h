@@ -58,7 +58,8 @@ class DownloadRegistry : public SaveRegistry
 
 /**
  * The user's sync state, loaded from the user's save, and where the saves an action downloads
- * register. What changes of the state is kept only once the action calls state.Save().
+ * register. What changes of the state is kept only once the action calls state.Stage() and the run
+ * commits the user's save.
  */
 struct UserSyncRecords
 {
@@ -75,7 +76,8 @@ struct UserSyncRecords
     DownloadRegistry registry;
 };
 
-/** The user's saves in the cloud, for an action on them, with the records the action starts from.
+/**
+ * The user's saves in the cloud, for an action on them, with the records the action starts from.
  */
 struct UserCloudBrowser
 {

@@ -3,10 +3,10 @@
 
 #include "log/DebugLog.h"
 #include "sync/GameName.h"
+#include "sync/Md5.h"
 #include "sync/ParamPfd.h"
 #include "sync/ParamSfo.h"
 #include "sync/Tar.h"
-#include "sync/TextSuffix.h"
 #include "save_folder_name.h"
 
 #include <algorithm>
@@ -57,7 +57,7 @@ bool IsAppsSave(const std::string &name)
  */
 bool CutSuffix(std::string &name, const std::string &suffix)
 {
-    if (name.size() <= suffix.size() || !EndsWith(name, suffix))
+    if (name.size() <= suffix.size() || !name.ends_with(suffix))
     {
         return false;
     }
@@ -122,37 +122,71 @@ std::string SaveArchives::ArchivePath(const std::string &name) const
     return m_workDirectory + "/" + ArchiveTitle(name);
 }
 
-std::string SaveArchives::WriteArchive(const LocalSave &save, const std::string &path)
+bool SaveArchives::ArchiveSizes(const LocalSave &save, std::vector<unsigned long long> &sizes,
+                                unsigned long long &archive) const
 {
-    // Written a file at a time, so a large save never sits in memory whole; the files come
-    // sorted by name, as an archive has them.
-    if (!m_storage.Write(path, std::string()))
-    {
-        debugPrintf("SaveArchives::WriteArchive: %s cannot be written\n", path.c_str());
-        return std::string();
-    }
+    sizes.clear();
+    archive = TarEnd().size();
     for (const std::string &name : save.files)
     {
-        const std::string file = m_savedata + "/" + save.name + "/" + name;
         FileStatus status;
-        if (!IsArchivableName(name) || !m_storage.Status(file, status) ||
-            !m_storage.Append(path, TarHeader(name, status.size)) ||
-            !CopyPart(path, file, 0, status.size) ||
-            !m_storage.Append(path, std::string(TarPadding(status.size), '\0')))
+        if (!IsArchivableName(name) ||
+            !m_storage.Status(m_savedata + "/" + save.name + "/" + name, status))
         {
-            debugPrintf("SaveArchives::WriteArchive: %s/%s cannot be archived\n", save.name.c_str(),
+            debugPrintf("SaveArchives::ArchiveSizes: %s/%s cannot be archived\n", save.name.c_str(),
                         name.c_str());
-            m_storage.Remove(path);
-            return std::string();
+            return false;
+        }
+        sizes.push_back(status.size);
+        archive += kTarBlock + status.size + TarPadding(status.size);
+    }
+    return true;
+}
+
+bool SaveArchives::MakeArchive(const LocalSave &save, const std::vector<unsigned long long> &sizes,
+                               const ArchiveSink &sink) const
+{
+    // The files come sorted by name, as an archive has them.
+    std::string piece;
+    for (std::size_t i = 0; i < save.files.size(); ++i)
+    {
+        const std::string &name = save.files[i];
+        const std::string file = m_savedata + "/" + save.name + "/" + name;
+        const unsigned long long size = sizes[i];
+        if (!sink(TarHeader(name, size)))
+        {
+            return false;
+        }
+        for (unsigned long long done = 0; done < size; done += piece.size())
+        {
+            const std::size_t bytes = static_cast<std::size_t>(std::min(kPieceBytes, size - done));
+            if (!m_storage.ReadPart(file, done, bytes, piece) || !sink(piece))
+            {
+                debugPrintf("SaveArchives::MakeArchive: %s/%s cannot be archived\n",
+                            save.name.c_str(), name.c_str());
+                return false;
+            }
+        }
+        if (!sink(std::string(TarPadding(size), '\0')))
+        {
+            return false;
         }
     }
-    if (!m_storage.Append(path, TarEnd()))
+    return sink(TarEnd());
+}
+
+bool SaveArchives::WriteArchive(const LocalSave &save, const std::vector<unsigned long long> &sizes,
+                                const std::string &path)
+{
+    const bool written = m_storage.Write(path, std::string()) &&
+                         MakeArchive(save, sizes, [this, &path](const std::string &bytes)
+                                     { return m_storage.Append(path, bytes); });
+    if (!written)
     {
         debugPrintf("SaveArchives::WriteArchive: %s cannot be written\n", path.c_str());
         m_storage.Remove(path);
-        return std::string();
     }
-    return m_storage.Md5(path);
+    return written;
 }
 
 bool SaveArchives::CopyPart(const std::string &to, const std::string &from,
@@ -182,7 +216,7 @@ bool SaveArchives::ListArchive(const std::string &path, std::vector<ArchivedFile
     unsigned long long offset = 0;
     while (m_storage.ReadPart(path, offset, kTarBlock, block))
     {
-        ArchivedFile file{std::string(), 0, 0};
+        ArchivedFile file{};
         const TarBlock read = ReadTarHeader(block, file.name, file.size);
         if (read != TarBlock::File)
         {
@@ -195,7 +229,7 @@ bool SaveArchives::ListArchive(const std::string &path, std::vector<ArchivedFile
         }
         if (file.name == paramSfoName || file.name == paramPfdName)
         {
-            TarFile small{file.name, std::string()};
+            TarFile small{.name = file.name};
             if (file.size > kSigningFileLimit)
             {
                 return false;
@@ -214,12 +248,19 @@ bool SaveArchives::ListArchive(const std::string &path, std::vector<ArchivedFile
     return false;
 }
 
-std::string SaveArchives::ArchiveMd5(const LocalSave &save)
+std::string SaveArchives::ArchiveMd5(const LocalSave &save) const
 {
-    const std::string path = ArchivePath(save.name);
-    const std::string md5 = WriteArchive(save, path);
-    m_storage.Remove(path);
-    return md5;
+    std::vector<unsigned long long> sizes;
+    unsigned long long archive = 0;
+    Md5 md5;
+    const bool made =
+        ArchiveSizes(save, sizes, archive) && MakeArchive(save, sizes,
+                                                          [&md5](const std::string &bytes)
+                                                          {
+                                                              md5.Update(bytes);
+                                                              return true;
+                                                          });
+    return made ? md5.Hex() : std::string();
 }
 
 bool SaveArchives::Fetch(const std::string &name, const CloudSave &cloudSave,
@@ -474,10 +515,32 @@ void SaveArchives::QueueUpload(const LocalSave &save, const std::string &folderI
     const std::string path = ArchivePath(save.name);
     m_cloud.QueueFile(
         path,
-        [this, &save, folderId, fileId, cloudOnly, path](FileToStore &file)
+        [this, &save, folderId, fileId, cloudOnly, path](FileToStore &file, ContentToStore &content)
         {
-            if (WriteArchive(save, path).empty())
+            std::vector<unsigned long long> sizes;
+            unsigned long long archive = 0;
+            if (!ArchiveSizes(save, sizes, archive))
             {
+                return false;
+            }
+            // Made in the request's memory, a save that fits in one request is read once and
+            // written nowhere; a larger one is uploaded from a file, a piece at a time.
+            content.inMemory = archive <= oneRequestBytes;
+            content.data.clear();
+            if (content.inMemory)
+            {
+                content.data.reserve(static_cast<std::size_t>(archive));
+            }
+            const bool made = content.inMemory ? MakeArchive(save, sizes,
+                                                             [&content](const std::string &bytes)
+                                                             {
+                                                                 content.data += bytes;
+                                                                 return true;
+                                                             })
+                                               : WriteArchive(save, sizes, path);
+            if (!made)
+            {
+                content.data.clear();
                 return false;
             }
             const SaveTexts texts = LocalTexts(save.name);
@@ -497,9 +560,10 @@ void SaveArchives::QueueUpload(const LocalSave &save, const std::string &folderI
         });
 }
 
-void SaveArchives::UploadQueue(const std::vector<std::string> &names)
+void SaveArchives::UploadQueue(const std::vector<std::string> &names,
+                               const CloudStorage::Stop &stop)
 {
-    m_cloud.RunQueue([this] { return Stopped(); });
+    m_cloud.RunQueue([this, &stop] { return Stopped() || (stop && stop()); });
     for (const std::string &name : names)
     {
         m_storage.Remove(ArchivePath(name));

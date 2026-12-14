@@ -5,37 +5,49 @@
 #include <stdint.h>
 
 #include "app_action.h"
+#include "batch_flow_start.h"
 #include "batch_question.h"
 #include "batch_tick.h"
 #include "button_hints.h"
 #include "conflict_page.h"
 #include "copy_conflict.h"
-#include "destination_user.h"
-#include "destination_page.h"
-#include "list_page.h"
-#include "local_saves.h"
-#include "menu_text.h"
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
 #include "csu_text.h"
+#include "destination_page.h"
+#include "destination_user.h"
+#include "game_folder_texts.h"
+#include "kept_notice.h"
+#include "kept_saves.h"
+#include "kept_saves_rule.h"
+#include "list_page.h"
+#include "local_saves.h"
+#include "menu_target.h"
+#include "menu_text.h"
 #include "overwrite_dialog.h"
 #include "pad.h"
 #include "paf.h"
 #include "question_dialog.h"
 #include "select_page.h"
+#include "sys_prx_for_user.h"
 #include "vshcommon.h"
+#include "widget_text.h"
 #include "xmb_backdrop.h"
 
-// The copy action's first line: "copy:user:" and 8 digits.
+/** Room for the copy action's first line, the longest being "copy:user:" and 8 digits. */
 #define ACTION_LINE_BYTES 32
 
-// The Saved Data Utility's texts, which the XMB's plugins have none like; the save menu's RCO has
-// a copy under their labels.
+/**
+ * @name The Saved Data Utility's texts
+ * The XMB's plugins have no texts like them, so the save menu's RCO has a copy under their labels.
+ * @{
+ */
 static const menu_label kDeleteQuestion = {"msg_savedata_delete_plural_ask", 0};
 static const menu_label kCopyQuestion = {"msg_savedata_copy_ask2", 0};
 static const menu_label kCancelQuestion = {"msg_copy_cancel_ask", 0};
 static const menu_label kRefusal = {"msg_error_same_savedata_cannot_copy", 0};
 static const menu_label kCopyError = {"msg_error_copy", 0};
+/** @} */
 
 /**
  * The copy action's first line for the flow's destination: the cloud's, for the saves' place.
@@ -96,9 +108,16 @@ static void show_destinations(batch_flow *flow)
     }
 }
 
+/** Whether a delete's saves were chosen on the selection page: all but a game's. */
+static int has_selection(const batch_flow *flow)
+{
+    return flow->kind != BATCH_DELETE_GAME;
+}
+
 /**
- * The delete question's answer, as the Saved Data Utility takes it (its 0x1e8d0): Yes leaves the
- * delete for the app, O returns to the selection, No ends.
+ * The delete question's answer, as the Saved Data Utility takes it (ps3_savedata_plugin, ELF
+ * 0x1e8d0; firmware not recorded): Yes leaves the delete for the app, O returns to the selection,
+ * No ends; a game's saves have no selection, so O ends too.
  */
 static void on_delete_answer(int result, void *data)
 {
@@ -108,7 +127,7 @@ static void on_delete_answer(int result, void *data)
     {
         return;
     }
-    if (result == QUESTION_BACK)
+    if (result == QUESTION_BACK && has_selection(flow))
     {
         select_page_resume(flow);
         return;
@@ -116,6 +135,114 @@ static void on_delete_answer(int result, void *data)
     const int deleted =
         result == QUESTION_YES && app_action_write_batch(APP_ACTION_DELETE_SAVES, flow->saves);
     batch_question_finish(flow, deleted ? MENU_END_START_APP : MENU_END_CLOSE);
+}
+
+/**
+ * Asks whether to delete a game's saves left after the notices, on the delete page with their count
+ * and the folder's own icon behind it, as when no save is kept; the saves' thumbnail goes and the
+ * Saved Data Utility's looks come back as it is asked.
+ */
+static void ask_game_rest(batch_flow *flow)
+{
+    menu_target target;
+    if (!menu_target_read(&target))
+    {
+        csu_log("no target for the question of the game's saves left");
+        batch_question_finish(flow, MENU_END_CLOSE);
+        return;
+    }
+    uint32_t kilobytes = 0;
+    unsigned short count_units[WIDGET_TEXT_UNITS];
+    game_folder_texts_count_number(save_batch_selected(flow->saves, &kilobytes), count_units);
+    delete_page_value values[DELETE_PAGE_TEXTS];
+    game_folder_texts_delete_page(&target, count_units, values);
+    list_page_show_save(flow, NULL);
+    // The game folder's icon alone of the XMB's list, as behind the system's delete page of a
+    // game's saves.
+    batch_flow_show_focused_xmb_item(flow);
+    delete_page_show(flow->view, values);
+    menu_target_free(&target);
+    batch_question_ask_text(flow, game_folder_texts_delete_question(), QUESTION_DELETE,
+                            on_delete_answer);
+}
+
+/** Asks whether to delete the saves still selected, shown beside the question. */
+static void ask_delete(batch_flow *flow)
+{
+    if (!has_selection(flow))
+    {
+        ask_game_rest(flow);
+        return;
+    }
+    list_page_show_selected(flow);
+    batch_question_ask(flow, &kDeleteQuestion, QUESTION_DELETE, on_delete_answer);
+}
+
+static void on_kept_read(int result, void *data);
+
+/**
+ * Shows the next save a delete keeps from a place of the batch on, on the list page as the conflict
+ * page shows a save, and beside it the notice that the save stays in the cloud (kept_notice.h).
+ * @param flow the delete's flow
+ * @param from the batch's place the save is looked for from
+ * @return 1 when a notice is asked; 0 when no save from there on is kept
+ */
+static int show_kept_from(batch_flow *flow, uint32_t from)
+{
+    const uint32_t at = kept_saves_next(flow->saves, from);
+    if (at >= flow->saves->count)
+    {
+        return 0;
+    }
+    flow->kept_shown = at;
+    list_page_show_save(flow, &flow->saves->saves[at]);
+    batch_question_ask_text(flow, kept_notice_text(), QUESTION_PAGE_NOTICE, on_kept_read);
+    return 1;
+}
+
+/**
+ * A notice of a save the user has is read: the next one's follows; after the last, the delete
+ * question asks of the rest; with none left, the selection shows again, as after O on the
+ * question, or the flow ends without one.
+ */
+static void on_kept_read(int result, void *data)
+{
+    (void)result;
+    (void)data;
+    batch_flow *flow = batch_question_take_answer();
+    if (flow == NULL || show_kept_from(flow, flow->kept_shown + 1))
+    {
+        return;
+    }
+    // The notices showed O's hint alone; the question and the selection have X's too.
+    switch (kept_saves_after(flow->saves, has_selection(flow)))
+    {
+    case KEPT_SAVES_ASK:
+        button_hints_show(BACK_HINT_BACK);
+        ask_delete(flow);
+        break;
+    case KEPT_SAVES_SELECTION:
+        button_hints_show(BACK_HINT_BACK);
+        select_page_resume(flow);
+        break;
+    case KEPT_SAVES_END:
+    default:
+        batch_question_finish(flow, MENU_END_CLOSE);
+        break;
+    }
+}
+
+/**
+ * Clears the ticked saves the logged-in user has, which a delete leaves in the cloud, and shows a
+ * notice for each; the delete question follows the last.
+ * @param flow the delete's flow
+ * @return 1 when the user has some, the first notice asked; 0 when none
+ */
+static int show_kept(batch_flow *flow)
+{
+    destination user;
+    return destination_current_user(&user) && kept_saves_leave_out_user(&user, flow->saves) > 0 &&
+           show_kept_from(flow, 0);
 }
 
 /** The copy's error is read: the flow ends, as the system's copy ends at its error. */
@@ -202,8 +329,9 @@ static void on_cancel_answer(int result, void *data)
 }
 
 /**
- * The question whether to overwrite, as the Saved Data Utility takes it (its 0x18bdc): Yes answers
- * the conflict page with Overwrite and Save, anything else shows the page for the save again.
+ * The question whether to overwrite, as the Saved Data Utility takes it (ps3_savedata_plugin,
+ * 4.82/4.88, ELF 0x18bdc): Yes answers the conflict page with Overwrite and Save, anything else
+ * shows the page for the save again.
  */
 static void on_overwrite_answer(int result, void *data)
 {
@@ -234,7 +362,9 @@ static batch_flow *start(int view, enum batch_kind kind, save_batch *saves)
     batch_flow *flow = batch_flow_start(view, kind, saves);
     if (flow != NULL)
     {
-        list_page_open(view);
+        // A game's saves show over the wallpaper alone, so that no XMB item shows behind or
+        // through their thumbnails.
+        list_page_open(view, kind == BATCH_DELETE_GAME ? XMB_BACKDROP_NONE : XMB_BACKDROP_UTILITY);
         batch_tick_start(flow);
     }
     return flow;
@@ -242,8 +372,9 @@ static batch_flow *start(int view, enum batch_kind kind, save_batch *saves)
 
 enum menu_end batch_menu_copy_save(int view, const menu_target *target)
 {
-    batch_flow *flow = start(view, BATCH_COPY_SAVE,
-                             save_batch_of_save(menu_target_field(target, ROW_FIELD_SAVE_NAME)));
+    batch_flow *flow =
+        start(view, BATCH_COPY_SAVE,
+              save_batch_of_save(menu_target_field(target, ROW_INDEX_RECORD_FIELD_SAVE_NAME)));
     if (flow == NULL)
     {
         return MENU_END_CLOSE;
@@ -254,13 +385,31 @@ enum menu_end batch_menu_copy_save(int view, const menu_target *target)
 
 enum menu_end batch_menu_copy_game(int view, const menu_target *target)
 {
-    batch_flow *flow = start(view, BATCH_COPY_GAME,
-                             save_batch_of_game(menu_target_field(target, ROW_FIELD_GAME_ID)));
+    batch_flow *flow =
+        start(view, BATCH_COPY_GAME,
+              save_batch_of_game(menu_target_field(target, ROW_INDEX_RECORD_FIELD_GAME_ID)));
     if (flow == NULL)
     {
         return MENU_END_CLOSE;
     }
     show_destinations(flow);
+    return MENU_END_PAGE_OPEN;
+}
+
+enum menu_end batch_menu_delete_game(int view, save_batch *saves)
+{
+    batch_flow *flow = start(view, BATCH_DELETE_GAME, saves);
+    if (flow == NULL)
+    {
+        return MENU_END_CLOSE;
+    }
+    // The list page without its selection, as after OK of Delete Multiple.
+    list_page_show_panel(view, 0);
+    list_page_show_counts(view, NULL);
+    if (!show_kept_from(flow, 0))
+    {
+        batch_question_finish(flow, MENU_END_CLOSE);
+    }
     return MENU_END_PAGE_OPEN;
 }
 
@@ -274,7 +423,7 @@ static size_t selection_view(const menu_target *target, char *view_id, size_t ro
     const char sort =
         xmb_view_is_sort(target->head.shown.sort) ? target->head.shown.sort : xmb_view_read().sort;
     const char *game_id = target->head.place == MENU_PLACE_GAME_FOLDER
-                              ? menu_target_field(target, ROW_FIELD_SAVE_GAME_ID)
+                              ? menu_target_field(target, ROW_INDEX_RECORD_FIELD_SAVE_GAME_ID)
                               : NULL;
     return save_batch_view_id(sort, game_id, view_id, room);
 }
@@ -293,7 +442,8 @@ enum menu_end batch_menu_select(int view, enum batch_kind kind, const menu_targe
         return MENU_END_CLOSE;
     }
     csu_text_append(flow->select_view, 0, sizeof flow->select_view, view_id);
-    flow->start_row = save_batch_index(flow->saves, menu_target_field(target, ROW_FIELD_SAVE_NAME));
+    flow->start_row =
+        save_batch_index(flow->saves, menu_target_field(target, ROW_INDEX_RECORD_FIELD_SAVE_NAME));
     show_selection(flow);
     return MENU_END_PAGE_OPEN;
 }
@@ -407,7 +557,7 @@ enum menu_end batch_menu_upload_save(int view, const destination *source, const 
     // Unread, the cloud's saves cannot tell whether the copy replaces one: the app asks then.
     flow->chosen = (destination){DESTINATION_CLOUD, 0, save_batch_of_cloud()};
     flow->source = *source;
-    if (csu_text_length(device) < sizeof flow->source_device)
+    if (_sys_strlen(device) < sizeof flow->source_device)
     {
         csu_text_append(flow->source_device, 0, sizeof flow->source_device, device);
     }
@@ -437,7 +587,7 @@ static save_batch *place_saves(const destination *source)
 enum menu_end batch_menu_upload(int view, const destination *source, const char *query,
                                 const char *device)
 {
-    if (csu_text_length(query) + 1 > BATCH_QUERY_BYTES || query[0] == '\0')
+    if (_sys_strlen(query) + 1 > BATCH_QUERY_BYTES || query[0] == '\0')
     {
         csu_log("no query of the saves");
         return MENU_END_CLOSE;
@@ -451,7 +601,7 @@ enum menu_end batch_menu_upload(int view, const destination *source, const char 
     flow->chosen = (destination){DESTINATION_CLOUD, 0, NULL};
     flow->source = *source;
     csu_text_append(flow->source_query, 0, sizeof flow->source_query, query);
-    if (csu_text_length(device) < sizeof flow->source_device)
+    if (_sys_strlen(device) < sizeof flow->source_device)
     {
         csu_text_append(flow->source_device, 0, sizeof flow->source_device, device);
     }
@@ -472,15 +622,16 @@ void batch_menu_selection_done(batch_flow *flow)
         // The system's question is over its selection page, whose list stays for O to return to;
         // the copy's is asked as the delete's.
         list_page_show_dialog(flow, 0);
-        list_page_show_selected(flow);
         if (flow->kind == BATCH_DELETE_SELECTED)
         {
-            batch_question_ask(flow, &kDeleteQuestion, QUESTION_DELETE, on_delete_answer);
+            if (!show_kept(flow))
+            {
+                ask_delete(flow);
+            }
+            return;
         }
-        else
-        {
-            batch_question_ask(flow, &kCopyQuestion, QUESTION_COPY, on_copy_answer);
-        }
+        list_page_show_selected(flow);
+        batch_question_ask(flow, &kCopyQuestion, QUESTION_COPY, on_copy_answer);
         return;
     }
     list_page_close_dialog(flow);

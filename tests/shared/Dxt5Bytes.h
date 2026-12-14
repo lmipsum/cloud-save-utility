@@ -9,8 +9,9 @@
 #include <vector>
 
 /**
- * A DXT5 block: its two alpha ends and its two RGB 5:6:5 colours, each pixel's alpha and colour
- * index the same, but for the first pixels' given ones.
+ * A DXT5 block: its two alpha ends, its two RGB 5:6:5 colours and each pixel's indexes into them.
+ * @param alpha_indexes the first pixels' 3-bit alpha indexes; the other pixels' are 0
+ * @param colour_indexes the first pixels' 2-bit colour indexes; the other pixels' are 0
  */
 inline Bytes Dxt5Block(std::uint8_t first_alpha, std::uint8_t last_alpha,
                        const std::vector<std::uint32_t> &alpha_indexes, std::uint16_t first_colour,

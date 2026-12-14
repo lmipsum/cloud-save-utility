@@ -3,12 +3,17 @@
 
 #include <stddef.h>
 
-#include "destination.h"
 #include "csu_plugin_paths.h"
 #include "csu_text.h"
-#include "row_record.h"
+#include "destination.h"
+#include "row_index_record.h"
+#include "sys_prx_for_user.h"
 
-// The rows' ids and actions, as explore_plugin's table holds them (4.82/4.88 ELF addresses).
+/**
+ * @name The rows' ids and actions
+ * As explore_plugin's table holds them (4.82/4.88, ELF addresses).
+ * @{
+ */
 #define ID_COPY 0x0
 #define ID_DELETE 0x1
 #define ID_INFORMATION 0x2
@@ -23,19 +28,25 @@
 #define ACTION_GROUP 0x2a854cu
 #define ACTION_COPY_MULTIPLE 0x2a7f84u
 #define ACTION_DELETE_MULTIPLE 0x2a8834u
-// The system's texts of the copies without the PlayStation Plus mark, as explore_plugin's table has
-// them for a USB device's saves.
+/** @} */
+/**
+ * @name The system's texts of the copies without the PlayStation Plus mark
+ * As explore_plugin's table has them for a USB device's saves.
+ * @{
+ */
 #define LABEL_COPY "msg_copy"
 #define LABEL_COPY_MULTIPLE "msg_copy_plural"
+/** @} */
+/** What every XMB list's URL holds; a query's does not. */
 #define XMB_SCHEME "xmb://"
-// Segment 0 of the Saved Data Utility, an XMB list inside it (explore 0x193c10).
+/** Segment 0 of the Saved Data Utility, an XMB list inside it (explore_plugin's ELF 0x193c10). */
 #define ONLINE_STORAGE_LIST "#seg_sdplus"
 
 /** A row the table is traced to hold. */
 typedef struct
 {
-    sdu_menu_row row;
-    uint8_t hidden;
+    sdu_menu_row row; ///< The row's id and action.
+    uint8_t hidden;   ///< Nonzero for the system's deletes, which the Local Storage folder hides.
 } traced_row;
 
 static const traced_row kTraced[] = {
@@ -159,8 +170,10 @@ int sdu_menu_on_usb(const char *folder)
 size_t sdu_menu_target_record(enum sdu_menu_role role, const sdu_menu_save *save, char *record,
                               size_t room)
 {
-    const char kind[] = {ROW_RECORD_LOCAL, '\0'};
-    const char action[] = {role == SDU_MENU_COPY ? ROW_LOCAL_COPY : ROW_LOCAL_COPY_MULTIPLE, '\0'};
+    const char kind[] = {ROW_INDEX_RECORD_LOCAL, '\0'};
+    const char action[] = {role == SDU_MENU_COPY ? ROW_INDEX_RECORD_LOCAL_COPY
+                                                 : ROW_INDEX_RECORD_LOCAL_COPY_MULTIPLE,
+                           '\0'};
     const char *device = save->device != NULL && plain(save->device) ? save->device : "";
     const char *const fields[] = {action, save->name, save->folder, save->query, device};
     if (role == SDU_MENU_SYSTEM || save->name == NULL || save->name[0] == '\0' ||
@@ -168,14 +181,14 @@ size_t sdu_menu_target_record(enum sdu_menu_role role, const sdu_menu_save *save
     {
         return 0;
     }
-    size_t needed = csu_text_length(kind);
+    size_t needed = _sys_strlen(kind);
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i)
     {
         if (!plain(fields[i]))
         {
             return 0;
         }
-        needed += 1 + csu_text_length(fields[i]);
+        needed += 1 + _sys_strlen(fields[i]);
     }
     if (needed >= room)
     {

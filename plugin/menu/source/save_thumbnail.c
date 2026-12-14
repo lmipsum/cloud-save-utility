@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) makes its thumbnail a paf::PhXmItem of its own, a child of the
-// page's root (0x33bf8): placed by metric 0xcfe, its icon sized (vec4 0, 0, 0, 0x112, 0x118, 0),
-// style 0x4e at 6, style 0x69 at 0x131 and 0.0, colour styles 0x56 and 0x58 white and clear, text
-// part 5 empty, object flags 0x10008, texture slots 0, 2 and 3 empty, its colour clear. A save's
-// icon goes into slot 0, or explore_plugin's ps3sd_tex_default, then the icon is sized again and
-// faded in (0x22e94). Its pages set the item's style 0x4e to 7 and 0x69 to 0x924 once it is made
-// (0x26208). Its icons are decoded on its view's heap (the view's +0x14c, its +8) into a pool of
-// its own: 0x100000 bytes for the one save its delete page shows (0x21008).
-// For more than one save, 300 ms after the icon fades in (a timer on thumb_info_base, 0x23090), it
-// stacks five planes behind the item (0x25140): each 0x290 bytes from paf_new, a child of
-// thumb_info_base, its texture tex_aa_plane, its colour clear, sized by metric 0x50000 to
-// (320, 176); each moved by (15 * t, 1.4 * i), t = 0.05 * i + 0.01 * i * i, and turned by -t
-// (kinds 0x0100000c and 0x01000006, mode 4, 300 + 20 * i ms), faded in to white at an alpha that
-// starts at 0.2 and drops by 0.01, from the fourth on by 0.068 (kind 0x01000002, mode 0, 200 ms),
-// and drawn behind the one before (flags 0x10). Here the animations' delay stands in for the timer.
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) makes its thumbnail a paf::PhXmItem of its own, a
+ * child of the page's root (0x33bf8): placed by metric 0xcfe, its icon sized (vec4 0, 0, 0, 0x112,
+ * 0x118, 0), style 0x4e at 6, style 0x69 at 0x131 and 0.0, colour styles 0x56 and 0x58 white and
+ * clear, text part 5 empty, object flags 0x10008, texture slots 0, 2 and 3 empty, its colour clear.
+ * A save's icon goes into slot 0, or explore_plugin's ps3sd_tex_default, then the icon is sized
+ * again and faded in (0x22e94). The plugin's pages set the item's style 0x4e to 7 and 0x69 to 0x924
+ * once it is made (0x26208). The plugin decodes its icons on its view's heap (the view's +0x14c,
+ * that object's +8) into a pool of its own: 0x100000 bytes for the one save its delete page shows
+ * (0x21008).
+ *
+ * For more than one save, 300 ms after the icon fades in (a timer on thumb_info_base, 0x23090), the
+ * plugin stacks five planes behind the item (0x25140): each 0x290 bytes from paf_new, a child of
+ * thumb_info_base, its texture tex_aa_plane, its colour clear, sized by metric 0x50000 to
+ * (320, 176). Plane i is moved by (15 * t, 1.4 * i), where t = 0.05 * i + 0.01 * i * i, and turned
+ * by -t (kinds 0x0100000c and 0x01000006, mode 4, 300 + 20 * i ms); it is faded in to white at an
+ * alpha that starts at 0.2 and drops by 0.01, from the fourth plane on by 0.068 (kind 0x01000002,
+ * mode 0, 200 ms), and drawn behind the one before (flags 0x10). Here the animations' delay stands
+ * in for the timer.
+ */
 #include "save_thumbnail.h"
 
 #include <stddef.h>
@@ -26,7 +32,6 @@
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
 #include "csu_file.h"
-#include "csu_text.h"
 #include "paf.h"
 #include "paf_surface.h"
 #include "vtable.h"
@@ -75,7 +80,7 @@
 #define ANIMATE_EVEN 0
 #define DRAW_BEHIND 0x10
 
-// The item's texture slots the system empties: its icon, and two more.
+/** The item's texture slots the system empties: its icon, and two more. */
 static const int kEmptySlots[] = {BATCH_THUMBNAIL_ICON_SLOT, 2, 3};
 
 /** Sizes the item's icon, as the system does when it makes the item and when it sets the icon. */
@@ -117,9 +122,10 @@ static void *create_item(int view)
 static void *destination_icon(const destination *where, const char *name, void *heap, void *pool)
 {
     char path[PATH_BYTES];
-    const size_t length = destination_save_folder(where, name, path, sizeof path);
-    csu_text_append(path, length, sizeof path, "/" CONSOLE_ICON_FILE);
-    return length > 0 && csu_file_exists(path) ? image_surface_load(path, heap, pool) : NULL;
+    return destination_save_file(where, name, CONSOLE_ICON_FILE, path, sizeof path) > 0 &&
+                   csu_file_exists(path)
+               ? image_surface_load(path, heap, pool)
+               : NULL;
 }
 
 /**
@@ -134,9 +140,9 @@ static void *save_icon(batch_flow *flow, const batch_save *save)
         return NULL;
     }
     const destination *first = flow->kind == BATCH_UPLOAD_SELECTED ? &flow->source : &flow->chosen;
-    void *icon = flow->kind != BATCH_DELETE_SELECTED
-                     ? destination_icon(first, save->name, heap, flow->thumbnail_pool.pool)
-                     : NULL;
+    const int deletes = flow->kind == BATCH_DELETE_SELECTED || flow->kind == BATCH_DELETE_GAME;
+    void *icon =
+        !deletes ? destination_icon(first, save->name, heap, flow->thumbnail_pool.pool) : NULL;
     destination user;
     if (icon == NULL && flow->kind != BATCH_UPLOAD_SELECTED && destination_current_user(&user))
     {

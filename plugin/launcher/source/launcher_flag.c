@@ -4,15 +4,24 @@
 #include <sys/process.h>
 #include <sys/synchronization.h>
 
-// lv2's sharing values, which the SDK's header leaves out: a flag with an IPC key, made anew or
-// found by it.
+/**
+ * @name lv2's sharing values for an event flag with an IPC key, which the SDK's header leaves out
+ * @{
+ */
+/** The flag is shared by its IPC key. */
 #define FLAG_PROCESS_SHARED 0x100
+/** Make a new flag; fails when one has the key. */
 #define FLAG_NEWLY_CREATED 0x1
+/** Find the flag that has the key; make none. */
 #define FLAG_NOT_CREATE 0x2
-// lv2's answer when no flag has the key.
+/** @} */
+/** lv2's answer (ESRCH) when no flag has the key. */
 #define NO_SUCH_FLAG ((int)0x80010005)
 
-/** The attributes of the flag, made anew or found. */
+/**
+ * The attributes of the flag.
+ * @param flags FLAG_NEWLY_CREATED to make it, FLAG_NOT_CREATE to find it
+ */
 static sys_event_flag_attribute_t attributes(int flags)
 {
     sys_event_flag_attribute_t attribute;
@@ -56,7 +65,7 @@ int launcher_flag_set(launcher_flag flag, uint64_t bits)
 void launcher_flag_wait_for_stop(launcher_flag flag, uint64_t microseconds)
 {
     u64 pattern = 0;
-    // Its answer is a timeout most of the time; the caller reads the pattern itself.
+    // The answer is a timeout most of the time, so it is ignored; the caller reads the pattern.
     sys_event_flag_wait(flag, LAUNCHER_FLAG_STOP, SYS_EVENT_FLAG_WAIT_OR, &pattern, microseconds);
 }
 

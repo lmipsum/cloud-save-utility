@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A save folder's name as the console gives one (CELL_SAVEDATA_DIRNAME_SIZE less its NUL), the one
-// rule the app and both plugin modules take a name by: capitals, digits, '-' and '_', 1 to 31 of
-// them, so that no path, line or markup can hide in one. A game's ID keeps to it too. C and C++
-// include it alike.
+// rule the app, the launcher and the save menu take a name by: capitals, digits, '-' and '_', 1
+// to 31 of them, so that no path, line or markup can hide in one. A game's ID keeps to it too. C
+// and C++ include it alike.
 
 #ifndef CSU_SAVE_FOLDER_NAME_H
 #define CSU_SAVE_FOLDER_NAME_H

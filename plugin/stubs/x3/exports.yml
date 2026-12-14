@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The VSH's x3 library, whose core interface the database's interface is got with (save_query.h);
 # the NIDs are the system's, their names as webMAN-MOD's vsh/x3.h lists them (GPL-3.0).
 library: x3

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The launcher's teardown, for its module's stop as for the app's uninstall: the steps in their
-// order, and when each one's wait is over. The thread does each step's work (launcher.c); this
-// only follows what it saw. Nothing gives up: a step that waits long is reported once, and waits
-// on, as Cobra unloads the module as soon as its stop returns.
+/**
+ * @file
+ * The launcher's teardown, for its module's stop as for the app's uninstall: the steps in their
+ * order, and when each one's wait is over. The thread does each step's work (launcher.c); this
+ * only follows what it saw. Nothing gives up: a step that waits long is reported once, and waits
+ * on, as Cobra unloads the module as soon as its stop returns.
+ */
 
 #ifndef CSU_LAUNCHER_TEARDOWN_H
 #define CSU_LAUNCHER_TEARDOWN_H
@@ -46,20 +49,26 @@ typedef struct
 /** Where the teardown is, and since when. */
 typedef struct
 {
-    enum teardown_step step;
-    uint64_t since;
-    uint8_t reported;
+    enum teardown_step step; ///< The step the teardown is at.
+    uint64_t since;          ///< The system time the step began at, in microseconds.
+    uint8_t reported;        ///< Whether the step's long wait was reported already.
 } launcher_teardown;
 
 /** Waits longer than this are reported, in microseconds. */
 #define TEARDOWN_REPORT_MICROSECONDS 2000000u
 
-/** The teardown at its first step. */
+/**
+ * Sets the teardown to its first step.
+ * @param teardown the teardown to set
+ * @param now the system time, in microseconds (sysGetSystemTime)
+ */
 void launcher_teardown_start(launcher_teardown *teardown, uint64_t now);
 
 /**
  * Goes on from the step whose work the thread did this round, once what it waits for is seen.
- * @param now the time, in microseconds
+ * @param teardown the teardown, moved to its next step when the current one's wait is over
+ * @param seen what the launcher's thread saw this round
+ * @param now the system time, in microseconds (sysGetSystemTime)
  * @param slow receives 1 the first time the step has waited longer than
  *        TEARDOWN_REPORT_MICROSECONDS, else 0
  * @return the step now

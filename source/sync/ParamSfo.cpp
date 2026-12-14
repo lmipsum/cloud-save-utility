@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sync/ParamSfo.h"
 
-#include <cstddef>
+#include "binary/ByteOrder.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+// The PARAM.SFO layout, its value formats and the PARAMS owner fields follow
+// https://www.psdevwiki.com/ps3/PARAM.SFO.
 namespace
 {
 // The layout of a PARAM.SFO; every number in it is little-endian, whatever the console is.
@@ -38,26 +44,6 @@ const std::size_t kParamsUserIdAgain = 0x2C;
 const std::size_t kParamsAccountId = 0x30;
 const std::size_t kParamsOwnerEnd = kParamsAccountId + kAccountIdSize;
 
-/** The little-endian number of a byte count at an offset; the caller checks the bounds. */
-std::uint32_t ReadLittleEndian(const std::string &bytes, std::size_t offset, std::size_t count)
-{
-    std::uint32_t value = 0;
-    for (std::size_t i = count; i > 0; --i)
-    {
-        value = (value << 8) | static_cast<unsigned char>(bytes[offset + i - 1]);
-    }
-    return value;
-}
-
-/** Writes a little-endian number of four bytes at an offset; the caller checks the bounds. */
-void WriteLittleEndian(std::string &bytes, std::size_t offset, std::uint32_t value)
-{
-    for (std::size_t i = 0; i < 4; ++i)
-    {
-        bytes[offset + i] = static_cast<char>((value >> (8 * i)) & 0xff);
-    }
-}
-
 /** Where a value is in a PARAM.SFO. */
 struct SfoValue
 {
@@ -76,13 +62,13 @@ struct SfoValue
  */
 bool FindValue(const std::string &sfo, const char *key, std::size_t keySize, SfoValue &value)
 {
-    if (sfo.size() < kHeaderSize || sfo.compare(0, sizeof kMagic, kMagic, sizeof kMagic) != 0)
+    if (sfo.size() < kHeaderSize || !sfo.starts_with(std::string_view(kMagic, sizeof kMagic)))
     {
         return false;
     }
-    const std::size_t keyTable = ReadLittleEndian(sfo, kKeyTableOffset, 4);
-    const std::size_t dataTable = ReadLittleEndian(sfo, kDataTableOffset, 4);
-    const std::size_t entries = ReadLittleEndian(sfo, kEntryCountOffset, 4);
+    const std::size_t keyTable = ReadLittleEndian<std::uint32_t>(sfo, kKeyTableOffset);
+    const std::size_t dataTable = ReadLittleEndian<std::uint32_t>(sfo, kDataTableOffset);
+    const std::size_t entries = ReadLittleEndian<std::uint32_t>(sfo, kEntryCountOffset);
     if (entries > (sfo.size() - kHeaderSize) / kEntrySize || keyTable > sfo.size() ||
         dataTable > sfo.size())
     {
@@ -91,20 +77,22 @@ bool FindValue(const std::string &sfo, const char *key, std::size_t keySize, Sfo
     for (std::size_t entry = 0; entry < entries; ++entry)
     {
         const std::size_t at = kHeaderSize + entry * kEntrySize;
-        const std::size_t keyAt = keyTable + ReadLittleEndian(sfo, at + kEntryKeyOffset, 2);
+        const std::size_t keyAt =
+            keyTable + ReadLittleEndian<std::uint16_t>(sfo, at + kEntryKeyOffset);
         // The key's closing NUL is compared too, so a longer key does not match.
         if (keyAt >= sfo.size() || sfo.compare(keyAt, keySize, key, keySize) != 0)
         {
             continue;
         }
-        const std::size_t length = ReadLittleEndian(sfo, at + kEntryLength, 4);
-        const std::size_t offset = ReadLittleEndian(sfo, at + kEntryDataOffset, 4);
+        const std::size_t length = ReadLittleEndian<std::uint32_t>(sfo, at + kEntryLength);
+        const std::size_t offset = ReadLittleEndian<std::uint32_t>(sfo, at + kEntryDataOffset);
         // Compared by subtraction: on the console a sum of offsets could wrap around.
         if (offset > sfo.size() - dataTable || length > sfo.size() - dataTable - offset)
         {
             return false;
         }
-        value = SfoValue{dataTable + offset, length, ReadLittleEndian(sfo, at + kEntryFormat, 2)};
+        value = SfoValue{dataTable + offset, length,
+                         ReadLittleEndian<std::uint16_t>(sfo, at + kEntryFormat)};
         return true;
     }
     return false;
@@ -162,7 +150,7 @@ bool ReadSfoOwner(const std::string &sfo, SaveOwner &owner)
     {
         return false;
     }
-    owner = SaveOwner{ReadLittleEndian(sfo, params.offset + kParamsUserId, 4),
+    owner = SaveOwner{ReadLittleEndian<std::uint32_t>(sfo, params.offset + kParamsUserId),
                       sfo.substr(params.offset + kParamsPsid, kPsidSize),
                       sfo.substr(params.offset + kParamsAccountId, kAccountIdSize)};
     return true;
@@ -177,9 +165,9 @@ bool WriteSfoOwner(std::string &sfo, const SaveOwner &owner)
     {
         return false;
     }
-    WriteLittleEndian(sfo, params.offset + kParamsUserId, owner.userId);
+    WriteLittleEndian<std::uint32_t>(sfo, params.offset + kParamsUserId, owner.userId);
     sfo.replace(params.offset + kParamsPsid, kPsidSize, owner.psid);
-    WriteLittleEndian(sfo, params.offset + kParamsUserIdAgain, owner.userId);
+    WriteLittleEndian<std::uint32_t>(sfo, params.offset + kParamsUserIdAgain, owner.userId);
     sfo.replace(params.offset + kParamsAccountId, kAccountIdSize, owner.accountId);
     sfo.replace(accountId.offset, kAccountIdSize, owner.accountId);
     return true;
@@ -190,5 +178,5 @@ bool ReadSfoCopyProtected(const std::string &sfo)
     SfoValue attribute;
     return FindValue(sfo, kAttributeKey, sizeof kAttributeKey, attribute) &&
            attribute.format == kIntegerFormat && attribute.length >= 4 &&
-           (ReadLittleEndian(sfo, attribute.offset, 4) & kAttributeNoDuplicate) != 0;
+           (ReadLittleEndian<std::uint32_t>(sfo, attribute.offset) & kAttributeNoDuplicate) != 0;
 }

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The save menu's own logic on the PC: a copy's conflicts and its last save, the destinations'
-// folders, the view the user chose, which saves a page may select, stored times and the system
-// database's fields.
+/**
+ * @file
+ * The save menu's own logic on the PC: a copy's conflicts and its last save, the destinations'
+ * folders, the view the user chose, which saves a page may select, stored times and the system
+ * database's fields.
+ */
 #include "../Check.h"
 #include "ConsoleFiles.h"
 #include "TestBatch.h"
@@ -9,12 +12,12 @@
 extern "C"
 {
 #include "copy_conflict.h"
-#include "db_field.h"
-#include "destination.h"
-#include "made_rows.h"
 #include "csu_plugin_paths.h"
-#include "row_time.h"
+#include "db_field.h"
+#include "db_row_time.h"
+#include "destination.h"
 #include "save_batch.h"
+#include "select_made_rows.h"
 #include "vsh_types.h"
 #include "xmb_view.h"
 }
@@ -127,34 +130,34 @@ TEST(OnlySavesWhoseRowsTheListMadeAreSelectableAndAFullTableLeavesItsSaveOut)
     {
         batch->saves[i].unseen = 1;
     }
-    made_rows made{};
-    int items[MADE_ROWS_MAX + 1];
+    select_made_rows made{};
+    int items[SELECT_MADE_ROWS_MAX + 1];
     // As many rows as saves are not yet those saves: none is listed by the count alone.
-    CHECK(made_rows_note_list(batch, 3) && batch->listed == 3);
-    CHECK(!made_rows_note_list(batch, 3));
+    CHECK(select_made_rows_note_list(batch, 3) && batch->listed == 3);
+    CHECK(!select_made_rows_note_list(batch, 3));
     save_batch_select_all(batch, 1);
     uint32_t kilobytes = 0;
     CHECK_EQUAL(0u, save_batch_selected(batch, &kilobytes));
     // A row made is its save: listed, selectable, found by its item.
-    CHECK(made_rows_note(&made, batch, &items[0], 1) == &batch->saves[1]);
-    CHECK(!batch->saves[1].unseen && made_rows_save(&made, batch, &items[0]) == 1);
+    CHECK(select_made_rows_note(&made, batch, &items[0], 1) == &batch->saves[1]);
+    CHECK(!batch->saves[1].unseen && select_made_rows_save(&made, batch, &items[0]) == 1);
     save_batch_select_all(batch, 1);
     CHECK(save_batch_selected(batch, &kilobytes) == 1 && batch->saves[1].selected);
     // A row of no save of the batch is none; a row let go of is forgotten.
-    CHECK(made_rows_note(&made, batch, &items[1], batch->count) == nullptr);
-    CHECK_EQUAL(batch->count, made_rows_save(&made, batch, &items[1]));
-    made_rows_forget(&made, &items[0]);
-    CHECK_EQUAL(batch->count, made_rows_save(&made, batch, &items[0]));
+    CHECK(select_made_rows_note(&made, batch, &items[1], batch->count) == nullptr);
+    CHECK_EQUAL(batch->count, select_made_rows_save(&made, batch, &items[1]));
+    select_made_rows_forget(&made, &items[0]);
+    CHECK_EQUAL(batch->count, select_made_rows_save(&made, batch, &items[0]));
     // With the table full, the save of one more row is left unlisted and unselected.
-    for (int i = 0; i < MADE_ROWS_MAX; ++i)
+    for (int i = 0; i < SELECT_MADE_ROWS_MAX; ++i)
     {
-        CHECK(made_rows_note(&made, batch, &items[i], 0) != nullptr);
+        CHECK(select_made_rows_note(&made, batch, &items[i], 0) != nullptr);
     }
     batch->saves[2].unseen = 0;
     batch->saves[2].selected = 1;
-    CHECK(made_rows_note(&made, batch, &items[MADE_ROWS_MAX], 2) == nullptr);
+    CHECK(select_made_rows_note(&made, batch, &items[SELECT_MADE_ROWS_MAX], 2) == nullptr);
     CHECK(batch->saves[2].unseen && !batch->saves[2].selected);
-    CHECK_EQUAL(batch->count, made_rows_save(&made, batch, &items[MADE_ROWS_MAX]));
+    CHECK_EQUAL(batch->count, select_made_rows_save(&made, batch, &items[SELECT_MADE_ROWS_MAX]));
 }
 
 TEST(AStoredTimeIsShownOnlyWithEveryFieldInItsRange)
@@ -172,17 +175,17 @@ TEST(AStoredTimeIsShownOnlyWithEveryFieldInItsRange)
         }
         return out;
     };
-    row_time time{};
-    CHECK(row_time_read(bytes({7, 11, 10, 27, 10, 126}).data(), &time));
+    db_row_time time{};
+    CHECK(db_row_time_read(bytes({7, 11, 10, 27, 10, 126}).data(), &time));
     CHECK(time.year == 2026 && time.month == 11 && time.day == 27 && time.hour == 10 &&
           time.minute == 11 && time.second == 7);
-    CHECK(!row_time_read(bytes({7, 60, 10, 27, 10, 126}).data(), &time));
-    CHECK(!row_time_read(bytes({7, -1, 10, 27, 10, 126}).data(), &time));
-    CHECK(!row_time_read(bytes({60, 11, 10, 27, 10, 126}).data(), &time));
-    CHECK(!row_time_read(bytes({7, 11, 24, 27, 10, 126}).data(), &time));
-    CHECK(!row_time_read(bytes({7, 11, 10, 0, 10, 126}).data(), &time));
-    CHECK(!row_time_read(bytes({7, 11, 10, 27, 12, 126}).data(), &time));
-    CHECK(!row_time_read(bytes({7, 11, 10, 27, 10, 8100}).data(), &time));
+    CHECK(!db_row_time_read(bytes({7, 60, 10, 27, 10, 126}).data(), &time));
+    CHECK(!db_row_time_read(bytes({7, -1, 10, 27, 10, 126}).data(), &time));
+    CHECK(!db_row_time_read(bytes({60, 11, 10, 27, 10, 126}).data(), &time));
+    CHECK(!db_row_time_read(bytes({7, 11, 24, 27, 10, 126}).data(), &time));
+    CHECK(!db_row_time_read(bytes({7, 11, 10, 0, 10, 126}).data(), &time));
+    CHECK(!db_row_time_read(bytes({7, 11, 10, 27, 12, 126}).data(), &time));
+    CHECK(!db_row_time_read(bytes({7, 11, 10, 27, 10, 8100}).data(), &time));
 }
 
 TEST(SelectAllTakesTheSavesTheDatabaseListsAndOnlyTheUsersOwnFolders)
@@ -238,7 +241,7 @@ TEST(DatabaseFieldsAreTextsWithOrWithoutTheirNulAndSizesOfEightBytes)
 {
     const auto bytes = [](const std::string &text)
     { return std::vector<uint8_t>(text.begin(), text.end()); };
-    const std::string folder = "/dev_hdd0/home/00000001/savedata";
+    const std::string folder = TEST_USER_SAVEDATA;
     std::vector<uint8_t> exact = bytes(folder);
     std::vector<uint8_t> with_nul = bytes(folder + std::string(1, '\0'));
     std::vector<uint8_t> padded = bytes(folder + std::string(3, '\0'));

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // An RCO file (firmware 4.82/4.88, all big-endian) and its GIM images, in the layout RCOMage
-// reads and writes. The unpacked tree's offsets count from the file's start, as if the header
-// came before the tree, and an image pointer of 0 stands for no entry.
+// reads and writes (PRFHeader of https://github.com/kakaroto/RCOMage/blob/master/src/rcofile.h).
+// The unpacked tree's offsets count from the file's start, as if the header came before the tree,
+// and an image pointer of 0 stands for no entry.
 #include "rco_image.h"
 
 #include <stddef.h>
@@ -201,8 +202,12 @@ static const uint8_t *find_entry(const rco_file *rco, const char *name)
 }
 
 /**
- * A block of a GIM: its id at an offset, ending within its parent's end.
- * @param data receives the offset of its data; end, its end
+ * A block of a GIM.
+ * @param at where the block starts
+ * @param parent_end where its parent block ends, which it must end within
+ * @param id the id the block must have
+ * @param data receives where the block's data starts
+ * @param end receives where the block ends
  * @return 0 when it is not there as such
  */
 static int gim_block(const uint8_t *gim, uint32_t at, uint32_t parent_end, uint32_t id,
@@ -224,7 +229,12 @@ static int gim_block(const uint8_t *gim, uint32_t at, uint32_t parent_end, uint3
     return 1;
 }
 
-/** The image block's header of a GIM; 0 when the GIM has none where it should be. */
+/**
+ * The image block's header of a GIM.
+ * @param header receives where the header starts
+ * @param end receives where the image block ends
+ * @return 0 when the GIM has none where it should be
+ */
 static int gim_image_header(const uint8_t *gim, uint32_t bytes, uint32_t *header, uint32_t *end)
 {
     if (bytes < GIM_HEAD_BYTES)

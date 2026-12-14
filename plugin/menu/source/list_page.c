@@ -1,36 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ps3_savedata_plugin (4.82/4.88) around its list dialog: the frame (its 0x1f4c8) is a
-// vsh::MessageDialog of type 3 with an empty text, icon 0, buttons 1 and 0x64, its background made
-// clear; once the dialog is ready (0x2050c) it shows the Enter and Back hints and fades the texts
-// of every row but the focused one; its buttons get explore_plugin's button image and focus image
-// in texture slots 0 and 2; the sum of the sizes is formatted by vsh::FormatFileSizeString
-// (0x26150). Before its delete question (0x2010c) it fades the list dialog and its focused row's
-// labels (0x16660) out at once, the prompt, the count and the size out in 200 ms, and shows the
-// first ticked save: for one, its title, date and size in text_single_* (0x25c34); for more,
-// explore_plugin's msg_savedata_count_value with the count and the sizes' sum in text_select_num
-// and text_select_data_size (0x26024), with the thumbnail's stack. The question replaces the
-// frame's dialog, which comes back after O (0x1e938).
+/**
+ * @file
+ * ps3_savedata_plugin (4.82/4.88, ELF addresses) around its list dialog: the frame (its 0x1f4c8) is
+ * a vsh::MessageDialog of type 3 with an empty text, icon 0, buttons 1 and 0x64, its background
+ * made clear; once the dialog is ready (0x2050c) it shows the Enter and Back hints and fades the
+ * texts of every row but the focused one; its buttons get explore_plugin's button image and focus
+ * image in texture slots 0 and 2; the sum of the sizes is formatted by vsh::FormatFileSizeString
+ * (0x26150). Before its delete question (0x2010c) it fades the list dialog and its focused row's
+ * labels (0x16660) out at once, the prompt, the count and the size out in 200 ms, and shows the
+ * first ticked save: for one, its title, date and size in text_single_* (0x25c34); for more,
+ * explore_plugin's msg_savedata_count_value with the count and the sizes' sum in text_select_num
+ * and text_select_data_size (0x26024), with the thumbnail's stack. The question replaces the
+ * frame's dialog, which comes back after O (0x1e938).
+ */
 #include "list_page.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
 #include "button_hints.h"
-#include "list_dialog.h"
-#include "local_saves.h"
-#include "menu_text.h"
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
 #include "csu_text.h"
+#include "list_dialog.h"
+#include "local_saves.h"
+#include "menu_text.h"
 #include "paf.h"
-#include "row_info.h"
 #include "save_thumbnail.h"
+#include "select_row_info.h"
+#include "sys_prx_for_user.h"
+#include "vsh_plugins.h"
 #include "vsh_types.h"
 #include "vshcommon.h"
 #include "widget_look.h"
 #include "widget_text.h"
 #include "xmb_backdrop.h"
-#include "vsh_plugins.h"
 
 #define TEXT_PART 0
 #define FRAME_TYPE 3
@@ -40,37 +44,55 @@
 #define FRAME_BACKGROUND_ALPHA 0.0f
 #define OTHER_ROWS_LABEL_ALPHA 0.0f
 #define LABEL_FADE_MILLISECONDS 200.0f
-// ps3_savedata_plugin's copy pages dim the prompt and the list dialog to this under a message
-// (their 0x3438 after each message they open, as 0x90b0) and bring them back to 1 (0x34c0).
+/**
+ * ps3_savedata_plugin's copy pages dim the prompt and the list dialog to this under a message
+ * (their 0x3438 after each message they open, as 0x90b0) and bring them back to 1 (0x34c0).
+ */
 #define DIMMED_ALPHA 0.3f
 #define UNDIMMED_ALPHA 1.0f
 #define HIDDEN_ALPHA 0.0f
-// The delete question fades the list dialog out and back in at once.
+/** The delete question fades the list dialog out and back in at once. */
 #define DIALOG_FADE_MILLISECONDS 0.0f
-// A widget's image, and a button's image when it has the focus: explore_plugin gives the buttons
-// it makes in code tex_button and tex_button_focus in these slots and turns on style 0x22 of those
-// parts (its 0x14748..0x148d0), without which the focus image does not show. Its shadow in slot 3
-// is left out: set so on these buttons it covers them in black, which the system's do not show.
+/**
+ * @name The buttons' images
+ * A widget's image, and a button's image when it has the focus: explore_plugin gives the buttons
+ * it makes in code tex_button and tex_button_focus in these slots and turns on style 0x22 of those
+ * parts (its ELF 0x14748..0x148d0), without which the focus image does not show. explore_plugin's
+ * shadow in slot 3 is left out: set on these buttons, it covers them in black, and the system's
+ * buttons show no such shadow.
+ * @{
+ */
 #define IMAGE_SLOT 0
 #define BUTTON_FOCUS_SLOT 2
 #define BUTTON_PART_SHOWN_STYLE 0x22
-// ps3_savedata_plugin's OK while nothing is ticked (its 0x22d70): its label's colours, styles
-// 0x32 and 0x33 of part 1, a 0.25 grey, and its flag 0x10 cleared; white and set once a save is.
+/** @} */
+/**
+ * @name OK's looks
+ * ps3_savedata_plugin's OK while nothing is ticked (its 0x22d70): its label's colours, styles
+ * 0x32 and 0x33 of part 1, a 0.25 grey, and its flag 0x10 cleared; white and set once a save is.
+ * @{
+ */
 #define OK_LABEL_PART 1
 #define OK_LABEL_COLOUR_STYLE 0x32
 #define OK_LABEL_COLOUR_STYLE_TOO 0x33
 #define OK_GREY 0.25f
 #define OK_WHITE 1.0f
 #define OK_FLAG 0x10u
-// "<ticked>/<all>".
+/** @} */
+/** Room for "<ticked>/<all>". */
 #define COUNT_BYTES 24
 #define SIZE_UNITS 16
 #define COUNT_DIGITS 1
 
-// The page's widgets, as csu_menu.json names them after ps3_savedata_plugin's.
+/**
+ * @name The page's texts
+ * The page's widgets, as csu_menu.json names them after ps3_savedata_plugin's.
+ * @{
+ */
 #define PROMPT_TEXT "text_info"
 #define COUNT_TEXT "text_select_info"
 #define SIZE_TEXT "text_select_size"
+/** @} */
 
 /** A button of the panel and its label, which explore_plugin has in the system's language. */
 typedef struct
@@ -85,17 +107,19 @@ static const panel_button kPanelButtons[] = {
     {LIST_PAGE_OK, {"msg_fix", 1}},
 };
 
-// A save's texts on the page, in the conflict page's order, and the texts of more saves.
+/** A save's texts on the page, in the conflict page's order, and the texts of more saves. */
 static const char *const kSaveTexts[] = {"text_single_title", "text_single_create_date",
                                          "text_single_data_size"};
 static const char *const kSavesTexts[] = {"text_select_num", "text_select_data_size"};
 #define SAVE_TEXTS (sizeof kSaveTexts / sizeof kSaveTexts[0])
-// The place of the size among them.
+/** The place of the size among kSaveTexts. */
 #define SAVE_SIZE_TEXT 2
 #define SAVES_TEXTS (sizeof kSavesTexts / sizeof kSavesTexts[0])
 
-// The Saved Data Utility words a count of saves with explore_plugin's text for one, whatever the
-// count.
+/**
+ * The Saved Data Utility words a count of saves with explore_plugin's text for one, whatever the
+ * count.
+ */
 static const menu_label kSaveCount = {"msg_savedata_count_value", 1};
 
 /** Sets a text widget's text from UTF-8; a missing widget is logged. */
@@ -112,7 +136,11 @@ static void set_widget_utf8(int view, const char *name, const char *text)
 
 /**
  * The dialog is ready: the XMB's list faded out again, the hints, and only the focused row with
- * its texts. 1 goes on.
+ * its texts.
+ * @param unused unused
+ * @param unused_too unused
+ * @param user the flow
+ * @return 1, which lets the dialog go on
  */
 static int on_ready(int unused, void *unused_too, void *user)
 {
@@ -150,9 +178,9 @@ static void *open_frame(int view)
     return frame;
 }
 
-void list_page_open(int view)
+void list_page_open(int view, enum xmb_backdrop backdrop)
 {
-    xmb_backdrop_set(XMB_BACKDROP_UTILITY);
+    xmb_backdrop_set(backdrop);
     view_page_open(view, CSU_LIST_PAGE);
     if (View_PageRoot(view, CSU_LIST_PAGE) == NULL)
     {
@@ -174,15 +202,9 @@ int list_page_open_dialog(batch_flow *flow, const char *name, enum list_dialog_s
         widget_set_text(prompt_widget, TEXT_PART, prompt);
     }
     flow->frame = open_frame(flow->view);
-    for (uint32_t i = 0; i < uri_count; ++i)
-    {
-        flow->list.uris[i] = uris[i];
-    }
+    _sys_memcpy(flow->list.uris, uris, uri_count * sizeof *uris);
     flow->list.uri_count = uri_count;
-    for (int i = 0; i < LIST_DIALOG_CALLBACKS; ++i)
-    {
-        flow->list.callbacks[i] = 0;
-    }
+    _sys_memset(flow->list.callbacks, 0, sizeof flow->list.callbacks);
     list_dialog_set_callback(&flow->list, LIST_DIALOG_ON_PUSH, (const void *)keys->push);
     list_dialog_set_callback(&flow->list, LIST_DIALOG_ON_BACK, (const void *)keys->back);
     list_dialog_set_callback(&flow->list, LIST_DIALOG_ON_RIGHT, (const void *)keys->right);
@@ -206,7 +228,7 @@ int list_page_open_dialog(batch_flow *flow, const char *name, enum list_dialog_s
 
 void list_page_close_dialog(batch_flow *flow)
 {
-    row_info_close(flow);
+    select_row_info_close(flow);
     if (flow->dialog != NULL)
     {
         flow->dialog_ready = 0;
@@ -265,7 +287,7 @@ void list_page_show_dialog(batch_flow *flow, int shown)
     }
     // The system's page has the focused row's sub-title in a text of its own, which it fades with
     // the prompt (its 0x23288).
-    row_info_show(flow, shown);
+    select_row_info_show(flow, shown);
 }
 
 /** Gives a panel button the system's images, its focus image shown when it has the focus. */

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Small whole-file helpers; the modules link no C library that would have them.
+/**
+ * @file
+ * Small whole-file helpers; the modules link no C library that would have them. Each call blocks
+ * on lv2's file system and opens and closes its file itself.
+ */
 
 #ifndef CSU_FILE_H
 #define CSU_FILE_H
@@ -8,6 +12,8 @@
 
 /**
  * Reads a whole small file into a buffer, NUL-ended; what does not fit is left out.
+ * @param path the file's path
+ * @param buffer receives the file's bytes and a NUL
  * @param room the buffer's bytes
  * @return the bytes read, room - 1 when the file may not have fit; -1 when the file cannot be read
  *         or there is no room

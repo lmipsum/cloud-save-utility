@@ -5,10 +5,11 @@
 #include <stddef.h>
 
 #include "csu_text.h"
+#include "sys_prx_for_user.h"
 
-// A folder's path and a name of up to 255 bytes in it.
+/** A folder's path and a name of up to 255 bytes in it. */
 #define DIRECTORY_FILE_PATH_BYTES 320
-// What lv2 makes a folder with, as the app makes its own.
+/** The mode lv2 makes a folder with, the one the app makes its own folders with. */
 #define DIRECTORY_MODE 0755
 
 int64_t csu_read_file(const char *path, char *buffer, uint64_t room)
@@ -43,7 +44,7 @@ int csu_write_file(const char *path, const char *text)
     {
         return 0;
     }
-    const int written = write_all(file, text, csu_text_length(text));
+    const int written = write_all(file, text, _sys_strlen(text));
     cellFsClose(file);
     return written;
 }
@@ -56,7 +57,7 @@ int csu_append_line(const char *path, const char *text)
     {
         return 0;
     }
-    const int written = write_all(file, text, csu_text_length(text)) && write_all(file, "\n", 1);
+    const int written = write_all(file, text, _sys_strlen(text)) && write_all(file, "\n", 1);
     cellFsClose(file);
     return written;
 }
@@ -79,7 +80,7 @@ int csu_remove_file(const char *path)
 static size_t without_slash(const char *directory, char *path, size_t room)
 {
     const size_t length = csu_text_append(path, 0, room, directory);
-    if (length < 2 || length != csu_text_length(directory) || path[length - 1] != '/')
+    if (length < 2 || length != _sys_strlen(directory) || path[length - 1] != '/')
     {
         return 0;
     }
@@ -101,7 +102,7 @@ int csu_make_directory(const char *directory)
 /** Whether a name in a folder is the folder itself or the one it is in. */
 static int is_dot_entry(const char *name)
 {
-    return csu_text_equals(name, ".") || csu_text_equals(name, "..");
+    return _sys_strcmp(name, ".") == 0 || _sys_strcmp(name, "..") == 0;
 }
 
 int csu_remove_directory(const char *directory)
@@ -118,7 +119,7 @@ int csu_remove_directory(const char *directory)
     uint64_t read = 0;
     while (cellFsReaddir(handle, &entry, &read) == 0 && read > 0)
     {
-        const size_t name = csu_text_length(entry.d_name);
+        const size_t name = _sys_strlen(entry.d_name);
         if (!is_dot_entry(entry.d_name) &&
             csu_text_append(path, folder + 1, sizeof path, entry.d_name) == folder + 1 + name)
         {

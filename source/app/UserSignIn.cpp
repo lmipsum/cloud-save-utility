@@ -3,24 +3,17 @@
 
 #include "xmb/XmbWrite.h"
 
-bool KeepSignIn(UserSave &save, Config &config, const std::string &refreshToken)
+void KeepSignIn(UserSave &save, Config &config, const std::string &refreshToken)
 {
-    Config signedIn = config;
-    signedIn.refreshToken = refreshToken;
-    SaveConfig(save, signedIn);
-    if (!save.Commit())
-    {
-        save.Discard();
-        return false;
-    }
-    config = signedIn;
-    return true;
+    config.refreshToken = refreshToken;
+    SaveConfig(save, config);
 }
 
 bool ForgetSignIn(UserSave &save, Config &config)
 {
     SaveConfig(save, Config());
-    if (!RemoveUserXmbLists(save))
+    RemoveUserXmbLists(save);
+    if (!save.Commit())
     {
         save.Discard();
         return false;
