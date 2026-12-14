@@ -13,7 +13,8 @@
 
 /**
  * Runs a save's action, the option menu closed already: Copy chooses where the save goes, then has
- * the app copy it; Delete asks first, then has the app delete the save in the cloud; Information
+ * the app copy it; Delete asks first, then has the app delete the save in the cloud, or only shows
+ * a notice that the save stays there when the logged-in user has it (kept_notice.h); Information
  * shows the save's information page; Delete Multiple and Copy Multiple choose the saves of the
  * row's list first (batch_menu.h). Runs in paf's job, from the save menu's events.
  * @param view the save menu's view

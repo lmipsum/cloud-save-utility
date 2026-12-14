@@ -4,15 +4,16 @@
  * A flow: a copy or a delete of several saves in the cloud, or a copy of the console's own saves
  * (the logged-in user's or a USB device's, several or one) to the cloud, from its first full-screen
  * page or question to its end. Its pages are the selection page, the destination chooser, the
- * conflict page and the question whether to overwrite.
+ * conflict page, the question whether to overwrite and, under the question of a game's saves, the
+ * delete page.
  *
  * The flow's state lives on the VSH's heap and is found through the file CSU_BATCH_OPEN
  * (heap_address_file.h), because the modules write no globals: their one segment is read-only.
  * Both modules use the state:
  * - The save menu's view (csu_menu.sprx) makes the flow (batch_flow_start.h) and runs its pages,
  *   callbacks and timers in paf's job. There it calls batch_flow_open, batch_flow_live,
- *   batch_flow_hide_xmb_list, and at the flow's end batch_flow_take_down, batch_flow_release and
- *   batch_flow_end.
+ *   batch_flow_hide_xmb_list, batch_flow_show_focused_xmb_item, and at the flow's end
+ * batch_flow_take_down, batch_flow_release and batch_flow_end.
  * - The launcher (csu_launcher.sprx), which stays loaded, works on its own thread. Its recovery of
  *   a stuck view (menu_recovery.h) takes the open flow down, releases and ends it with the same
  *   calls, outside paf's job. Each launcher round frees the flows that ended
@@ -103,6 +104,11 @@ enum batch_kind
      * name.
      */
     BATCH_UPLOAD_SAVE,
+    /**
+     * Deletes the saves of the row's game except those the logged-in user has, after a notice for
+     * each of those and a question.
+     */
+    BATCH_DELETE_GAME,
 };
 
 /** The page a flow shows. */
@@ -154,6 +160,11 @@ typedef struct
     void *refocus_widget;
     /** Whether the open list dialog gets the input once the answered dialog is gone. */
     uint8_t refocus_list_dialog;
+    /**
+     * Whether the last question's dialog is a notice on the list page (QUESTION_PAGE_NOTICE), which
+     * the page's O answers.
+     */
+    uint8_t page_notice;
 } batch_question;
 
 /** A flow waiting to end once its answered question's dialog is deleted (batch_question.h). */
@@ -250,6 +261,8 @@ typedef struct
     uint8_t apply_to_all;
     /** The save the conflict page shows. */
     uint32_t conflict;
+    /** The save a delete keeps whose notice shows (kept_saves.h). */
+    uint32_t kept_shown;
 
     /** How many of the copy's saves the destination refused as the copy started. */
     uint32_t conflicts;
@@ -288,6 +301,13 @@ typedef struct
  * @param flow the open flow
  */
 void batch_flow_hide_xmb_list(const batch_flow *flow);
+
+/**
+ * Shows the focused item of the XMB's list the flow faded out, the game folder's icon, at once, the
+ * list's other items staying faded out. Nothing happens when the faded list is gone. In paf's job.
+ * @param flow the open flow
+ */
+void batch_flow_show_focused_xmb_item(const batch_flow *flow);
 
 /**
  * The open flow, as CSU_BATCH_OPEN names it; NULL when none is open. The flow may have ended

@@ -13,6 +13,7 @@
 #include "batch_flow.h"
 #include "menu_finish.h"
 #include "menu_target.h"
+#include "save_batch.h"
 
 /**
  * Copy on a save's row: the destination chooser, then the copy, or the system's refusal when the
@@ -34,7 +35,8 @@ enum menu_end batch_menu_copy_game(int view, const menu_target *target);
 
 /**
  * Copy Multiple or Delete Multiple on a save's row: the selection page of the saves of the row's
- * list, then the copy's pages as for a game's, or the system's delete question.
+ * list, then the copy's pages as for a game's, or the system's delete question, after a notice
+ * for each ticked save the logged-in user has, which the delete leaves out (kept_saves.h).
  * @param view the save menu's view
  * @param kind BATCH_COPY_SELECTED or BATCH_DELETE_SELECTED
  * @param target the save's row, a ROW_INDEX_RECORD_SAVE record; its list's saves are offered
@@ -69,6 +71,17 @@ enum menu_end batch_menu_upload_save(int view, const destination *source, const 
  */
 enum menu_end batch_menu_upload(int view, const destination *source, const char *query,
                                 const char *device);
+
+/**
+ * Delete on a game's row when the logged-in user has some of its saves: a notice for each of those,
+ * with the save behind it, then the question of the rest on the delete page, as without the
+ * notices, then the app deletes them in the cloud; with no save left, the menu ends.
+ * @param view the save menu's view
+ * @param saves the game's saves, those the user has kept already (kept_saves_leave_out); the flow
+ *        owns them from then on
+ * @return as batch_menu_copy_save
+ */
+enum menu_end batch_menu_delete_game(int view, save_batch *saves);
 
 /** OK on the selection page, with saves ticked. */
 void batch_menu_selection_done(batch_flow *flow);

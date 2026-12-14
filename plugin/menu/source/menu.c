@@ -20,11 +20,13 @@
 
 #include "batch_flow.h"
 #include "batch_menu.h"
+#include "batch_question.h"
 #include "cloud_menu.h"
 #include "conflict_page.h"
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
 #include "game_menu.h"
+#include "kept_notice.h"
 #include "local_menu.h"
 #include "menu_finish.h"
 #include "menu_interface.h"
@@ -264,6 +266,18 @@ static void on_info_cancel(void *widget, void *event, void *data)
     }
 }
 
+/** O on the delete page: a notice shown there goes (kept_notice_back). */
+static void on_question_cancel(void *widget, void *event, void *data)
+{
+    (void)widget;
+    (void)data;
+    const int view = View_Find(CSU_MENU_VIEW);
+    if (view != 0 && !event_ignored(event))
+    {
+        kept_notice_back(view);
+    }
+}
+
 /** The open batch, when it shows a page of a step; NULL otherwise. */
 static batch_flow *batch_at(enum batch_step step, const void *event)
 {
@@ -295,8 +309,9 @@ static void on_select_leave_panel(void *widget, void *event, void *data)
 }
 
 /**
- * O while the selection's panel has the input: the selection ends, as the system's page
- * (page_plugin_selection's OnCancelPageSelection) ends it from any of its buttons.
+ * O on the list page: while the selection's panel has the input, the selection ends, as the
+ * system's page (page_plugin_selection's OnCancelPageSelection) ends it from any of its buttons;
+ * while a notice shows beside a save, which has no answer of its own, the notice goes.
  */
 static void on_select_cancel(void *widget, void *event, void *data)
 {
@@ -306,6 +321,12 @@ static void on_select_cancel(void *widget, void *event, void *data)
     if (flow != NULL && flow->in_panel)
     {
         batch_menu_back(flow);
+        return;
+    }
+    flow = batch_at(BATCH_STEP_QUESTION, event);
+    if (flow != NULL)
+    {
+        batch_question_back(flow);
     }
 }
 
@@ -400,8 +421,7 @@ static const vsh_event_entry kEvents[] = {
     {"Csu::cbInfoInit", on_other_event, 0},
     {"Csu::cbInfoActivate", on_other_event, 0},
     {"Csu::cbInfoCancel", on_info_cancel, 0},
-    // The question's dialog has the input and answers O itself; its answer closes the pages.
-    {"Csu::cbQuestionCancel", on_other_event, 0},
+    {"Csu::cbQuestionCancel", on_question_cancel, 0},
     // The selection and the chooser are explore_plugin's list dialog, which takes their rows' keys
     // itself; the selection's panel and the conflict page are the view's.
     {"Csu::cbSelectPush", on_select_push, 0},

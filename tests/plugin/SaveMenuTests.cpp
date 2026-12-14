@@ -241,7 +241,7 @@ TEST(DatabaseFieldsAreTextsWithOrWithoutTheirNulAndSizesOfEightBytes)
 {
     const auto bytes = [](const std::string &text)
     { return std::vector<uint8_t>(text.begin(), text.end()); };
-    const std::string folder = "/dev_hdd0/home/00000001/savedata";
+    const std::string folder = TEST_USER_SAVEDATA;
     std::vector<uint8_t> exact = bytes(folder);
     std::vector<uint8_t> with_nul = bytes(folder + std::string(1, '\0'));
     std::vector<uint8_t> padded = bytes(folder + std::string(3, '\0'));

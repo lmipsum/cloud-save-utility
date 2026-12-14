@@ -25,6 +25,8 @@
     "msg_savedata_delete_ask": "The saved data will be deleted.\nAre you sure you want to continue?",
     "msg_csu_delete_all_ask":
       "All saved data of this game in the cloud will be deleted.\nAre you sure you want to continue?",
+    "msg_csu_kept_save":
+      "This PS3 has this save, so it stays in the cloud; delete it on this PS3 first, or the next sync uploads it again.",
     "msg_copy_savedata_select": "Select the saved data to copy.",
     "msg_delete_savedata_select": "Select the saved data to delete.",
     "msg_select_all": "Select All",

@@ -23,7 +23,8 @@ int select_page_open(batch_flow *flow);
 
 /**
  * Shows the page again after the delete question, its list as it was left, the list with the
- * input, as the system's page after O on its question (ps3_savedata_plugin ELF 0x1e938).
+ * input, as the system's page after O on its question (ps3_savedata_plugin ELF 0x1e938); its boxes
+ * show the saves' states, which a notice before the question may have cleared.
  */
 void select_page_resume(batch_flow *flow);
 

@@ -757,7 +757,8 @@ TEST(XmbDeleteOfSeveralTrashesEachTheConsoleLacksAndAsksNothing)
         CHECK_EQUAL(
             std::string(
                 "1 save deleted from Cloud Storage.\nThis PS3 has this save, so it stays in the "
-                "cloud; delete it here first, or the next sync uploads it again:\nBLES00001-SAVE"),
+                "cloud; delete it on this PS3 first, or the next sync uploads it "
+                "again:\nBLES00001-SAVE"),
             mixed.text);
         CHECK(mixed.problem);
     }
@@ -838,11 +839,11 @@ TEST(XmbDeleteOfAGameFolderKeepsWhatTheConsoleHasAndStopsAtAnError)
         bool changed = false;
         const Notice notice = DeleteXmbSaves(here.browser, game, display, &changed);
         CHECK(changed && display.errors.empty() && display.filled == 100);
-        CHECK(
-            notice.problem &&
-            notice.text ==
-                "1 save deleted from Cloud Storage.\nThis PS3 has this save, so it stays in the "
-                "cloud; delete it here first, or the next sync uploads it again:\nBLES00001-SAVE");
+        CHECK(notice.problem &&
+              notice.text ==
+                  "1 save deleted from Cloud Storage.\nThis PS3 has this save, so it stays in the "
+                  "cloud; delete it on this PS3 first, or the next sync uploads it "
+                  "again:\nBLES00001-SAVE");
         CHECK(!setup.ArchiveId("BLES00001-SAVE").empty());
         CHECK(setup.ArchiveId("BLES00001-SAVE2").empty());
     }
@@ -938,8 +939,8 @@ TEST(XmbDeleteOfASaveGoneFromTheCloudThatThisPs3HasTellsItIsOnThePs3)
 
     // Told as a save the console has, as the next sync uploads it.
     CHECK(onConsole.errors.empty() && changed);
-    CHECK_EQUAL(std::string("This PS3 has this save, so it stays in the cloud; delete it here "
-                            "first, or the next sync uploads it again:\nBLES00001-SAVE"),
+    CHECK_EQUAL(std::string("This PS3 has this save, so it stays in the cloud; delete it on this "
+                            "PS3 first, or the next sync uploads it again:\nBLES00001-SAVE"),
                 kept.text);
 }
 

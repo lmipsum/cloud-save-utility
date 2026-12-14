@@ -439,6 +439,8 @@ void select_page_resume(batch_flow *flow)
     list_page_show_dialog(flow, 1);
     list_page_show_panel(flow->view, 1);
     list_page_show_counts(flow->view, flow->saves);
+    // A notice before the question may have cleared saves the user has (kept_saves.h).
+    show_boxes(flow);
     select_page_back_to_list(flow);
     // The question's dialog takes the input back to its own page once its answer is handled.
     batch_question_refocus_list_dialog(flow);

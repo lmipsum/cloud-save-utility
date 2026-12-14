@@ -854,7 +854,7 @@ const batch_save *Find(const save_batch *batch, const std::string &name)
 TEST(UsersSavesAreTheirSaveFoldersByNameAloneNoneLocked)
 {
     const ConsoleFiles files;
-    const std::string savedata = "/dev_hdd0/home/00000001/savedata";
+    const std::string savedata = TEST_USER_SAVEDATA;
     const std::string open = Sfo("Game One", 0);
     PutSave(files, savedata, "BLES00001-OPEN", open, 2048);
     PutSave(files, savedata, "BLES00001-LOCKED", Sfo("Game One", 1), 1);
@@ -1072,8 +1072,7 @@ TEST(ACopysTargetIsAnLRecordOfPlainFieldsOrNone)
     CHECK_EQUAL(std::string("L\tc\tBLES00001-A\t/dev_usb000/PS3/SAVEDATA\t") + query +
                     "\tSANDISK 32GB",
                 std::string(record));
-    CHECK(target(SDU_MENU_COPY_MULTIPLE,
-                 {"BLES00001-A", "/dev_hdd0/home/00000001/savedata", "", nullptr},
+    CHECK(target(SDU_MENU_COPY_MULTIPLE, {"BLES00001-A", TEST_USER_SAVEDATA, "", nullptr},
                  sizeof record) > 0);
     CHECK_EQUAL(std::string("L\tm\tBLES00001-A\t/dev_hdd0/home/00000001/savedata\t\t"),
                 std::string(record));
@@ -1108,7 +1107,7 @@ TEST(ASaveFolderIsOnAUsbDeviceUnderItsNumberedFolder)
     CHECK(!sdu_menu_on_usb("/dev_usbX/PS3/SAVEDATA"));
     CHECK(!sdu_menu_on_usb("/dev_usb000"));
     CHECK(!sdu_menu_on_usb("/dev_usb000x/PS3/SAVEDATA"));
-    CHECK(!sdu_menu_on_usb("/dev_hdd0/home/00000001/savedata"));
+    CHECK(!sdu_menu_on_usb(TEST_USER_SAVEDATA));
     CHECK(!sdu_menu_on_usb(""));
     CHECK(!sdu_menu_on_usb(nullptr));
 }
@@ -1347,7 +1346,7 @@ TEST(TheMenuReadsTheListsOfTheFolderItsRowWasOn)
 TEST(TheAppsOwnSaveIsNoneOfTheSavesToChooseFrom)
 {
     const ConsoleFiles files;
-    const std::string savedata = "/dev_hdd0/home/00000001/savedata";
+    const std::string savedata = TEST_USER_SAVEDATA;
     PutSave(files, savedata, "BLES00001-OPEN", Sfo("Game One", 0), 1);
     PutSave(files, savedata, CSU_USER_SAVE_FOLDER, Sfo("Cloud Save Utility", 1), 1);
     save_batch *batch = local_saves_of(savedata.c_str());

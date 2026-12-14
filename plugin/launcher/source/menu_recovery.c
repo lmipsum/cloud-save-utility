@@ -16,35 +16,18 @@
 
 #include "batch_flow.h"
 #include "button_hints.h"
-#include "csu_log.h"
 #include "csu_plugin_paths.h"
+#include "dialog_open_file.h"
 #include "explore_menu_look.h"
-#include "heap_address_file.h"
 #include "menu_release.h"
 #include "option_menu_close.h"
 #include "paf.h"
-#include "vshcommon.h"
 #include "xmb_backdrop.h"
 #include "xmb_state.h"
 
-/** What is known of a vsh::MessageDialog's size: its vtable word. */
-#define MESSAGE_DIALOG_BYTES 4
-
-/** Takes away the dialog the view left open, which CSU_DIALOG_OPEN names. */
-static void hide_dialog(void)
-{
-    void *dialog = heap_address_file_read(CSU_DIALOG_OPEN, MESSAGE_DIALOG_BYTES);
-    cellFsUnlink(CSU_DIALOG_OPEN);
-    if (dialog != NULL)
-    {
-        MessageDialog_HideDelete(dialog);
-        csu_log_value("dialog taken away", (uint32_t)(uintptr_t)dialog);
-    }
-}
-
 void menu_recover(void)
 {
-    hide_dialog();
+    dialog_open_drop();
     // Before the closes below, whose own hide of the look then finds none to change.
     explore_menu_look_drop();
     // A batch's own dialogs and list go with it; it is freed a whole round later (batch_ended.h).

@@ -32,7 +32,6 @@
 #include "csu_log.h"
 #include "csu_plugin_paths.h"
 #include "csu_file.h"
-#include "csu_text.h"
 #include "paf.h"
 #include "paf_surface.h"
 #include "vtable.h"
@@ -123,9 +122,10 @@ static void *create_item(int view)
 static void *destination_icon(const destination *where, const char *name, void *heap, void *pool)
 {
     char path[PATH_BYTES];
-    const size_t length = destination_save_folder(where, name, path, sizeof path);
-    csu_text_append(path, length, sizeof path, "/" CONSOLE_ICON_FILE);
-    return length > 0 && csu_file_exists(path) ? image_surface_load(path, heap, pool) : NULL;
+    return destination_save_file(where, name, CONSOLE_ICON_FILE, path, sizeof path) > 0 &&
+                   csu_file_exists(path)
+               ? image_surface_load(path, heap, pool)
+               : NULL;
 }
 
 /**
@@ -140,9 +140,9 @@ static void *save_icon(batch_flow *flow, const batch_save *save)
         return NULL;
     }
     const destination *first = flow->kind == BATCH_UPLOAD_SELECTED ? &flow->source : &flow->chosen;
-    void *icon = flow->kind != BATCH_DELETE_SELECTED
-                     ? destination_icon(first, save->name, heap, flow->thumbnail_pool.pool)
-                     : NULL;
+    const int deletes = flow->kind == BATCH_DELETE_SELECTED || flow->kind == BATCH_DELETE_GAME;
+    void *icon =
+        !deletes ? destination_icon(first, save->name, heap, flow->thumbnail_pool.pool) : NULL;
     destination user;
     if (icon == NULL && flow->kind != BATCH_UPLOAD_SELECTED && destination_current_user(&user))
     {

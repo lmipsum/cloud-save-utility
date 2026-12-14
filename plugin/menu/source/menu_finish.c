@@ -73,6 +73,7 @@ void menu_close_pages(int view, enum menu_pages pages, enum menu_end end)
         break;
     case MENU_PAGES_BATCH:
         close_page(view, CSU_DIALOG_PAGE);
+        close_page(view, CSU_DELETE_PAGE);
         close_page(view, CSU_CONFLICT_PAGE);
         close_page(view, CSU_FRAME_PAGE);
         close_page(view, CSU_LIST_PAGE);

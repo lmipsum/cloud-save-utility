@@ -28,10 +28,10 @@ TEST(ANotificationSaysTheAppsNameAndGoesOnOnOneLine)
 
 TEST(SavesKeptOnThePs3AreNamedUnderTheReasonAsFarAsTheDialogHasRoom)
 {
-    CHECK_EQUAL(
-        std::string("This PS3 has these saves, so they stay in the cloud; delete them here "
-                    "first, or the next sync uploads them again:\nBLES00001-A\nBLES00001-B"),
-        KeptOnConsoleText(std::string(), {"BLES00001-A", "BLES00001-B"}));
+    CHECK_EQUAL(std::string("This PS3 has these saves, so they stay in the cloud; delete them on "
+                            "this PS3 first, or the next sync uploads them again:\nBLES00001-A\n"
+                            "BLES00001-B"),
+                KeptOnConsoleText(std::string(), {"BLES00001-A", "BLES00001-B"}));
     // Names longer than a dialog's 511 bytes: those that fit, then the count of the rest.
     std::vector<std::string> names;
     for (int n = 0; n < 40; ++n)

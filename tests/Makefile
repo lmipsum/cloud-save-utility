@@ -73,7 +73,8 @@ PLUGIN_C	:= launcher_menu/file_lines.c launcher_menu/save_batch.c \
 	   proxy/source/xmb_script.c menu/source/db_row_time.c menu/source/db_field.c \
 	   menu/source/app_action.c menu/source/copy_conflict.c ../shared/inflate.c \
 	   ../shared/rco_image.c ../shared/dxt5.c menu/source/upload_query.c \
-	   menu/source/overwrite_layout.c
+	   menu/source/overwrite_layout.c menu/source/kept_saves_rule.c \
+	   menu/source/kept_saves.c
 # The headers of the folders the modules share (common, launcher_menu, vsh and ../shared), and each
 # other file's own.
 PLUGIN_HEADERS	:= $(wildcard ../plugin/common/*.h ../plugin/launcher_menu/*.h ../plugin/vsh/*.h \

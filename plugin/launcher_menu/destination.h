@@ -61,6 +61,19 @@ size_t destination_root(const destination *where, char *path, size_t room);
 size_t destination_save_folder(const destination *where, const char *name, char *path, size_t room);
 
 /**
+ * A file of a save of a name at a destination, whether or not it is there.
+ * @param where the destination
+ * @param name the save's folder name
+ * @param file the file's name in the save's folder
+ * @param path receives the file's path, NUL-ended
+ * @param room path's size in bytes
+ * @return the path's length in bytes; 0 for the cloud, which has no folder here, or when the path
+ *         does not fit
+ */
+size_t destination_save_file(const destination *where, const char *name, const char *file,
+                             char *path, size_t room);
+
+/**
  * The destination's savedata folder, without its last slash, as a save's own row tells it
  * (Ps3SaveData:Common.dirPath).
  * @param where the destination

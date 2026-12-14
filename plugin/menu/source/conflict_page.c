@@ -55,8 +55,6 @@
 /** A focus glow that comes and goes with the system's animation. */
 #define GLOW_ANIMATED 1
 /** @name The message's dialog as ps3_savedata_plugin opens it (see above) @{ */
-#define MESSAGE_TYPE 0x11
-#define MESSAGE_ICON 0xb
 #define MESSAGE_LAST 0x64
 /** @} */
 /** Room for the message's text, UTF-16 units. */
@@ -129,9 +127,9 @@ static void *open_message(const batch_flow *flow)
         return NULL;
     }
     const vsh_wstring string = question_dialog_text(units);
-    return MessageDialog_OpenAt(page, &string, MESSAGE_TYPE, NULL, MESSAGE_ICON, 0, NULL,
-                                layout_word(MESSAGE_OFFSET_WORD, MESSAGE_OFFSET_COUNT), NULL,
-                                MESSAGE_LAST);
+    return MessageDialog_OpenAt(
+        page, &string, QUESTION_PAGE_MESSAGE_TYPE, NULL, QUESTION_PAGE_MESSAGE_ICON, 0, NULL,
+        layout_word(MESSAGE_OFFSET_WORD, MESSAGE_OFFSET_COUNT), NULL, MESSAGE_LAST);
 }
 
 /** Sets a button's label, when it has one. */

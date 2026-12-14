@@ -13,6 +13,7 @@
 #define CSU_LIST_PAGE_H
 
 #include "batch_flow.h"
+#include "xmb_backdrop.h"
 
 /**
  * @name The panel's widgets
@@ -25,8 +26,14 @@
 #define LIST_PAGE_OK "cmdbtn_decide_src"
 /** @} */
 
-/** Opens the page with the Saved Data Utility's looks behind it, nothing on it yet. */
-void list_page_open(int view);
+/**
+ * Opens the page, nothing on it yet.
+ * @param view the save menu's view
+ * @param backdrop the XMB's looks behind it: the Saved Data Utility's, or the wallpaper alone
+ *        (XMB_BACKDROP_NONE). Either goes as the pages close, which clear the Saved Data
+ *        Utility's: its display mode's clearing mask is the wallpaper's too (xmb_backdrop.c).
+ */
+void list_page_open(int view, enum xmb_backdrop backdrop);
 
 /** What a list dialog of the page calls; NULL where nothing is done. */
 typedef struct

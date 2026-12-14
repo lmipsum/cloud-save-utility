@@ -46,6 +46,11 @@ typedef struct
     uint8_t overwrite;
     /** Whether the system's database has the save among those a copy may take (save_query.h). */
     uint8_t queried;
+    /**
+     * Whether a delete leaves the save in the cloud, as the logged-in user has it
+     * (kept_saves_rule.h); it is not selected then.
+     */
+    uint8_t kept;
 } batch_save;
 
 /** A batch: the saves in the order their list shows them, then their texts. */

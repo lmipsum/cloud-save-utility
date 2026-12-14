@@ -9,7 +9,7 @@
  * itself; ps3_savedata_plugin only forgets it then. Before its texts are set, the title gets its
  * style 0x13 of 0x20 (0x1e694), which places its line as the system's.
  */
-#include "confirm_page.h"
+#include "delete_page.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -34,17 +34,13 @@
 /** @} */
 
 /** The page's text widgets, as csu_menu.json names them after ps3_savedata_plugin's. */
-static const char *const kTextWidgets[CONFIRM_TEXTS] = {
-    [CONFIRM_TITLE] = "text_delete_title",
-    [CONFIRM_DATE] = "text_delete_create_date",
-    [CONFIRM_SIZE] = "text_delete_data_size",
+static const char *const kTextWidgets[DELETE_PAGE_TEXTS] = {
+    [DELETE_PAGE_TITLE] = "text_delete_title",
+    [DELETE_PAGE_DATE] = "text_delete_create_date",
+    [DELETE_PAGE_SIZE] = "text_delete_data_size",
 };
 
-/**
- * Opens the delete page with its texts, the Saved Data Utility's looks behind it. A page that is
- * not built leaves the question without the texts behind it, but still asked.
- */
-static void open_page(int view, const confirm_value *values)
+void delete_page_show(int view, const delete_page_value *values)
 {
     xmb_backdrop_set(XMB_BACKDROP_UTILITY);
     View_Activate(view);
@@ -56,7 +52,7 @@ static void open_page(int view, const confirm_value *values)
         csu_log("delete page not built");
     }
     View_PageActivateByName(view, CSU_DELETE_PAGE);
-    for (int i = 0; i < CONFIRM_TEXTS; ++i)
+    for (int i = 0; i < DELETE_PAGE_TEXTS; ++i)
     {
         void *widget = View_FindWidget(view, kTextWidgets[i]);
         if (widget == NULL)
@@ -64,7 +60,7 @@ static void open_page(int view, const confirm_value *values)
             csu_log(kTextWidgets[i]);
             continue;
         }
-        if (i == CONFIRM_TITLE)
+        if (i == DELETE_PAGE_TITLE)
         {
             widget_set_style(widget, TITLE_STYLE, TITLE_STYLE_VALUE);
         }
@@ -79,10 +75,10 @@ static void open_page(int view, const confirm_value *values)
     }
 }
 
-void confirm_page_open(int view, const confirm_value *values, const unsigned short *question,
-                       question_answer on_answer)
+void delete_page_open(int view, const delete_page_value *values, const unsigned short *question,
+                      question_answer on_answer)
 {
-    open_page(view, values);
+    delete_page_show(view, values);
     // As the system's delete question: X's and O's hints under it.
     button_hints_show(BACK_HINT_BACK);
     if (question_dialog_open(view, question, QUESTION_DELETE, on_answer) == NULL)
@@ -91,8 +87,8 @@ void confirm_page_open(int view, const confirm_value *values, const unsigned sho
     }
 }
 
-void confirm_page_finish(int view, int result, confirm_batch batch_of,
-                         enum row_index_record_field field)
+void delete_page_finish(int view, int result, delete_page_batch batch_of,
+                        enum row_index_record_field field)
 {
     question_dialog_answered();
     enum menu_end end = MENU_END_CLOSE;

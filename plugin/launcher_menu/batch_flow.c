@@ -67,6 +67,16 @@ void batch_flow_hide_xmb_list(const batch_flow *flow)
     }
 }
 
+void batch_flow_show_focused_xmb_item(const batch_flow *flow)
+{
+    void *list = faded_xmb_list(flow);
+    void *item = list != NULL ? xmb_list_item(list, xmb_list_focused_index(list)) : NULL;
+    if (item != NULL)
+    {
+        widget_fade_over(item, XMB_LIST_SHOWN, 0.0f);
+    }
+}
+
 batch_flow *batch_flow_open(void)
 {
     return read_flow(CSU_BATCH_OPEN);

@@ -178,9 +178,9 @@ static void *open_frame(int view)
     return frame;
 }
 
-void list_page_open(int view)
+void list_page_open(int view, enum xmb_backdrop backdrop)
 {
-    xmb_backdrop_set(XMB_BACKDROP_UTILITY);
+    xmb_backdrop_set(backdrop);
     view_page_open(view, CSU_LIST_PAGE);
     if (View_PageRoot(view, CSU_LIST_PAGE) == NULL)
     {

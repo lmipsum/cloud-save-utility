@@ -77,6 +77,7 @@ set(launcher_menu_sources
     launcher_menu/batch_flow.c
     launcher_menu/button_hints.c
     launcher_menu/destination.c
+    launcher_menu/dialog_open_file.c
     launcher_menu/explore_command.c
     launcher_menu/explore_entry.c
     launcher_menu/explore_menu_look.c
@@ -174,10 +175,11 @@ add_executable(csu-menu
     menu/source/save_menu.c
     menu/source/cloud_menu.c
     menu/source/game_menu.c
+    menu/source/game_folder_texts.c
     menu/source/local_menu.c
     menu/source/info_page.c
     menu/source/question_dialog.c
-    menu/source/confirm_page.c
+    menu/source/delete_page.c
     menu/source/list_page.c
     menu/source/select_page.c
     menu/source/db_row_data.c
@@ -208,6 +210,9 @@ add_executable(csu-menu
     menu/source/app_action.c
     menu/source/menu_finish.c
     menu/source/menu_text.c
+    menu/source/kept_saves_rule.c
+    menu/source/kept_saves.c
+    menu/source/kept_notice.c
     menu/source/check_box.c
     menu/source/local_saves.c
     launcher_menu/sfo.c

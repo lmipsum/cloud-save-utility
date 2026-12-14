@@ -40,6 +40,20 @@ size_t destination_save_folder(const destination *where, const char *name, char 
     return csu_text_append(path, length, room, name);
 }
 
+size_t destination_save_file(const destination *where, const char *name, const char *file,
+                             char *path, size_t room)
+{
+    size_t length = destination_save_folder(where, name, path, room);
+    if (length == 0)
+    {
+        return 0;
+    }
+    const size_t folder = length;
+    length = csu_text_append(path, length, room, "/");
+    length = csu_text_append(path, length, room, file);
+    return length == folder + 1 + _sys_strlen(file) ? length : 0;
+}
+
 size_t destination_savedata_folder(const destination *where, char *path, size_t room)
 {
     const size_t length = destination_save_folder(where, "", path, room);

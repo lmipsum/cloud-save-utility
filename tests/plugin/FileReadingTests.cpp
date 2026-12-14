@@ -58,8 +58,8 @@ std::string ViewOf(const std::string &id, const std::vector<std::string> &names)
                 "&lt;x&gt;</String></Pair>\n" +
                 "\t\t\t\t<Pair key=\"Ps3SaveData:Ps3SaveData.subTitle\"><String>Sub " + name +
                 "</String></Pair>\n" +
-                "\t\t\t\t<Pair key=\"Ps3SaveData:Common.dirPath\"><String>"
-                "/dev_hdd0/home/00000001/savedata</String></Pair>\n" +
+                "\t\t\t\t<Pair key=\"Ps3SaveData:Common.dirPath\"><String>" TEST_USER_SAVEDATA
+                "</String></Pair>\n" +
                 ViewName(name) + "\t\t\t</Table>\n";
     }
     return view + "\t\t</Attributes>\n\t</View>\n";

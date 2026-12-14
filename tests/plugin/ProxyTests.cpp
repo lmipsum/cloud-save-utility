@@ -245,11 +245,11 @@ TEST(AListElsewhereIsNoneOfTheAppsLists)
     const char *const urls[] = {
         // Another file of the shared folder, a user's other save, a home folder of other digits.
         "xmb://localhost" CSU_XMB_DIR "MENU.XML#v",
-        "xmb://localhost/dev_hdd0/home/00000001/savedata/BLES00001-SAVE/MENU.XML#v",
+        "xmb://localhost" TEST_USER_SAVEDATA "/BLES00001-SAVE/MENU.XML#v",
         "xmb://localhost/dev_hdd0/home/0000001/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML#v",
         "xmb://localhost/dev_hdd0/home/0000000a/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML#v",
-        "xmb://localhost/dev_hdd0/home/00000001/savedata/",
-        "/dev_hdd0/home/00000001/savedata/" CSU_USER_SAVE_FOLDER "/MENU.XML"};
+        "xmb://localhost" TEST_USER_SAVEDATA "/",
+        TEST_USER_SAVEDATA "/" CSU_USER_SAVE_FOLDER "/MENU.XML"};
     int lists = 0;
 
     for (const char *url : urls)

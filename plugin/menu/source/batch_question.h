@@ -67,6 +67,13 @@ void batch_question_finish(batch_flow *flow, enum menu_end end);
  */
 void batch_question_refocus_page(batch_flow *flow, const char *page, void *widget);
 
+/**
+ * O on the list page: a notice open there (QUESTION_PAGE_NOTICE), which has no answer of its own,
+ * goes and is answered with QUESTION_BACK; anything else is left as it is.
+ * @param flow the open flow
+ */
+void batch_question_back(batch_flow *flow);
+
 /** Has the open list dialog get the input once the answered dialog is gone, likewise. */
 void batch_question_refocus_list_dialog(batch_flow *flow);
 

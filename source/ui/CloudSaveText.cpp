@@ -219,10 +219,10 @@ std::string KeptOnConsoleText(const std::string &head, const std::vector<std::st
 {
     const bool one = names.size() == 1;
     std::string text = (head.empty() ? head : head + "\n") +
-                       (one ? "This PS3 has this save, so it stays in the cloud; delete it here "
-                              "first, or the next sync uploads it again:"
+                       (one ? "This PS3 has this save, so it stays in the cloud; delete it on this "
+                              "PS3 first, or the next sync uploads it again:"
                             : "This PS3 has these saves, so they stay in the cloud; delete them "
-                              "here first, or the next sync uploads them again:");
+                              "on this PS3 first, or the next sync uploads them again:");
     for (std::size_t shown = 0; shown < names.size(); ++shown)
     {
         const std::size_t left = names.size() - shown;

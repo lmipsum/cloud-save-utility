@@ -35,7 +35,10 @@ enum menu_pages
     MENU_PAGES_INFO,
     /** A delete question's page and its dialog's page. */
     MENU_PAGES_QUESTION,
-    /** A batch's pages: the list page, its frame's page, the conflict page and the dialog page. */
+    /**
+     * A batch's pages: the list page, its frame's page, the conflict page, the delete page and the
+     * dialog page.
+     */
     MENU_PAGES_BATCH,
 };
 
