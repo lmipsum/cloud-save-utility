@@ -1,0 +1,30 @@
+version: 2
+
+# Weekly grouped PRs against dev; a bump reaches master only through the normal merge.
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    # A type of the shared commit rules (.pre-commit-config.yaml).
+    commit-message:
+      prefix: "build"
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build"
+    groups:
+      pre-commit:
+        patterns: ["*"]

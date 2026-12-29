@@ -1,0 +1,62 @@
+name: release
+
+# A version tag, vMAJOR.MINOR as sfo.xml's APP_VER says it (v1.0 for 01.00), publishes the
+# release build's package as a GitHub release, where the README sends users for it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The system shows APP_VER as the installed version, so a release must be the one it names.
+      - name: Tag matches APP_VER
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)$ ]]; then
+            echo "tag must be vMAJOR.MINOR, got: $TAG"
+            exit 1
+          fi
+          expected=$(printf '%02d.%02d' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
+          actual=$(grep -A1 'name="APP_VER"' sfo.xml | tail -1 | tr -d '[:space:]')
+          if [ "$expected" != "$actual" ]; then
+            echo "tag $TAG is $expected, but sfo.xml's APP_VER is $actual"
+            exit 1
+          fi
+
+  package:
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package.yml
+    with:
+      keep: true
+
+  release:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cloud-save-utility-${{ github.sha }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # Only the package users install; the .elf stays with the workflow run.
+        run: |
+          gh release create "$TAG" cloud-save-utility.pkg --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "Cloud Save Utility $TAG"
